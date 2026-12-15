@@ -63,7 +63,7 @@ public final class ShaderFix {
     private ShaderFix() {}
 
     public static String patchShader(String path, String source) {
-        if (!ArcConfig.enabled || source == null || source.isEmpty()) {
+        if (!ArcConfig.isEnabled() || source == null || source.isEmpty()) {
             return source;
         }
         String out = source;
@@ -135,7 +135,7 @@ public final class ShaderFix {
     }
 
     public static String patchTessellation(String source, int patchId) {
-        if (!ArcConfig.enabled || !ArcConfig.tessellationFix || source == null || !source.contains("#version 330")) {
+        if (!ArcConfig.isEnabled() || !ArcConfig.tessellationFix || source == null || !source.contains("#version 330")) {
             return source;
         }
         String out = TESS_EXT.matcher(source).replaceAll("");

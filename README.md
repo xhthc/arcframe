@@ -6,11 +6,15 @@ ArcFrame is an unofficial Intel Arc B580 compatibility patch for Project Viewpoi
 
 | | Status |
 | --- | --- |
-| ArcFrame release | 1.0.0 |
-| Game | Project Zomboid 42.22.2 |
-| Viewpoint | 0.1.7 target; hooks and shader patches observed on 0.1.7.1 |
+| ArcFrame branch | 42.23 compatibility preview; stable release is 1.0.0 |
+| Game | 42.22.2 baseline; 42.23.0 tested in Java offline, live client pending |
+| Viewpoint | Existing 42.22 behavior; exact Workshop 0.1.7.1 JAR required on 42.23.0 |
 | Tested GPU | Intel Arc B580, Windows driver `32.0.101.9261` |
 | Other GPUs or game builds | Not validated |
+
+### 42.23 preview
+
+The offline tests use 42.23.0 dedicated-server Java files (revision bda9fe80f6), the installed Viewpoint 0.1.7.1 JAR, and real ZombieBuddy weaving. All 56 hook sites loaded in the offline check. The graphical client, gameplay, and Intel Arc rendering were not tested on 42.23.0. Later game builds and a different Viewpoint JAR on 42.23 are left inactive rather than assumed compatible. The 1.0.0 release has not changed.
 
 ## What changes
 
@@ -32,7 +36,7 @@ The distributed folder and Mod ID remain Viewpoint_ArcB580_017 so existing profi
 
 ## Build from source
 
-You need JDK 21 or newer and local copies of the game, ZombieBuddy, and Viewpoint JARs. The build does not download, redistribute, or modify any of them. Run from PowerShell:
+You need JDK 25 and local copies of the game, ZombieBuddy, and Viewpoint JARs. The build does not download, redistribute, or modify any of them. Run from PowerShell:
 
 ```powershell
 pwsh -File .\scripts\build.ps1 -GameJar "C:\path\to\projectzomboid.jar" `
@@ -40,7 +44,7 @@ pwsh -File .\scripts\build.ps1 -GameJar "C:\path\to\projectzomboid.jar" `
   -ViewpointJar "C:\path\to\Viewpoint.jar"
 ```
 
-The script builds two Java 21 JARs, runs the frame-window smoke test, and creates `build/ArcFrame-1.0.0.zip`. Test on a separate local profile first: extract the `Viewpoint_ArcB580_017` folder into that profile’s `mods` directory, enable it after Viewpoint, and use the normal ZombieBuddy approval flow. Do not load two copies of the same mod ID. For a Workshop card, use the [square preview](assets/workshop-preview.png).
+The script builds two Java 21 JARs, runs the frame-window and compatibility smoke tests, and creates `build/ArcFrame-42.23.0-preview.zip`. Test on a separate local profile first: extract the `Viewpoint_ArcB580_017` folder into that profile’s `mods` directory, enable it after Viewpoint, and use the normal ZombieBuddy approval flow. Do not load two copies of the same mod ID. For a Workshop card, use the [square preview](assets/workshop-preview.png).
 
 ## Reporting a problem
 

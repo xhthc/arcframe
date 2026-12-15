@@ -28,6 +28,7 @@ public final class ArcBridge {
      * Works in multiplayer (where client-only Lua is unloaded by the server), singleplayer, and menu.
      */
     public static void pollAddonSettings() {
+        if (!ArcCompatibility.supported()) return;
         long now = System.currentTimeMillis();
         if (lastAddonPollMs != 0L && (now - lastAddonPollMs) < ADDON_POLL_MS) {
             return;
@@ -181,6 +182,10 @@ public final class ArcBridge {
         return ArcGpu.renderer() + " | active=" + ArcConfig.glActive() + " | v" + ArcDiagnostics.VERSION;
     }
 
+    public static String compatibilityStatus() {
+        return ArcCompatibility.description();
+    }
+
     // Explicit setting, not live Arc enabled state: Light Fix needs a session-stable answer.
     // Compatibility signal for Viewpoint Light Fix 0.1.0: the legacy rewrite no longer exists.
     public static boolean indoorHaloSuppressionEnabled() {
@@ -195,7 +200,7 @@ public final class ArcBridge {
      * and support Viewpoint 0.1.7 native Relief).
      */
     public static void enableRollingHillsForDeadwood(Object renderer) {
-        if (!ArcConfig.enabled || renderer == null) {
+        if (!ArcConfig.isEnabled() || renderer == null) {
             return;
         }
         try {

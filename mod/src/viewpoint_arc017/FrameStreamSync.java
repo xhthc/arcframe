@@ -101,6 +101,7 @@ public final class FrameStreamSync {
     }
 
     public static void frameEnded() {
+        if (!ArcCompatibility.supported()) return;
         ArcGpu.ensureProbed();
         ArcBridge.pollAddonSettings();
         ArcDiagnostics.onFrameEnd();

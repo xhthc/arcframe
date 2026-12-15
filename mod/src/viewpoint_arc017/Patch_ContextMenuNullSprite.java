@@ -11,7 +11,7 @@ public final class Patch_ContextMenuNullSprite {
     @Patch.OnEnter
     public static void enter(@Patch.Argument(1) IsoObject obj) {
         PATCHED_SPRITE.remove();
-        if (!ArcConfig.enabled || !ArcConfig.corpseNpeFix || obj == null) {
+        if (!ArcConfig.isEnabled() || !ArcConfig.corpseNpeFix || obj == null) {
             return;
         }
         IsoSprite sprite = obj.getSprite();

@@ -37,13 +37,14 @@ Run javac (@('--release','21','-encoding','UTF-8','-cp',$cp,'-d',$hookClasses) +
 Run javac (@('--release','21','-encoding','UTF-8','-cp',$cp,'-d',$addonClasses) + $addonSources)
 Run jar @('--create','--file',$hookJar,'--manifest',(Join-Path $PSScriptRoot 'hooks.mf'),'-C',$hookClasses,'.')
 Run jar @('--create','--file',$addonJar,'--manifest',(Join-Path $PSScriptRoot 'addon.mf'),'-C',$addonClasses,'.')
-Run javac @('--release','21','-encoding','UTF-8','-cp',$hookJar,'-d',$testClasses,(Join-Path $root 'tests/FrameIntervalsSmoke.java'))
+Run javac @('--release','21','-encoding','UTF-8','-cp',$hookJar,'-d',$testClasses,(Join-Path $root 'tests/FrameIntervalsSmoke.java'),(Join-Path $root 'tests/CompatibilitySmoke.java'))
 Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.FrameIntervalsSmoke')
+Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.CompatibilitySmoke')
 
 foreach ($path in @('42/icon.png','42/poster.png','common/icon.png','common/poster.png','42/media/viewpoint/addons/intel-arc-fix/icon.png')) {
     $asset = if ($path.EndsWith('/poster.png')) { 'assets/poster.png' } else { 'assets/logo.png' }
     Copy-Item -LiteralPath (Join-Path $root $asset) -Destination (Join-Path $mod $path)
 }
-$zip = Join-Path $root 'build/ArcFrame-1.0.0.zip'
+$zip = Join-Path $root 'build/ArcFrame-42.23.0-preview.zip'
 Compress-Archive -LiteralPath $mod -DestinationPath $zip -Force
 Get-FileHash -LiteralPath $zip

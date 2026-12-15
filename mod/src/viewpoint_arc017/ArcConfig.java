@@ -44,15 +44,19 @@ public final class ArcConfig {
     private ArcConfig() {}
 
     public static boolean arcSafe() {
-        return safeAtBoot;
+        return safeAtBoot && ArcCompatibility.supported();
     }
 
     public static boolean frameBetweenBlocked() {
-        return safeAtBoot || (disableFrameBetween && glActive());
+        return arcSafe() || (disableFrameBetween && glActive());
+    }
+
+    public static boolean isEnabled() {
+        return enabled && ArcCompatibility.supported();
     }
 
     public static boolean glActive() {
-        return enabled && (!intelOnly || ArcGpu.isIntelArc());
+        return isEnabled() && (!intelOnly || ArcGpu.isIntelArc());
     }
 
     public static boolean groupActive(int group) {
