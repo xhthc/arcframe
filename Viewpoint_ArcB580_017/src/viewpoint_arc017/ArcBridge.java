@@ -1,0 +1,225 @@
+package viewpoint_arc017;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import me.zed_0xff.zombie_buddy.Exposer;
+
+@Exposer.LuaClass(name = "ArcB580Bridge")
+public final class ArcBridge {
+    private static final String ADDON_ID = "intel-arc-fix";
+    private static final long ADDON_POLL_MS = 250L;
+
+    private static volatile boolean diagnosticsInitialized;
+    private static volatile boolean lastDumpFlag;
+
+    private static volatile boolean addonLookupDone;
+    private static volatile boolean addonLookupFailed;
+    private static volatile Method mAddonCurrent;
+    private static volatile Method mAddonSetting;
+    private static volatile boolean addonLinked;
+    private static volatile long lastAddonPollMs;
+
+
+
+    private ArcBridge() {}
+
+    /**
+     * Reads Viewpoint Addon settings directly from Viewpoint's SettingsHub in Java.
+     * Works in multiplayer (where client-only Lua is unloaded by the server), singleplayer, and menu.
+     */
+    public static void pollAddonSettings() {
+        long now = System.currentTimeMillis();
+        if (lastAddonPollMs != 0L && (now - lastAddonPollMs) < ADDON_POLL_MS) {
+            return;
+        }
+        lastAddonPollMs = now;
+        if (!ensureAddonMethods()) {
+            return;
+        }
+        try {
+            Object sys = mAddonCurrent.invoke(null);
+            if (sys == null) {
+                return;
+            }
+            Object enabledVal = mAddonSetting.invoke(sys, ADDON_ID, "enabled");
+            if (enabledVal == null) {
+                return;
+            }
+            if (!addonLinked) {
+                addonLinked = true;
+                System.out.println("[Viewpoint ArcB580] Linked to Viewpoint AddonSystem directly (live MP+SP sync active)");
+            }
+            setGeneral(
+                    asBool(enabledVal, ArcConfig.enabled),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "intelOnly"), ArcConfig.intelOnly),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "suppressWarning"), ArcConfig.suppressWarning),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "corpseNpeFix"), ArcConfig.corpseNpeFix));
+            setBarriers(
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "frameStreamSync"), ArcConfig.frameStreamSync),
+                    asDouble(mAddonSetting.invoke(sys, ADDON_ID, "ringSizeMiB"), ArcConfig.ringSizeMiB),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "shadowBarriers"), ArcConfig.shadowBarriers),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "carLampBarriers"), ArcConfig.carLampBarriers),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "skyCloudBarriers"), ArcConfig.skyCloudBarriers),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "worldBarriers"), ArcConfig.worldBarriers),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "postBarriers"), ArcConfig.postBarriers));
+            setComputeBarriers(asBool(mAddonSetting.invoke(sys, ADDON_ID, "computeBarriers"), ArcConfig.computeBarriers));
+            setDisableFrameBetween(asBool(mAddonSetting.invoke(sys, ADDON_ID, "disableFrameBetween"), ArcConfig.disableFrameBetween));
+            setShaders(
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "epipolarFix"), ArcConfig.epipolarFix),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "tessellationFix"), ArcConfig.tessellationFix),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "modelSkinFix"), ArcConfig.modelSkinFix));
+            Object scopeObj = mAddonSetting.invoke(sys, ADDON_ID, "debugScope");
+            setDiagnostics(
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "debugLog"), ArcConfig.debugLog),
+                    scopeObj != null ? scopeObj.toString() : ArcConfig.debugScope,
+                    asDouble(mAddonSetting.invoke(sys, ADDON_ID, "debugIntervalSec"), ArcConfig.debugIntervalSec),
+                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "dumpReport"), lastDumpFlag));
+        } catch (Throwable t) {
+            addonLookupFailed = true;
+            System.out.println("[Viewpoint ArcB580] Direct AddonSystem sync disabled: " + t);
+        }
+    }
+
+    private static boolean ensureAddonMethods() {
+        if (addonLookupDone) {
+            return !addonLookupFailed;
+        }
+        addonLookupDone = true;
+        try {
+            Class<?> sysCls = Class.forName("viewpoint.addons.AddonSystem");
+            mAddonCurrent = sysCls.getMethod("current");
+            mAddonSetting = sysCls.getMethod("setting", String.class, String.class);
+            return true;
+        } catch (Throwable t) {
+            addonLookupFailed = true;
+            System.out.println("[Viewpoint ArcB580] AddonSystem reflection unavailable: " + t);
+            return false;
+        }
+    }
+
+    private static boolean asBool(Object v, boolean fallback) {
+        if (v instanceof Boolean b) return b;
+        if (v instanceof String s) return Boolean.parseBoolean(s.trim());
+        return fallback;
+    }
+
+    private static double asDouble(Object v, double fallback) {
+        if (v instanceof Number n) return n.doubleValue();
+        if (v instanceof String s) {
+            try {
+                return Double.parseDouble(s.trim());
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
+        return fallback;
+    }
+
+    public static boolean addonSyncOk() {
+        return addonLinked;
+    }
+
+    public static void setGeneral(boolean enabled, boolean intelOnly, boolean suppressWarning, boolean corpseNpeFix) {
+        ArcConfig.enabled = enabled;
+        ArcConfig.intelOnly = intelOnly;
+        ArcConfig.suppressWarning = suppressWarning;
+        ArcConfig.corpseNpeFix = corpseNpeFix;
+    }
+
+    public static void setBarriers(boolean frameStreamSync, double ringSizeMiB,
+            boolean shadowBarriers, boolean carLampBarriers, boolean skyCloudBarriers,
+            boolean worldBarriers, boolean postBarriers) {
+        ArcConfig.frameStreamSync = frameStreamSync;
+        ArcConfig.ringSizeMiB = Math.max(64, Math.min(512, (int) Math.round(ringSizeMiB)));
+        ArcConfig.shadowBarriers = shadowBarriers;
+        ArcConfig.carLampBarriers = carLampBarriers;
+        ArcConfig.skyCloudBarriers = skyCloudBarriers;
+        ArcConfig.worldBarriers = worldBarriers;
+        ArcConfig.postBarriers = postBarriers;
+    }
+
+    public static void setComputeBarriers(boolean computeBarriers) {
+        ArcConfig.computeBarriers = computeBarriers;
+    }
+
+    public static void setDisableFrameBetween(boolean disable) {
+        ArcConfig.disableFrameBetween = disable;
+    }
+
+    public static void setShaders(boolean epipolarFix, boolean tessellationFix, boolean modelSkinFix) {
+        ArcConfig.epipolarFix = epipolarFix;
+        ArcConfig.tessellationFix = tessellationFix;
+        ArcConfig.modelSkinFix = modelSkinFix;
+    }
+
+    public static void setDiagnostics(boolean debugLog, String debugScope, double debugIntervalSec, boolean dumpReport) {
+        boolean firstSync = !diagnosticsInitialized;
+        diagnosticsInitialized = true;
+        boolean prevDebug = ArcConfig.debugLog;
+        String prevScope = ArcConfig.debugScope;
+        ArcConfig.debugLog = debugLog;
+        ArcConfig.debugScope = (debugScope != null && !debugScope.isBlank()) ? debugScope.trim() : "all";
+        ArcConfig.debugIntervalSec = Math.max(5, Math.min(60, (int) Math.round(debugIntervalSec)));
+        if (firstSync) {
+            lastDumpFlag = dumpReport;
+            return;
+        }
+        if (debugLog && (!prevDebug || !ArcConfig.debugScope.equals(prevScope))) {
+            ArcDiagnostics.logScopedSummary();
+        }
+        if (dumpReport && !lastDumpFlag) {
+            ArcDiagnostics.dumpReportToFile();
+        }
+        lastDumpFlag = dumpReport;
+    }
+
+    public static String dumpNow() {
+        return ArcDiagnostics.dumpReportToFile();
+    }
+
+    public static String statusLine() {
+        return ArcGpu.renderer() + " | active=" + ArcConfig.glActive() + " | v" + ArcDiagnostics.VERSION;
+    }
+
+    // Explicit setting, not live Arc enabled state: Light Fix needs a session-stable answer.
+    // Compatibility signal for Viewpoint Light Fix 0.1.0: the legacy rewrite no longer exists.
+    public static boolean indoorHaloSuppressionEnabled() {
+        return false;
+    }
+
+    private static volatile String lastRollingHillsPack;
+
+    /**
+     * Unlocks ViewpointRollingHills when Deadwood-Moody / Deadwood-Vibrant native
+     * Viewpoint shader packs are selected (they inherit base=default vertex shaders
+     * and support Viewpoint 0.1.7 native Relief).
+     */
+    public static void enableRollingHillsForDeadwood(Object renderer) {
+        if (!ArcConfig.enabled || renderer == null) {
+            return;
+        }
+        try {
+            Field fPack = renderer.getClass().getDeclaredField("pack");
+            fPack.setAccessible(true);
+            Object pack = fPack.get(renderer);
+            if (pack == null) {
+                return;
+            }
+            Field fId = pack.getClass().getDeclaredField("id");
+            fId.setAccessible(true);
+            String id = String.valueOf(fId.get(pack));
+            if (id.startsWith("Deadwood-")) {
+                Class<?> rhMain = Class.forName("wt.rollinghills.Main");
+                Field fSup = rhMain.getDeclaredField("rendererSupported");
+                fSup.setAccessible(true);
+                fSup.setBoolean(null, true);
+                if (!id.equals(lastRollingHillsPack)) {
+                    lastRollingHillsPack = id;
+                    System.out.println("[Viewpoint ArcB580] RollingHills unlocked for Deadwood shader pack: " + id);
+                }
+            }
+        } catch (Throwable ignored) {
+            // ViewpointRollingHills not installed or signature changed
+        }
+    }
+}

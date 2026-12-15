@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">Viewpoint Arc Fix: a split viewport mark</title>
+  <defs>
+    <linearGradient id="shell" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#1b3141"/><stop offset="1" stop-color="#0b121e"/></linearGradient>
+    <linearGradient id="beam" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#c1fff4"/><stop offset="1" stop-color="#38c9ff"/></linearGradient>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="52" fill="url(#shell)" stroke="#315568" stroke-width="2"/>
+  <g fill="none" stroke="#38586b" stroke-width="2">
+    <path d="M92 54H60v32m104-32h32v32M60 170v32h32m104-32v32h-32"/>
+    <path d="M128 54v12m0 124v12M60 128h12m112 0h12"/>
+  </g>
+  <path fill="url(#beam)" d="M65 83h32l31 65 31-65h32l-63 116z"/>
+  <path fill="#d8ff72" d="M161 128h31l-33 42h-25z"/>
+  <circle cx="185" cy="71" r="5" fill="#d8ff72"/>
+</svg>

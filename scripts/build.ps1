@@ -1,0 +1,48 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$GameJar,
+    [Parameter(Mandatory)][string]$ZombieBuddyJar,
+    [Parameter(Mandatory)][string]$ViewpointJar
+)
+
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$src = Join-Path $root 'Viewpoint_ArcB580_017'
+$deps = @($GameJar, $ZombieBuddyJar, $ViewpointJar) | ForEach-Object {
+    if (-not (Test-Path -LiteralPath $_ -PathType Leaf)) { throw "Missing dependency: $_" }
+    (Resolve-Path -LiteralPath $_).Path
+}
+$cp = $deps -join [IO.Path]::PathSeparator
+$work = Join-Path $root ('build/work-' + [guid]::NewGuid().ToString('N'))
+$hookClasses = Join-Path $work 'hooks'
+$addonClasses = Join-Path $work 'addon'
+$testClasses = Join-Path $work 'test'
+$mod = Join-Path $work 'package/Viewpoint_ArcB580_017'
+New-Item -ItemType Directory -Force -Path $hookClasses, $addonClasses, $testClasses, $mod | Out-Null
+Copy-Item -LiteralPath (Join-Path $src '42'),(Join-Path $src 'common') -Destination $mod -Recurse
+$hookDir = Join-Path $mod '42/media/java/client'
+$addonDir = Join-Path $mod '42/media/viewpoint/addons/intel-arc-fix'
+New-Item -ItemType Directory -Force -Path $hookDir | Out-Null
+$hookJar = Join-Path $hookDir 'Viewpoint_ArcB580_017.jar'
+$addonJar = Join-Path $addonDir 'ArcFixAddon.jar'
+
+function Run([string]$Executable, [string[]]$Arguments) {
+    & $Executable @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Executable exited $LASTEXITCODE" }
+}
+
+$hookSources = @(Get-ChildItem (Join-Path $src 'src') -Filter '*.java' -File -Recurse | Sort-Object FullName | ForEach-Object FullName)
+$addonSources = @(Get-ChildItem (Join-Path $src 'src_addon') -Filter '*.java' -File -Recurse | Sort-Object FullName | ForEach-Object FullName)
+Run javac (@('--release','21','-encoding','UTF-8','-cp',$cp,'-d',$hookClasses) + $hookSources)
+Run javac (@('--release','21','-encoding','UTF-8','-cp',$cp,'-d',$addonClasses) + $addonSources)
+Run jar @('--create','--file',$hookJar,'--manifest',(Join-Path $PSScriptRoot 'hooks.mf'),'-C',$hookClasses,'.')
+Run jar @('--create','--file',$addonJar,'--manifest',(Join-Path $PSScriptRoot 'addon.mf'),'-C',$addonClasses,'.')
+Run javac @('--release','21','-encoding','UTF-8','-cp',$hookJar,'-d',$testClasses,(Join-Path $root 'tests/FrameIntervalsSmoke.java'))
+Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.FrameIntervalsSmoke')
+
+foreach ($path in @('42/icon.png','42/poster.png','common/icon.png','common/poster.png','42/media/viewpoint/addons/intel-arc-fix/icon.png')) {
+    Copy-Item -LiteralPath (Join-Path $root 'assets/logo.png') -Destination (Join-Path $mod $path)
+}
+$zip = Join-Path $root 'build/Viewpoint-Arc-Fix-2.5.2.zip'
+Compress-Archive -LiteralPath $mod -DestinationPath $zip -Force
+Get-FileHash -LiteralPath $zip

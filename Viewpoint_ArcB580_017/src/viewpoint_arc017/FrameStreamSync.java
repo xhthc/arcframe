@@ -1,0 +1,206 @@
+package viewpoint_arc017;
+
+import java.lang.reflect.Field;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL42;
+import org.lwjgl.opengl.GL43;
+
+public final class FrameStreamSync {
+    public static final int BARRIERS =
+            GL42.GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT
+            | GL42.GL_UNIFORM_BARRIER_BIT
+            | GL42.GL_TEXTURE_FETCH_BARRIER_BIT
+            | GL42.GL_COMMAND_BARRIER_BIT
+            | GL42.GL_BUFFER_UPDATE_BARRIER_BIT
+            | GL43.GL_SHADER_STORAGE_BARRIER_BIT;
+
+    // FrameStream.put runs ~78x/frame and is bound only as VBO, TBO, Indirect, and SSBO (never UBO/shader-write).
+    public static final int BARRIERS_PUT =
+            GL42.GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT
+            | GL42.GL_TEXTURE_FETCH_BARRIER_BIT
+            | GL42.GL_COMMAND_BARRIER_BIT
+            | GL43.GL_SHADER_STORAGE_BARRIER_BIT;
+
+    private static final long WAIT_TIMEOUT_NS = 50_000_000L;
+    private static final int FENCE_RING = 3;
+
+    private static volatile Field bufferField;
+    private static Field sizeField;
+    private static Field headField;
+    private static Field frameBytesField;
+    private static volatile boolean layoutFailed;
+
+    private static final long[] fences = new long[FENCE_RING];
+    private static final long[] fenceBytes = new long[FENCE_RING];
+    private static int fenceCursor;
+
+    private FrameStreamSync() {}
+
+    static boolean layoutKnown() {
+        return !layoutFailed && bufferField != null;
+    }
+
+    public static boolean layoutOk() {
+        return !layoutFailed && (bufferField != null || ensureLayout());
+    }
+
+    public static long minimumCapacity(long need) {
+        if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
+            return need;
+        }
+        long minBytes = (long) ArcConfig.ringSizeMiB * 1024L * 1024L;
+        return Math.max(minBytes, need);
+    }
+
+    public static boolean wouldWrap(int buffer, long size, long head, long frameBytes, long bytes, int align) {
+        if (buffer == 0 || (frameBytes + bytes + align) * 4L > size) {
+            return false;
+        }
+        long a = Math.max(1L, align);
+        long aligned = ((head + a - 1L) / a) * a;
+        return aligned + bytes > size;
+    }
+
+    public static void beforeReserve(long bytes, int align) {
+        if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
+            return;
+        }
+        if (!ensureLayout()) {
+            return;
+        }
+        try {
+            int buf = bufferField.getInt(null);
+            long sz = sizeField.getLong(null);
+            long hd = headField.getLong(null);
+            long fb = frameBytesField.getLong(null);
+            if (wouldWrap(buf, sz, hd, fb, bytes, align)) {
+                ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_RESERVE_WRAP);
+                waitForWrapFence(sz, fb + bytes);
+            }
+        } catch (Throwable t) {
+            layoutFailed = true;
+            System.out.println("[Viewpoint ArcB580] FrameStreamSync reflection disabled: " + t);
+        }
+    }
+
+    public static void afterUpload(int patchId) {
+        if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
+            return;
+        }
+        ArcDiagnostics.hit(patchId);
+        GL42.glMemoryBarrier(BARRIERS);
+    }
+
+    public static void afterPut(int patchId) {
+        if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
+            return;
+        }
+        ArcDiagnostics.hit(patchId);
+        GL42.glMemoryBarrier(BARRIERS_PUT);
+    }
+
+    public static void frameEnded() {
+        ArcGpu.ensureProbed();
+        ArcBridge.pollAddonSettings();
+        ArcDiagnostics.onFrameEnd();
+        ArcDiagnostics.logStartupSelfCheckOnce(layoutOk(), ArcConfig.frameBetweenBlocked());
+        if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
+            return;
+        }
+        ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
+        long usedBytes = 0L;
+        if (ensureLayout()) {
+            try {
+                usedBytes = frameBytesField.getLong(null);
+                long sz = sizeField.getLong(null);
+                ArcDiagnostics.recordRingUsage(usedBytes, sz);
+            } catch (Throwable ignored) {}
+        }
+        if (fences[fenceCursor] != 0L) {
+            GL32.glDeleteSync(fences[fenceCursor]);
+        }
+        fences[fenceCursor] = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        fenceBytes[fenceCursor] = Math.max(1L, usedBytes);
+        fenceCursor = (fenceCursor + 1) % FENCE_RING;
+    }
+
+    private static boolean ensureLayout() {
+        if (bufferField != null) {
+            return true;
+        }
+        if (layoutFailed) {
+            return false;
+        }
+        try {
+            Class<?> fs = Class.forName("viewpoint.render.FrameStream");
+            Field b = fs.getDeclaredField("buffer");
+            Field s = fs.getDeclaredField("size");
+            Field h = fs.getDeclaredField("head");
+            Field f = fs.getDeclaredField("frameBytes");
+            b.setAccessible(true);
+            s.setAccessible(true);
+            h.setAccessible(true);
+            f.setAccessible(true);
+            sizeField = s;
+            headField = h;
+            frameBytesField = f;
+            bufferField = b;
+            return true;
+        } catch (Throwable t) {
+            layoutFailed = true;
+            System.out.println("[Viewpoint ArcB580] FrameStreamSync layout init failed: " + t);
+            return false;
+        }
+    }
+
+    /**
+     * Picks the oldest fence that safely covers the ring region being overwritten on wrap.
+     * For normal frames (~20-40 MiB in a 256 MiB ring) this waits on N-3 (almost always already retired).
+     * For unusually huge frames it falls back to N-2 or N-1 so in-flight GPU reads are never clobbered.
+     */
+    private static long selectWrapFence(long ringSize, long currentNeed) {
+        long accum = Math.max(0L, currentNeed);
+        long fallback = 0L;
+        for (int step = 1; step <= FENCE_RING; step++) {
+            int idx = (fenceCursor - step + FENCE_RING) % FENCE_RING;
+            long f = fences[idx];
+            if (f == 0L) {
+                continue;
+            }
+            fallback = f;
+            accum += fenceBytes[idx];
+            if (accum >= ringSize) {
+                return f;
+            }
+        }
+        return fallback;
+    }
+
+    private static void waitForWrapFence(long ringSize, long currentNeed) {
+        long target = selectWrapFence(ringSize, currentNeed);
+        if (target == 0L) {
+            ArcDiagnostics.noWrapFence();
+            return;
+        }
+        ArcDiagnostics.beginWrapWait();
+        long t0 = System.nanoTime();
+        try {
+            int status = GL32.glClientWaitSync(target, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, WAIT_TIMEOUT_NS);
+            ArcDiagnostics.waitStatus(status);
+            if (status == GL32.GL_TIMEOUT_EXPIRED || status == GL32.GL_WAIT_FAILED) {
+                ArcDiagnostics.beforeFinishFallback();
+                GL11.glFinish();
+                ArcDiagnostics.finishFallbackReturned();
+            }
+        } catch (Throwable t) {
+            ArcDiagnostics.waitException();
+            ArcDiagnostics.beforeFinishFallback();
+            GL11.glFinish();
+            ArcDiagnostics.finishFallbackReturned();
+        } finally {
+            ArcDiagnostics.recordWrapWait(System.nanoTime() - t0);
+            ArcDiagnostics.phase("framestream:reserve");
+        }
+    }
+}

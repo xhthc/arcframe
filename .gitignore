@@ -1,0 +1,10 @@
+/build/
+/dist/
+*.jar
+*.class
+*.zip
+*.log
+*.zbs
+.env
+*.pem
+*.key

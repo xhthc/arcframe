@@ -1,0 +1,134 @@
+package viewpoint_arc017;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.util.Properties;
+
+public final class ArcConfig {
+    public static final int GRP_FRAMESTREAM = 0;
+    public static final int GRP_SHADOWS = 1;
+    public static final int GRP_LAMPS = 2;
+    public static final int GRP_SKY = 3;
+    public static final int GRP_WORLD = 4;
+    public static final int GRP_POST = 5;
+    public static final int GRP_COMPUTE = 6;
+
+    public static volatile boolean enabled = true;
+    public static volatile boolean intelOnly = true;
+    public static volatile boolean suppressWarning = false;
+    public static volatile boolean corpseNpeFix = true;
+
+    public static volatile boolean frameStreamSync = true;
+    public static volatile int ringSizeMiB = 256;
+    public static volatile boolean shadowBarriers = true;
+    public static volatile boolean carLampBarriers = true;
+    public static volatile boolean skyCloudBarriers = true;
+    public static volatile boolean worldBarriers = true;
+    public static volatile boolean postBarriers = true;
+    public static volatile boolean computeBarriers = true;
+    public static volatile boolean disableFrameBetween = true;
+    private static boolean safeAtBoot;
+
+    public static volatile boolean epipolarFix = true;
+    public static volatile boolean tessellationFix = true;
+    public static volatile boolean modelSkinFix = true;
+
+    public static volatile boolean debugLog = false;
+    public static volatile String debugScope = "all";
+    public static volatile int debugIntervalSec = 15;
+
+    static {
+        loadEarlyFromViewpointLive();
+    }
+
+    private ArcConfig() {}
+
+    public static boolean arcSafe() {
+        return safeAtBoot;
+    }
+
+    public static boolean frameBetweenBlocked() {
+        return safeAtBoot || (disableFrameBetween && glActive());
+    }
+
+    public static boolean glActive() {
+        return enabled && (!intelOnly || ArcGpu.isIntelArc());
+    }
+
+    public static boolean groupActive(int group) {
+        if (!glActive()) {
+            return false;
+        }
+        return switch (group) {
+            case GRP_FRAMESTREAM -> frameStreamSync;
+            case GRP_SHADOWS -> shadowBarriers;
+            case GRP_LAMPS -> carLampBarriers;
+            case GRP_SKY -> skyCloudBarriers;
+            case GRP_WORLD -> worldBarriers;
+            case GRP_POST -> postBarriers;
+            case GRP_COMPUTE -> computeBarriers;
+            default -> true;
+        };
+    }
+
+    /**
+     * Reads saved addon.intel_arc_fix.* keys from viewpoint-live.properties on JVM boot
+     * so early shader/startup patches respect user preferences before Lua initializes.
+     */
+    private static void loadEarlyFromViewpointLive() {
+        try {
+            File f = new File(System.getProperty("user.home"), "Zomboid" + File.separator + "viewpoint-live.properties");
+            if (!f.isFile()) {
+                return;
+            }
+            Properties p = new Properties();
+            try (FileInputStream in = new FileInputStream(f)) {
+                p.load(in);
+            }
+            String pref = "addon.intel_arc_fix.";
+            enabled = bool(p, pref + "enabled", true);
+            intelOnly = bool(p, pref + "intelOnly", true);
+            suppressWarning = bool(p, pref + "suppressWarning", false);
+            corpseNpeFix = bool(p, pref + "corpseNpeFix", true);
+            frameStreamSync = bool(p, pref + "frameStreamSync", true);
+            ringSizeMiB = clampInt(p, pref + "ringSizeMiB", 256, 64, 512);
+            shadowBarriers = bool(p, pref + "shadowBarriers", true);
+            carLampBarriers = bool(p, pref + "carLampBarriers", true);
+            skyCloudBarriers = bool(p, pref + "skyCloudBarriers", true);
+            worldBarriers = bool(p, pref + "worldBarriers", true);
+            postBarriers = bool(p, pref + "postBarriers", true);
+            computeBarriers = bool(p, pref + "computeBarriers", true);
+            disableFrameBetween = bool(p, pref + "disableFrameBetween", true);
+            safeAtBoot = bool(p, pref + "arcSafe", false);
+            epipolarFix = bool(p, pref + "epipolarFix", true);
+            tessellationFix = bool(p, pref + "tessellationFix", true);
+            modelSkinFix = bool(p, pref + "modelSkinFix", true);
+            debugLog = bool(p, pref + "debugLog", false);
+            String scope = p.getProperty(pref + "debugScope");
+            if (scope != null && !scope.isBlank()) {
+                debugScope = scope.trim();
+            }
+            debugIntervalSec = clampInt(p, pref + "debugIntervalSec", 15, 5, 60);
+        } catch (Throwable ignored) {
+            // Fall back to safe defaults
+        }
+    }
+
+    private static boolean bool(Properties p, String k, boolean def) {
+        String v = p.getProperty(k);
+        return v == null ? def : Boolean.parseBoolean(v.trim());
+    }
+
+    private static int clampInt(Properties p, String k, int def, int min, int max) {
+        String v = p.getProperty(k);
+        if (v == null) {
+            return def;
+        }
+        try {
+            int n = (int) Math.round(Double.parseDouble(v.trim()));
+            return Math.max(min, Math.min(max, n));
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+}
