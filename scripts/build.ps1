@@ -44,6 +44,6 @@ foreach ($path in @('42/icon.png','42/poster.png','common/icon.png','common/post
     $asset = if ($path.EndsWith('/poster.png')) { 'assets/poster.png' } else { 'assets/logo.png' }
     Copy-Item -LiteralPath (Join-Path $root $asset) -Destination (Join-Path $mod $path)
 }
-$zip = Join-Path $root 'build/ArcFrame-2.5.2.zip'
+$zip = Join-Path $root 'build/ArcFrame-1.0.0.zip'
 Compress-Archive -LiteralPath $mod -DestinationPath $zip -Force
 Get-FileHash -LiteralPath $zip

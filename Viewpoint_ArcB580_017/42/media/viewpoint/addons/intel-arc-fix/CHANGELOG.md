@@ -1,3 +1,10 @@
+## ArcFrame 1.0.0
+
+- Start ArcFrame's standalone GitHub version history at 1.0.0.
+- Add the ArcFrame icon and cover. Rendering fixes and configuration are unchanged from the 2.5.2 baseline.
+- Existing mod and add-on IDs are unchanged.
+
+
 ## 2.5.2 - Remove legacy indoor halo suppression
 
 - Removed the broad indoor halo rewrites and their Shaders toggle. Existing saved keys are ignored; stock Viewpoint indoor scattering is restored.
