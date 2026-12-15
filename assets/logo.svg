@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
-  <title id="title">Viewpoint Arc Fix: a split viewport mark</title>
+  <title id="title">ArcFrame: a split viewport mark</title>
   <defs>
     <linearGradient id="shell" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#1b3141"/><stop offset="1" stop-color="#0b121e"/></linearGradient>
     <linearGradient id="beam" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#c1fff4"/><stop offset="1" stop-color="#38c9ff"/></linearGradient>

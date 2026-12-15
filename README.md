@@ -1,8 +1,8 @@
-<p align="center"><img src="assets/logo.svg" width="144" height="144" alt="Viewpoint Arc Fix logo"></p>
+<p align="center"><img src="assets/logo.svg" width="144" height="144" alt="ArcFrame logo"></p>
 
-# Viewpoint Arc Fix
+# ArcFrame
 
-An unofficial Intel Arc B580 compatibility patch for Project Viewpoint on Project Zomboid Build 42.22.2. It adjusts selected OpenGL sync points, fixes specific GLSL issues, and records frame timing. It does not replace Viewpoint or add an upscaler.
+ArcFrame is an unofficial Intel Arc B580 compatibility patch for Project Viewpoint on Project Zomboid Build 42.22.2. It adjusts selected OpenGL sync points, fixes specific GLSL issues, and records frame timing. It does not replace Viewpoint or add an upscaler.
 
 | | Status |
 | --- | --- |
