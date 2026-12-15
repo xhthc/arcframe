@@ -1,0 +1,14 @@
+/build/
+/dist/
+*.jar
+*.class
+*.zip
+*.log
+*.zbs
+.env
+*.pem
+*.key
+.env.*
+/.idea/
+/.vscode/
+hs_err_pid*.log
