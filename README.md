@@ -2,6 +2,9 @@
 
 # ArcFrame
 
+> [!WARNING]
+> **Experimental: ArcFrame has not been tested in-game on Project Zomboid 42.23.0.** Offline Java checks passed using the dedicated-server distribution. Client rendering and gameplay are not verified. For 42.22.2, use the [stable release](https://github.com/xhthc/arcframe/releases/tag/v1.0.0).
+
 ArcFrame is an unofficial Intel Arc B580 compatibility patch for Project Viewpoint on Project Zomboid Build 42.22.2. It adjusts selected OpenGL sync points, fixes specific GLSL issues, and records frame timing. It does not replace Viewpoint or add an upscaler.
 
 | | Status |
