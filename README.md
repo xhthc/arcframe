@@ -31,7 +31,7 @@ pwsh -File .\scripts\build.ps1 -GameJar "C:\path\to\projectzomboid.jar" `
   -ViewpointJar "C:\path\to\Viewpoint.jar"
 ```
 
-The script builds two Java 21 JARs, runs the frame-window smoke test, and creates `build/Viewpoint-Arc-Fix-2.5.2.zip`. Test on a separate local profile first: extract the `Viewpoint_ArcB580_017` folder into that profile’s `mods` directory, enable it after Viewpoint, and use the normal ZombieBuddy approval flow. Do not load two copies of the same mod ID. There is no Workshop release for this repository.
+The script builds two Java 21 JARs, runs the frame-window smoke test, and creates `build/ArcFrame-2.5.2.zip`. Test on a separate local profile first: extract the `Viewpoint_ArcB580_017` folder into that profile’s `mods` directory, enable it after Viewpoint, and use the normal ZombieBuddy approval flow. Do not load two copies of the same mod ID. For a Workshop card, use the [square preview](assets/workshop-preview.png).
 
 ## Reporting a problem
 

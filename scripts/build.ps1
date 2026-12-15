@@ -41,8 +41,9 @@ Run javac @('--release','21','-encoding','UTF-8','-cp',$hookJar,'-d',$testClasse
 Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.FrameIntervalsSmoke')
 
 foreach ($path in @('42/icon.png','42/poster.png','common/icon.png','common/poster.png','42/media/viewpoint/addons/intel-arc-fix/icon.png')) {
-    Copy-Item -LiteralPath (Join-Path $root 'assets/logo.png') -Destination (Join-Path $mod $path)
+    $asset = if ($path.EndsWith('/poster.png')) { 'assets/poster.png' } else { 'assets/logo.png' }
+    Copy-Item -LiteralPath (Join-Path $root $asset) -Destination (Join-Path $mod $path)
 }
-$zip = Join-Path $root 'build/Viewpoint-Arc-Fix-2.5.2.zip'
+$zip = Join-Path $root 'build/ArcFrame-2.5.2.zip'
 Compress-Archive -LiteralPath $mod -DestinationPath $zip -Force
 Get-FileHash -LiteralPath $zip
