@@ -2,27 +2,33 @@
 
 # ArcFrame
 
-> [!NOTE]
-> **Project Zomboid 42.23.0 is experimental and has not been tested in-game.** The [42.23 preview branch](https://github.com/xhthc/arcframe/tree/compat/pz-42-23) passed offline Java checks only. The stable ArcFrame 1.0.0 download targets 42.22.2.
+**English** · [Русский](README.ru.md)
 
-ArcFrame is an unofficial Intel Arc B580 compatibility patch for Project Viewpoint on Project Zomboid Build 42.22.2. It adjusts selected OpenGL sync points, fixes specific GLSL issues, and records frame timing. It does not replace Viewpoint or add an upscaler.
+ArcFrame is an unofficial compatibility patch for Project Viewpoint’s OpenGL renderer in Project Zomboid. It targets the Intel Arc B580.
 
-| | Status |
-| --- | --- |
-| ArcFrame release | 1.0.0 |
-| Game | Project Zomboid 42.22.2 |
-| Viewpoint | 0.1.7 target; hooks and shader patches observed on 0.1.7.1 |
-| Tested GPU | Intel Arc B580, Windows driver `32.0.101.9261` |
-| Other GPUs or game builds | Not validated |
+[Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [GitHub releases](https://github.com/xhthc/arcframe/releases)
 
-## What changes
+## Compatibility
 
-- GLSL fixes for the epipolar shader, tessellation, and select skinning inputs.
-- Intel Arc-specific GL barriers and a FrameStream wrap fence.
-- An optional Arc Safe preset that disables FrameBetween and FSR Frame Generation without changing XeSS Native AA.
-- Frame interval and wait diagnostics in **Viewpoint → Settings → Advanced → Addons → ArcFrame**.
+| Project Zomboid | ArcFrame | Project Viewpoint |
+| --- | --- | --- |
+| 42.22.2 | [1.0.0](https://github.com/xhthc/arcframe/releases/tag/v1.0.0) | 0.1.7 is the original target. Hooks and shader patches were observed on 0.1.7.1. |
+| 42.23.0 | [Experimental preview](https://github.com/xhthc/arcframe/releases/tag/v1.0.0-pz42.23-preview) | Requires the exact 0.1.7.1 Workshop JAR checked by the preview. |
 
-Older 1.0.0 downloads show “Intel Arc Fix & Diagnostics” in the add-on menu. This is not a measured FPS boost. A long first switch into 3D and slow frames after the renderer has warmed up are separate problems. Use the same scene and settings when comparing runs. ArcFrame leaves stock Viewpoint indoor lighting in place. EFZ, Light Fix, and other add-ons are not bundled.
+The 42.23.0 preview passed offline Java checks with the dedicated-server files and ZombieBuddy. It hasn’t been tested in-game. The B580 reference setup used Windows driver `32.0.101.9261`. Other GPUs aren’t validated, and no FPS gain has been measured.
+
+## What ArcFrame changes
+
+- **[Shaders](mod/src/viewpoint_arc017/ShaderFix.java).** Renames the reserved GLSL identifier `sample` in `epipolar.glsl`, moves the Iris tessellation shaders to GLSL 400 core, and checks for out-of-range bone indices and non-finite vertex positions. The XeSS input shader guards depth and motion vectors against invalid values without changing your selected XeSS mode.
+- **[GPU synchronization](mod/src/viewpoint_arc017/FrameStreamSync.java).** The FrameStream ring-size setting defaults to 256 MiB. GPU fences guard against reusing ring space that is still in use. [OpenGL memory barriers](mod/src/viewpoint_arc017/ArcBarriers.java) cover selected passes, including shadows, lamps, terrain, and post-processing.
+- **[Pose cache](mod/src/viewpoint_arc017/BakedPoseCache.java).** Checks the layout of reused model slots and invalidates the `BakedPoses` cache entry if the layout changed.
+- **Arc Safe.** An optional preset that turns off FrameBetween and FSR Frame Generation. XeSS Native AA stays available.
+
+Open **Viewpoint → Settings → Advanced → Addons → ArcFrame** to adjust the fixes or export diagnostics. Older 1.0.0 downloads label the add-on **Intel Arc Fix & Diagnostics**. ArcFrame leaves Viewpoint’s indoor lighting in place; Light Fix and other add-ons are separate.
+
+## Installation
+
+Enable ArcFrame alongside Project Viewpoint and ZombieBuddy. The Workshop item includes both builds; the game selects one for its version. If you already installed ArcFrame manually, remove that copy before enabling the Workshop version. The Mod ID is `Viewpoint_ArcB580_017`.
 
 ## Repository layout
 
@@ -47,6 +53,6 @@ The script builds two Java 21 JARs, runs the frame-window smoke test, and create
 
 ## Reporting a problem
 
-Include the game and Viewpoint versions, the GPU driver, the exact scene or action, and whether it happens on the first or every run. If it is a stutter, include the Viewpoint Profiler export and the Arc diagnostics report if available. Remove usernames, private server addresses, and other unrelated data from logs.
+Include the game and Viewpoint versions, your GPU and driver, and the steps that reproduce the problem. Say if it only happens on the first switch to 3D. If available, attach a Viewpoint Profiler export and the `viewpoint-arc-report-*.txt` file from your `Zomboid` folder. The report includes p95/p99 intervals between completed world frames, the last render phase, and fence waits. These intervals are not GPU execution times. Remove usernames and private server addresses before sharing logs.
 
 Independent community project. Not affiliated with Intel, The Indie Stone, Viewpoint, or ZombieBuddy. This source snapshot does not assign a new license or include game/Workshop binaries.
