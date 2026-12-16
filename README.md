@@ -30,6 +30,14 @@ Open **Viewpoint → Settings → Advanced → Addons → ArcFrame** to adjust t
 
 Enable ArcFrame alongside Project Viewpoint and ZombieBuddy. The Workshop item includes both builds; the game selects one for its version. If you already installed ArcFrame manually, remove that copy before enabling the Workshop version. The Mod ID is `Viewpoint_ArcB580_017`.
 
+For a manual Windows install, download the mod ZIP from [GitHub Releases](https://github.com/xhthc/arcframe/releases) and run [the installer](scripts/install.ps1) from the repository root:
+
+```powershell
+powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFrame-1.0.0.zip"
+```
+
+Add `-WhatIf` to preview the destination or `-Sha256` with the ZIP hash from the release checksums to verify the download. The installer refuses to overwrite an existing local copy. Don’t enable a Steam Workshop copy at the same time. It does not configure ZombieBuddy; enable the mod and approve it in the game as usual.
+
 ## Repository layout
 
 - [mod/](mod/) contains the Java patches, Viewpoint settings add-on, and Project Zomboid mod metadata.
