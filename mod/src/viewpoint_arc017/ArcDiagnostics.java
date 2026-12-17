@@ -152,6 +152,7 @@ public final class ArcDiagnostics {
     }
 
     public static void phase(String phase) {
+        if (!ArcCompatibility.supported()) return;
         phaseStartedNs = System.nanoTime();
         lastPhase = phase;
     }
@@ -197,7 +198,7 @@ public final class ArcDiagnostics {
     }
 
     private static boolean glActiveSnapshot() {
-        return ArcConfig.enabled && (!ArcConfig.intelOnly || (ArcGpu.isProbed() && ArcGpu.isIntelArc()));
+        return ArcConfig.isEnabled() && (!ArcConfig.intelOnly || (ArcGpu.isProbed() && ArcGpu.isIntelArc()));
     }
 
     private static String waitSummary() {
@@ -353,7 +354,8 @@ public final class ArcDiagnostics {
             Path out = Files.createTempFile(dir, "viewpoint-arc-report-", ".txt");
             try (PrintWriter w = new PrintWriter(Files.newBufferedWriter(out, StandardCharsets.UTF_8))) {
             w.println("=== Viewpoint Intel Arc B580 Fix & Diagnostics Report ===");
-            w.println("Mod Version: " + VERSION + " (target: PZ 42.22.2 + Viewpoint 0.1.7)");
+            w.println("Mod Version: " + VERSION);
+            w.println("Compatibility: " + ArcBridge.compatibilityStatus());
             w.println("Patch JAR SHA-256: " + ArcBuildInfo.patchSha);
             w.println("Viewpoint JAR SHA-256: " + ArcBuildInfo.viewpointSha);
             w.println("Timestamp:   " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));

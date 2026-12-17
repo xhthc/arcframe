@@ -1,3 +1,9 @@
+## 2026-12-17 — Project Zomboid 42.23.0 preview
+
+- Tested in-game on Intel Arc B580 (driver 32.0.101.9261) with Project Zomboid 42.23.0 (bda9fe80f6), Project Viewpoint 0.1.7.2 and ZombieBuddy 2.3.4. Intel Arc A750 is unverified.
+- Added the exact Viewpoint 0.1.7.2 JAR to the allowlist. The previously checked 0.1.7.1 JAR remains accepted. Unknown JARs stay inactive.
+- The Workshop package now contains only the 42.23 folder and shared metadata. Support for 42.22.2 has ended. The previous 42.22.2 release is archived on GitHub.
+
 ## ArcFrame 1.0.0
 
 - Start ArcFrame's standalone GitHub version history at 1.0.0.

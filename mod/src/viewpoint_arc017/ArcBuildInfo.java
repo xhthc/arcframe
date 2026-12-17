@@ -21,10 +21,24 @@ final class ArcBuildInfo {
     // Called on the diagnostics worker, not on the render thread.
     static void collect() {
         patchSha = shaOf(Main.class);
-        try {
-            Class<?> upstream = Class.forName("viewpoint.Main", false, Main.class.getClassLoader());
-            viewpointSha = shaOf(upstream);
-        } catch (Exception | LinkageError ignored) {}
+        viewpointSha = ViewpointJar.SHA;
+    }
+
+    static String viewpointHash() {
+        return ViewpointJar.SHA;
+    }
+
+    private static final class ViewpointJar {
+        static final String SHA = hash();
+
+        private static String hash() {
+            try {
+                Class<?> upstream = Class.forName("viewpoint.Main", false, Main.class.getClassLoader());
+                return shaOf(upstream);
+            } catch (ClassNotFoundException | LinkageError ignored) {
+                return UNKNOWN;
+            }
+        }
     }
 
     private static String shaOf(Class<?> type) {

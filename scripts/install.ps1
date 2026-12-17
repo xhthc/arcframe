@@ -56,9 +56,9 @@ try {
         if ($expandedBytes -gt 32MB) { throw 'ZIP is larger than expected for ArcFrame.' }
     }
     foreach ($entryPath in @(
-        "$modId/42/mod.info",
-        "$modId/42/media/java/client/$modId.jar",
-        "$modId/42/media/viewpoint/addons/intel-arc-fix/ArcFixAddon.jar"
+        "$modId/42.23/mod.info",
+        "$modId/42.23/media/java/client/$modId.jar",
+        "$modId/42.23/media/viewpoint/addons/intel-arc-fix/ArcFixAddon.jar"
     )) {
         $entry = $archive.Entries | Where-Object { $_.FullName.Replace('\', '/') -ceq $entryPath }
         if (-not $entry -or $entry.Length -eq 0) { throw "Not an ArcFrame release ZIP: missing $entryPath" }

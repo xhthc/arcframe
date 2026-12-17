@@ -38,7 +38,7 @@ public final class BakedPoseCache {
     public static boolean before(Object shown, ModelSlotRenderData slot) {
         if (shown == null) return false;
         try {
-            if (!ArcConfig.enabled) {
+            if (!ArcConfig.isEnabled()) {
                 KNOWN.get().remove(shown);
                 return false;
             }
@@ -66,7 +66,7 @@ public final class BakedPoseCache {
     }
 
     public static void after(Object shown, ModelSlotRenderData slot, boolean refresh, boolean success) {
-        if (shown == null || !ArcConfig.enabled) return;
+        if (shown == null || !ArcConfig.isEnabled()) return;
         try {
             if (!success) {
                 // When upstream exits part-way through a rebuild, do not reuse a partially written table.
