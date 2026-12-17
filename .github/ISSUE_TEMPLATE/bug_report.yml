@@ -1,0 +1,55 @@
+name: Bug report
+description: Report a crash, freeze, missing textures, flickering, or a performance problem.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the whole PC froze or restarted, don't force another crash to fill this out. Report what you already saw.
+  - type: input
+    id: versions
+    attributes:
+      label: Game and mod versions
+      description: "List Project Zomboid, Project Viewpoint, ZombieBuddy, and ArcFrame. Say whether ArcFrame is from Workshop or a local install."
+      placeholder: "PZ 42.23.0, Viewpoint 0.1.7.2, ZombieBuddy 2.3.4, ArcFrame (Workshop)"
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver version
+      placeholder: "Intel Arc A750, 32.0.101.9175"
+    validations:
+      required: true
+  - type: dropdown
+    id: launch
+    attributes:
+      label: How did you launch the game?
+      options:
+        - "Steam: Play Project Zomboid"
+        - "Steam: Alternate Launch"
+        - "Steam: Compatibility Mode"
+        - Other or not sure
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: What happened, and when?
+      description: |
+        Describe what you did and what you saw. For a crash, say whether the game closed, stopped responding, or the whole PC froze or restarted.
+        For a rendering issue, include Modern or Vanilla Graphics, whether shadows were on, and what disappeared or flickered.
+    validations:
+      required: true
+  - type: textarea
+    id: mod_setup
+    attributes:
+      label: Other mods and checks
+      description: "Were any other Arc patches enabled (such as Viewpoint_ArcPatch or A750 Stream Fix)? If you already tried Viewpoint with ArcFrame off, what happened? Don't rerun an unsafe test."
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and screenshots
+      description: |
+        Drag in console.txt or your latest DebugLog.txt from the Zomboid folder. If available, attach the ArcFrame report from the add-on menu.
+        Save the log before restarting the game if you can. Remove personal paths, server details, and secrets before posting. If no log was produced, say so.
