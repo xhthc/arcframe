@@ -6,16 +6,15 @@
 
 ArcFrame is an unofficial compatibility patch for Project Viewpoint’s OpenGL renderer in Project Zomboid. It targets the Intel Arc B580.
 
-[Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [GitHub releases](https://github.com/xhthc/arcframe/releases)
+[Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Download and SHA-256](https://github.com/xhthc/arcframe/releases/tag/v1.0.0-pz42.23.0-vp0.1.7.2) · [Changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md)
 
 ## Compatibility
 
-| Project Zomboid | ArcFrame | Project Viewpoint |
-| --- | --- | --- |
-| 42.22.2 | [1.0.0](https://github.com/xhthc/arcframe/releases/tag/v1.0.0) | 0.1.7 is the original target. Hooks and shader patches were observed on 0.1.7.1. |
-| 42.23.0 | [Experimental preview](https://github.com/xhthc/arcframe/releases/tag/v1.0.0-pz42.23-preview) | Requires the exact 0.1.7.1 Workshop JAR checked by the preview. |
+**The current package is for Project Zomboid 42.23 only.** It targets **42.23.0** (`bda9fe80f6`). Later 42.23.x builds are not supported. Support for 42.22.2 has ended. For that version, use the [archived 42.22.2 release](https://github.com/xhthc/arcframe/releases/tag/v1.0.0).
 
-The 42.23.0 preview passed offline Java checks with the dedicated-server files and ZombieBuddy. It hasn’t been tested in-game. The B580 reference setup used Windows driver `32.0.101.9261`. Other GPUs aren’t validated, and no FPS gain has been measured.
+Tested in-game on **Intel Arc B580** (Windows driver `32.0.101.9261`) with **Project Viewpoint 0.1.7.2** and **ZombieBuddy 2.3.4**. Intel Arc A750 is unverified. No FPS gain was measured.
+
+ArcFrame [checks the SHA-256 of Viewpoint.jar](mod/src/viewpoint_arc017/ArcCompatibility.java). It accepts the tested 0.1.7.2 file and the previously checked 0.1.7.1 file. A different file, even one with the same version number, leaves the patch inactive.
 
 ## What ArcFrame changes
 
@@ -28,12 +27,12 @@ Open **Viewpoint → Settings → Advanced → Addons → ArcFrame** to adjust t
 
 ## Installation
 
-Enable ArcFrame alongside Project Viewpoint and ZombieBuddy. The Workshop item includes both builds; the game selects one for its version. If you already installed ArcFrame manually, remove that copy before enabling the Workshop version. The Mod ID is `Viewpoint_ArcB580_017`.
+Follow the [ZombieBuddy installation instructions](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853). Enable ZombieBuddy, [Project Viewpoint](https://steamcommunity.com/sharedfiles/filedetails/?id=3809306528), then ArcFrame. Disable older Arc patches and Stream Fix. If you installed ArcFrame manually, move that copy out of `mods` before enabling the Workshop version. Restart the game and follow the ZombieBuddy approval prompts.
 
-For a manual Windows install, download the mod ZIP from [GitHub Releases](https://github.com/xhthc/arcframe/releases) and run [the installer](scripts/install.ps1) from the repository root:
+For a manual Windows install, download the full mod ZIP from the release above and run [the installer](scripts/install.ps1) from the repository root:
 
 ```powershell
-powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFrame-1.0.0.zip"
+powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFrame-42.23.0-vp0.1.7.2.zip"
 ```
 
 Add `-WhatIf` to preview the destination or `-Sha256` with the ZIP hash from the release checksums to verify the download. The installer refuses to overwrite an existing local copy. Don’t enable a Steam Workshop copy at the same time. It does not configure ZombieBuddy; enable the mod and approve it in the game as usual.
@@ -43,21 +42,21 @@ Add `-WhatIf` to preview the destination or `-Sha256` with the ZIP hash from the
 - [mod/](mod/) contains the Java patches, Viewpoint settings add-on, and Project Zomboid mod metadata.
 - [assets/](assets/) contains the icon, cover, and Workshop preview.
 - [scripts/](scripts/) builds both JARs and the full mod ZIP.
-- [tests/](tests/) contains the frame timing smoke test.
+- [tests/](tests/) checks frame intervals, game versions and Viewpoint hashes.
 
 The distributed folder and Mod ID remain Viewpoint_ArcB580_017 so existing profiles and dependencies still resolve.
 
 ## Build from source
 
-You need JDK 21 or newer and local copies of the game, ZombieBuddy, and Viewpoint JARs. The build does not download, redistribute, or modify any of them. Run from PowerShell:
+Use JDK 25 and local copies of the three client JARs listed above. The release was built on Windows with Eclipse Temurin `25.0.5.1`. The build does not download, redistribute, or modify the dependencies. Run from PowerShell:
 
 ```powershell
-pwsh -File .\scripts\build.ps1 -GameJar "C:\path\to\projectzomboid.jar" `
+powershell -NoProfile -File .\scripts\build.ps1 -GameJar "C:\path\to\projectzomboid.jar" `
   -ZombieBuddyJar "C:\path\to\ZombieBuddy.jar" `
   -ViewpointJar "C:\path\to\Viewpoint.jar"
 ```
 
-The script builds two Java 21 JARs, runs the frame-window smoke test, and creates `build/ArcFrame-1.0.0.zip`. Test on a separate local profile first: extract the `Viewpoint_ArcB580_017` folder into that profile’s `mods` directory, enable it after Viewpoint, and use the normal ZombieBuddy approval flow. Do not load two copies of the same mod ID. For a Workshop card, use the [square preview](assets/workshop-preview.png).
+The script builds two Java 21 JARs, runs both smoke tests and creates `build/ArcFrame-42.23.0-preview.zip`. Compare the extracted JARs with `SHA256SUMS.txt` in the release. ZIP timestamps can differ between builds. The game selects `42.23/`; `common/` contains only metadata and artwork.
 
 ## Reporting a problem
 

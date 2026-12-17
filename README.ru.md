@@ -6,16 +6,15 @@
 
 ArcFrame исправляет работу OpenGL-рендера Project Viewpoint на Intel Arc B580 в Project Zomboid. Это неофициальный патч.
 
-[Мастерская Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Релизы на GitHub](https://github.com/xhthc/arcframe/releases)
+[Мастерская Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Скачать сборку и SHA-256](https://github.com/xhthc/arcframe/releases/tag/v1.0.0-pz42.23.0-vp0.1.7.2) · [История изменений](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md)
 
 ## Совместимость
 
-| Project Zomboid | ArcFrame | Project Viewpoint |
-| --- | --- | --- |
-| 42.22.2 | [1.0.0](https://github.com/xhthc/arcframe/releases/tag/v1.0.0) | Патч рассчитан на 0.1.7. Загрузка хуков и правок шейдеров наблюдалась и на 0.1.7.1. |
-| 42.23.0 | [Экспериментальная сборка](https://github.com/xhthc/arcframe/releases/tag/v1.0.0-pz42.23-preview) | Нужен именно тот JAR версии 0.1.7.1 из Мастерской, на котором делались проверки. |
+**Текущая сборка только для Project Zomboid 42.23.** Патч рассчитан на **42.23.0** (`bda9fe80f6`). Более поздние версии 42.23.x не поддерживаются. Поддержка 42.22.2 прекращена. Для этой версии доступен [архивный релиз 42.22.2](https://github.com/xhthc/arcframe/releases/tag/v1.0.0).
 
-Сборка для 42.23.0 прошла проверки Java с файлами выделенного сервера и ZombieBuddy. В самой игре её пока не тестировали. Для Arc B580 использовался драйвер Windows `32.0.101.9261`. Другие видеокарты не проверялись, прирост FPS не замерялся.
+Проверено в игре на **Intel Arc B580** (драйвер Windows `32.0.101.9261`) с **Project Viewpoint 0.1.7.2** и **ZombieBuddy 2.3.4**. Intel Arc A750 пока не проверена. Прирост FPS не измерялся.
+
+ArcFrame [проверяет SHA-256 файла Viewpoint.jar](mod/src/viewpoint_arc017/ArcCompatibility.java). Подходят проверенный в игре файл 0.1.7.2 и ранее проверенный 0.1.7.1. С другим файлом патч не активируется, даже если номер версии совпадает.
 
 ## Что меняет ArcFrame
 
@@ -28,12 +27,12 @@ ArcFrame исправляет работу OpenGL-рендера Project Viewpoi
 
 ## Установка
 
-Включи ArcFrame вместе с Project Viewpoint и ZombieBuddy. В Мастерской обе сборки идут в одной подписке: игра сама выберет нужную. Если раньше ставил ArcFrame вручную, убери локальную копию перед включением версии из Мастерской. ID мода: `Viewpoint_ArcB580_017`.
+Установите [ZombieBuddy по инструкции](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853). Включите по порядку ZombieBuddy, [Project Viewpoint](https://steamcommunity.com/sharedfiles/filedetails/?id=3809306528) и ArcFrame. Отключите старые Arc-патчи и Stream Fix. Если ставили ArcFrame вручную, перенесите локальную копию из `mods` перед включением версии из Мастерской. Перезапустите игру и пройдите штатную проверку модов ZombieBuddy.
 
-Для ручной установки на Windows скачайте ZIP с модом из [релизов GitHub](https://github.com/xhthc/arcframe/releases) и запустите [установщик](scripts/install.ps1) из корня репозитория:
+Для ручной установки на Windows скачайте полный ZIP с модом по ссылке выше и запустите [установщик](scripts/install.ps1) из корня репозитория:
 
 ```powershell
-powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFrame-1.0.0.zip"
+powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFrame-42.23.0-vp0.1.7.2.zip"
 ```
 
 С `-WhatIf` можно посмотреть путь установки без записи файлов. Для проверки архива передайте его SHA-256 из релиза через `-Sha256`. Установщик не перезаписывает существующую локальную копию. Не включайте копию из Мастерской одновременно с локальной. ZombieBuddy скрипт не настраивает: включите мод и одобрите его в игре как обычно.
@@ -43,24 +42,24 @@ powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFram
 - [mod/](mod/): Java-патчи, аддон настроек Viewpoint и метаданные мода.
 - [assets/](assets/): иконка, обложка и превью для Мастерской.
 - [scripts/](scripts/): сборка двух JAR и ZIP с модом.
-- [tests/](tests/): тест замера интервалов между кадрами.
+- [tests/](tests/): проверки интервалов между кадрами, версий игры и хэшей Viewpoint.
 
 Папка мода и его ID по-прежнему называются `Viewpoint_ArcB580_017`, чтобы существующие профили и зависимости продолжили работать.
 
 ## Сборка из исходников
 
-Нужны JDK 21 или новее и локальные JAR игры, ZombieBuddy и Viewpoint. Скрипт не скачивает, не распространяет и не изменяет эти файлы. Запусти в PowerShell:
+Нужны JDK 25 и локальные клиентские JAR игры, ZombieBuddy и Viewpoint указанных выше версий. Для релиза использовали Eclipse Temurin `25.0.5.1` на Windows. Скрипт не скачивает, не распространяет и не изменяет зависимости. Запустите в PowerShell:
 
 ```powershell
-pwsh -File .\scripts\build.ps1 -GameJar "C:\path\to\projectzomboid.jar" `
+powershell -NoProfile -File .\scripts\build.ps1 -GameJar "C:\path\to\projectzomboid.jar" `
   -ZombieBuddyJar "C:\path\to\ZombieBuddy.jar" `
   -ViewpointJar "C:\path\to\Viewpoint.jar"
 ```
 
-Скрипт собирает два JAR под Java 21, запускает тест интервалов между кадрами и создаёт `build/ArcFrame-1.0.0.zip`. Для проверки распакуй `Viewpoint_ArcB580_017` в `mods` отдельного профиля, включи его после Viewpoint и одобри загрузку в ZombieBuddy обычным способом. Не загружай две копии с одинаковым ID. Для страницы Мастерской есть [квадратное превью](assets/workshop-preview.png).
+Скрипт собирает два JAR под Java 21, запускает оба теста и создаёт `build/ArcFrame-42.23.0-preview.zip`. Сверьте хэши распакованных JAR с `SHA256SUMS.txt` из релиза. Временные метки в ZIP могут отличаться при повторной сборке. Игра выбирает папку `42.23/`, а в `common/` лежат только метаданные и изображения.
 
 ## Как сообщить об ошибке
 
-Укажи версии игры и Viewpoint, модель видеокарты, драйвер и действия, после которых возникает проблема. Если это происходит только при первом переходе в 3D, напиши об этом. Если можешь, приложи экспорт Viewpoint Profiler и `viewpoint-arc-report-*.txt` из папки `Zomboid`. В отчёте есть p95/p99 интервалов между завершёнными кадрами мира, последний этап рендера и ожидания GPU-фенсов. Интервалы между кадрами не равны времени работы GPU. Перед отправкой удали из логов имена пользователей и адреса приватных серверов.
+Укажите версии игры и Viewpoint, модель видеокарты, драйвер и действия, после которых возникает проблема. Если это происходит только при первом переходе в 3D, напишите об этом. По возможности приложите экспорт Viewpoint Profiler и `viewpoint-arc-report-*.txt` из папки `Zomboid`. В отчёте есть p95/p99 интервалов между завершёнными кадрами мира, последний этап рендера и ожидания GPU-фенсов. Интервалы между кадрами не равны времени работы GPU. Перед отправкой удалите из логов имена пользователей и адреса приватных серверов.
 
 Независимый проект сообщества. Не связан с Intel, The Indie Stone, Viewpoint или ZombieBuddy. Эта публикация исходников не устанавливает новую лицензию и не включает бинарные файлы игры или Мастерской.
