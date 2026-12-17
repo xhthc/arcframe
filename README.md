@@ -14,6 +14,8 @@ ArcFrame is an unofficial compatibility patch for Project Viewpoint’s OpenGL r
 
 Tested in-game on **Intel Arc B580** (Windows driver `32.0.101.9261`) with **Project Viewpoint 0.1.7.2** and **ZombieBuddy 2.3.4**. Intel Arc A750 is unverified. No FPS gain was measured.
 
+**Steam launch options:** Both the standard launch and **Alternate Launch** reached Viewpoint’s 3D mode on the B580. In one standard-launch test, the first switch from isometric view to 3D took about 38 seconds, then the game resumed.
+
 ArcFrame [checks the SHA-256 of Viewpoint.jar](mod/src/viewpoint_arc017/ArcCompatibility.java). It accepts the tested 0.1.7.2 file and the previously checked 0.1.7.1 file. A different file, even one with the same version number, leaves the patch inactive.
 
 ## What ArcFrame changes
