@@ -54,19 +54,22 @@ public class OneFrameCaptureSmoke {
         var buffers = new java.util.HashMap<>(selection);
         Capture.event(2,frame,0);
         Capture.event(11,null,111);
-        Capture.event(10,null,12);
+        Capture.event(10,null,111);
         Capture.event(10,null,0);
         Capture.event(-2,null,0);
         check(saved.equals(state) && buffers.equals(selection));
     }
     static void vehicles(boolean material) throws Exception {
+        vehicles(material,4295016456L);
+    }
+    static void vehicles(boolean material, long commandOffset) throws Exception {
         set(Class.forName("viewpoint.render.FrameStream"),"buffer",1302);
         Capture.event(12,frame,0);
         Capture.event(13,null,0);
         Capture.event(15,frame,0);
         Capture.upload(frame.instances,4295016448L);
         set(Class.forName("viewpoint.render.FrameStream"),"buffer",1303);
-        Capture.upload(frame.commands,4295016456L);
+        Capture.upload(frame.commands,commandOffset);
         if (material) { Capture.event(16,null,0); Capture.event(16,null,0); }
         Capture.event(-15,null,0);
         Capture.event(14,null,2); Capture.event(-13,null,2); Capture.event(-12,null,0);
@@ -89,9 +92,10 @@ public class OneFrameCaptureSmoke {
         ArcDiagnostics.hit(ArcDiagnostics.P_UPSCALE_RUN);
         ArcDiagnostics.hit(ArcDiagnostics.P_UPSCALE_RUN);
         Capture.event(1,null,0); Capture.event(-1,null,0);
-        int[] released = lowArrays.set(1,null);
+        int[] released = lowArrays.set(1,null), page = lowArrays.set(2,new int[]{111,1,33});
         surface();
         lowArrays.set(1,released);
+        lowArrays.set(2,page);
         vehicles(true);
         Capture.event(3,null,0); Capture.event(-3,null,0);
         Capture.event(4,null,0); Capture.event(-4,null,0);
@@ -104,7 +108,12 @@ public class OneFrameCaptureSmoke {
         report("complete", "low.arrays=3 active=2 free=1 textureIDs.nonzero=2 surfaceIDs.nonzero=1",
                 "detail.arrays=2 active=2 free=0 textureIDs.nonzero=1 surfaceIDs.nonzero=2",
                 "capture=complete frameIndex=77", "source=creation", "valid=9/9", "stateRestored=true", "wallArrays.nonzero=2",
-                "floorBind.nonzero=1 zero=1", "requested ID=111 unit=41 actual=111", "candidates=2 prepared=2 selected=2", "runs=2 commands=2",
+                "floorBind.nonzero=1 zero=1", "uFloorPages wall requested ID=111 unit=41 actual=111 match=true inWallArrays=true",
+                "uFloorPages floor requested ID=111 unit=41 actual=111 match=true inFloorSlices=true",
+                "candidates=2 prepared=2 selected=2", "runs=2 commands=2",
+                "CPU checkedRuns=2 checkedCommands=2 truncated=false runErrors=0 commandErrors=0",
+                "cmd1=[180,1,1,1,1] instanceBounds=true run=1 EBO.bounds=unavailable", "firstRunEboBounds=true",
+                "selectionMatchesInstances=true", "recordBounds=true", "instanceUploadFits=true", "commandUploadFits=true",
                 "VehiclePass.material.exit", "cmd0=[1320,1,100,-4,0]", "draws.count*272=24480", "offsetMatch=false", "expected=0 (no skinned bones)",
                 "offset=4295016448", "expectedOffset=4295016456", "frameBytes=1835008", "[Performance Snapshot — Before Capture]",
                 "n=2 mean=20.00 ms median=20.00 ms", "estimatedWorldFPS=50.00", "shadows:cascade_copy delta=1", "sky:cloud_trace delta=unavailable",
@@ -113,7 +122,9 @@ public class OneFrameCaptureSmoke {
         check(reads==18 && frame.instances.position()==2 && frame.commands.position()==10 && java.util.Collections.frequency(calls,"fence")==1);
         for (int i=8;i<=9;i++) for (int p=0x90D3; p<=0x90D5; p++)
             check(java.util.Collections.frequency(calls, (p==0x90D3 ? "i:" : "l:")+p+":"+i)==1);
-        check(calls.stream().noneMatch(s -> s.contains(":"+0x90D6+":")));
+        // Two page queries, six SSBO queries and four vertex binding queries, with no extras.
+        check(calls.stream().filter(s -> s.startsWith("i:") || s.startsWith("l:")).count()==12);
+        check(java.util.Collections.frequency(calls,"get:"+0x8F43)==1 && java.util.Collections.frequency(calls,"i:"+0x8F4F+":6")==1);
         reset();
         id=begin(); FrameStreamSync.beforeReserve(32,4); finish(id);
         report("wrap","wrap=true wraps=1 clientWait=1 lastResult=0x911B", "finishFallback=1 returned=1");
@@ -253,6 +264,7 @@ public class OneFrameCaptureSmoke {
         }
         reset();
         check(Capture.begin(frame)==0); Capture.event(2,frame,0); Capture.event(-2,null,0);
+        Capture.event(11,null,111); Capture.event(10,null,12); vehicles(true);
         check(Capture.finishing(frame)==0 && calls.isEmpty());
         System.out.println("PASS: disabled/ABI/context gates, changed frame, 10 finish races, idle path");
     }
@@ -290,8 +302,60 @@ public class OneFrameCaptureSmoke {
         System.out.println("PASS: session-only mismatch, custom pack, hostile fields and line breaks");
     }
 
+    static void floorPages() throws Exception {
+        record Slices(java.util.List<int[]> arrays) {}
+        record Ceilings(Slices[] groups) {}
+        record Floors(Ceilings ceilings, Slices detail) {}
+        record Meshes(Floors floors) {}
+        var floors = new Floors(new Ceilings(new Slices[]{null, new Slices(lowArrays)}),
+                new Slices(java.util.List.of(new int[]{111,1,33})));
+        check(SurfaceProbe.ceiling(floors,21) && !SurfaceProbe.ceiling(floors,23));
+        var meshes = new Meshes(floors);
+        for (boolean withFloor : new boolean[]{false,true}) {
+            reset();
+            long id=begin(); Capture.event(2,frame,0);
+            var probe=Capture.active().surface;
+            probe.bind(false,21,meshes);
+            check(!calls.contains("i:"+0x8C1D+":41"));
+            if (withFloor) probe.bind(false,111,meshes);
+            Capture.event(-2,null,0); finish(id);
+            report("pages-ceiling-"+withFloor, withFloor ? "floorBind.nonzero=1 zero=0" : "floorBind.unavailable (no call observed)",
+                    withFloor ? "uFloorPages floor requested ID=111 unit=41 actual=111 match=true inFloorSlices=true" :
+                    "uFloorPages floor unavailable (no nonzero bind observed)");
+            check(java.util.Collections.frequency(calls,"i:"+0x8C1D+":41") == (withFloor ? 1 : 0));
+        }
+        // The recording driver always returns 111. Change live ownership after pass entry.
+        int[] walls = (int[])FrameFields.get("render.Meshes","wallArrays");
+        var detail = FrameFields.get(FrameFields.get("render.Meshes","floors"),"detail");
+        int[] page = (int[])((java.util.List<?>)FrameFields.get(detail,"arrays")).getFirst();
+        for (String mismatch : new String[]{"wall","floor","wall-array","floor-array","query"}) {
+            reset();
+            long id=begin(); Capture.event(2,frame,0);
+            boolean wall = mismatch.equals("wall"), floor = mismatch.equals("floor"), query = mismatch.equals("query");
+            boolean wallLive = !mismatch.equals("wall-array"), floorLive = !mismatch.equals("floor-array");
+            walls[0] = wallLive ? 111 : 113;
+            page[0] = floorLive ? 111 : 12;
+            page[2] = 111; // unit 136 must not count as a page on unit 41
+            Capture.event(10,null,0);
+            Capture.event(10,null,floor ? 21 : 111);
+            if (query) error=0x502;
+            Capture.event(11,null,wall ? 112 : 111);
+            Capture.event(10,null,23); Capture.event(11,null,112);
+            walls[0]=111; page[0]=12; page[2]=14;
+            Capture.event(-2,null,0); finish(id);
+            String text=report("pages-"+mismatch, "stateRestored=true", "wallBind.nonzero=2 zero=0 floorBind.nonzero=2 zero=1",
+                    "uFloorPages floor requested ID="+(floor ? 21 : 111)+" unit=41 actual=111 match="+!floor+" inFloorSlices="+floorLive,
+                    query ? "uFloorPages wall requested ID=111 unit=41 actual=unavailable (bind/query error 0x502)" :
+                    "uFloorPages wall requested ID="+(wall ? 112 : 111)+" unit=41 actual=111 match="+!wall+" inWallArrays="+wallLive);
+            if (query) check(text.contains("capture=partial") && text.contains("reason=array binding query"));
+            check(java.util.Collections.frequency(calls,"i:"+0x8C1D+":41")==2);
+        }
+        System.out.println("PASS: ceiling skip, independent first wall/floor unit 41, live page IDs, zero/repeat binds and query failure");
+    }
+
     static void surfaces() throws Exception {
         ArcConfig.frameStreamSync = false;
+        floorPages();
         viewpoint.render.WorldRenderer.irisDrawn=true;
         finish(begin()); report("iris","capture=complete","skipped (Iris)","glFenceSync=skipped (disabled)","group disabled");
         viewpoint.render.WorldRenderer.irisDrawn=false;
@@ -359,6 +423,98 @@ public class OneFrameCaptureSmoke {
         System.out.println("PASS: cascade generations, missing/incomplete, wrong name/layer, fallback DRAW restoration");
     }
 
+    record Batch(int runCount, int[] runs, IntBuffer commands, IntBuffer instances, Object[] held, int[] level, int bias) {}
+
+    static void cpu(Batch batch, String... expected) {
+        IntBuffer c=batch.commands, v=batch.instances;
+        int cp = c.position(), vp = v.position(), before = calls.size();
+        var probe = new VehicleProbe(); probe.total=90;
+        probe.issue(batch);
+        probe.endIssue(true,false);
+        var out = new java.io.StringWriter(); probe.print(new java.io.PrintWriter(out));
+        String text = out.toString();
+        for (String value : expected) if (!text.contains(value)) throw new AssertionError("missing "+value+" in "+text);
+        if (text.contains("cmd0=") && text.contains("unavailable (invalid run layout or command bounds)")) throw new AssertionError(text);
+        check(c.position()==cp && v.position()==vp && calls.size()==before && !text.contains("cmd4="));
+    }
+
+    static void runLimits() {
+        for (int runs : new int[]{8,9}) for (int commands : new int[]{16,17}) {
+            var c=IntBuffer.allocate(commands*5);
+            var v=IntBuffer.allocate(commands);
+            int[] layout=new int[runs*5];
+            for (int r=0; r<runs; r++) {
+                layout[5*r]=r;
+                layout[5*r+1]=r==runs-1 ? commands-r : 1;
+                layout[5*r+2]=layout[5*r+3]=r;
+                layout[5*r+4]=1;
+            }
+            for (int i=0; i<commands; i++) {
+                c.put(new int[]{3,1,3*i,-4,i});
+                v.put(i);
+            }
+            var batch=new Batch(runs,layout,c,v,null,null,0);
+            cpu(batch,"checkedRuns=8 checkedCommands="+(runs>8 ? 8 : 16)+" truncated="+(runs>8 || commands>16),
+                    "runErrors=0 commandErrors=0", "sampled=4", "cmd3=[3,1,9,-4,3]");
+            if (runs==8) {
+                c.put(15*5,0);
+                cpu(batch,"commandErrors=1", "firstBadCommand=15", "count=0");
+            }
+        }
+        var large = new Batch(1,new int[]{0,2,0,0,1},IntBuffer.allocate(10).put(new int[]{3,5000,0,0,0,3,1,0,0,5000}),
+                IntBuffer.allocate(5001).position(5000).put(90),null,null,0);
+        cpu(large,"checkedCommands=2 truncated=true", "examined=257 invalid=1", "firstInvalid=5000");
+        System.out.println("PASS: CPU limits 8 runs / 16 commands, four TXT samples, invalid last command, zero GL");
+    }
+
+    static void runFields() {
+        record Held(int elements,int firstIndex,int firstVertex,int levels,int[] levelElements,int[] levelFirst) {}
+        var mesh=new Held(9,12,-4,1,new int[]{6},new int[]{21});
+        var c=IntBuffer.allocate(20).put(new int[]{9,1,12,-4,0,6,2,21,-4,1});
+        var v=IntBuffer.allocate(8).put(0).put(1).put(1);
+        int[] layout={0,1,0,0,1,1,1,1,1,1};
+        var batch=new Batch(2,layout,c,v,new Object[]{mesh,mesh},new int[]{-1,0},1);
+        cpu(batch,"checkedRuns=2 checkedCommands=2 truncated=false runErrors=0 commandErrors=0 meshChecked=2", "examined=3 invalid=0");
+        for (int runs : new int[]{0,-1})
+            cpu(new Batch(runs,layout,c,v,null,null,0),"runValid=false sampled=0", "unavailable (invalid run layout or command bounds)",
+                    "checkedRuns=0 checkedCommands=0 truncated=false runErrors=1", "firstBadRun=0");
+        cpu(new Batch(1,new int[]{0,3,0,0,1},c,v,null,null,0),"runValid=false sampled=0", "checkedRuns=1 checkedCommands=0",
+                "command samples unavailable (invalid run layout or command bounds)", "firstBadRun=0");
+        layout[3]=1;
+        cpu(batch,"runValid=false sampled=2", "checkedRuns=2 checkedCommands=2 truncated=false runErrors=1 commandErrors=0",
+                "firstBadRun=0", "cmd0=[9,1,12,-4,0]");
+        layout[3]=0;
+        layout[2]=1;
+        cpu(batch,"firstBadCommand=0 run=0 reason=representative draw");
+        layout[2]=0;
+        c.put(6,0);
+        cpu(batch,"firstBadCommand=1 run=1 reason=instanceCount=0");
+        c.put(6,2);
+        batch.held[1]=null;
+        cpu(batch,"firstBadCommand=1 run=1 reason=held");
+        batch.held[1]=new Held(9,12,-4,1,new int[0],new int[]{21});
+        cpu(batch,"firstBadCommand=1 run=1 reason=LOD");
+        batch.held[1]=mesh;
+        String[] fields={"count","instanceCount","firstIndex","baseVertex","baseInstance"};
+        for (int i=0; i<fields.length; i++) {
+            int old=c.get(5+i);
+            c.put(5+i,-1);
+            cpu(batch,"commandErrors=1", "firstBadCommand=1 run=1 reason="+fields[i]);
+            c.put(5+i,old);
+            old=layout[5+i]; layout[5+i]=Integer.MAX_VALUE;
+            cpu(batch,"runErrors=1", "firstBadRun=1");
+            layout[5+i]=old;
+        }
+        v.put(2,0x01000000);
+        cpu(batch,"firstBadCommand=1 run=1 reason=record/slot", "firstInvalid=2");
+        v.put(2,90);
+        cpu(batch,"firstBadCommand=1 run=1 reason=record/slot", "maxRecord=90");
+        cpu(new Batch(Integer.MAX_VALUE,layout,c,v,null,null,0),"checkedRuns=0 checkedCommands=0 truncated=true runErrors=1");
+        c.position(9);
+        cpu(batch,"checkedRuns=0 checkedCommands=0 truncated=false runErrors=1");
+        System.out.println("PASS: invalid runs, bounded samples, held/LOD, representative draw, command fields, packed record/slot, malformed prefixes");
+    }
+
     static void commands() throws Exception {
         reset();
         long id=begin(); Capture.event(12,new Object(),0); finish(id);
@@ -381,27 +537,34 @@ public class OneFrameCaptureSmoke {
         id=begin(); Capture.event(12,frame,0); Capture.event(13,null,0); Capture.event(14,null,2); Capture.event(-13,null,2); finish(id);
         report("no-issue","selected=2","issue probe unavailable");
         id=begin(); failure=3; vehicles(true); finish(id);
-        report("wrong-range","bufferMatch=false offsetMatch=false sizeMatch=false","binding6 buffer=12 offset=0","expected=1302@4295016448 bufferMatch=false offsetMatch=false");
+        report("wrong-range","bufferMatch=false offsetMatch=false sizeMatch=false","binding6 buffer=12 offset=0",
+                "expected=1302@4295016448 bufferMatch=false offsetMatch=false instanceUploadFits=false");
         reset(); failure=5;
         frame.bones=1; frame.baked.bones=2;
         frame.palettes=new viewpoint.render.WorldRenderer.Range(1301,512,144);
         id=begin(); vehicles(true); finish(id);
         report("palettes","bones=1 bakedBones=2","ssbo8 ModelPalettes expected=1301@512+144 actual=1301@512+144",
-                "(bones+bakedBones)*48=144 sizeMatchesBones=true");
+                "(bones+bakedBones)*48=144 sizeMatchesBones=true", "expectedSizeMatchesBones=true");
+        frame.palettes=new viewpoint.render.WorldRenderer.Range(1301,512,96);
+        id=begin(); vehicles(true,Long.MAX_VALUE-3); finish(id);
+        report("short-palette","expectedSizeMatchesBones=false", "commandUploadFits=false");
         frame.palettes=new Object();
         id=begin(); vehicles(true); finish(id);
         String missing=report("range-missing","capture=partial","ssbo8 ModelPalettes expected=unavailable (range field) actual=1301@512+144");
         check(!missing.contains("no skinned bones"));
         frame.palettes=null; frame.bones=frame.baked.bones=0;
         reset();
+        var records=frame.records;
+        frame.records=new viewpoint.render.WorldRenderer.Range(1302,4294967296L,272);
+        frame.commands.put(2,-1);
+        id=begin(); vehicles(true,5000000000L-20); finish(id);
+        frame.commands.put(2,100); frame.records=records;
+        report("command-range","recordBounds=false", "firstRunEboBounds=false", "expectedRangeFitsBoundBuffer=true commandUploadFits=false");
+        runLimits(); runFields();
         var c=IntBuffer.allocate(30).position(5).put(new int[]{0,0,0,-1,0,1,1,0,-2,0,1,1,0,-3,1,-1,-1,-1,0,-1,1,1,0,0,0});
         var v=IntBuffer.allocate(2).put(0x01000001).put(0x020000ff);
-        var probe=new VehicleProbe(); probe.total=90;
-        probe.cpu(c,v,new int[]{1,5,0,0,2},1);
-        var text=new java.io.StringWriter(); probe.print(new java.io.PrintWriter(text));
-        for (String value : new String[]{"sampled=4 omitted=1","[0,0,0,-1,0] empty","4294967295","instanceBounds=false","examined=2 invalid=1 maxRecord=255 maxSlot=2 firstInvalid=1"})
-            check(text.toString().contains(value));
-        check(c.position()==30 && v.position()==2);
+        cpu(new Batch(1,new int[]{1,5,0,0,2},c,v,null,null,0),"sampled=4 omitted=2", "checkedCommands=5", "[0,0,0,-1,0] empty",
+                "4294967295","instanceBounds=false","examined=3 invalid=1 maxRecord=255 maxSlot=2 firstInvalid=1");
         System.out.println("PASS: vehicle scope, empty/filter/missing, upload IDs, signed/unsigned bounds, record/slot, actual indexed query arguments");
     }
     public static void main(String[] args) throws Exception {

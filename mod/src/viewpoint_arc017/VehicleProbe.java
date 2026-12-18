@@ -8,6 +8,7 @@ import static java.lang.Integer.toUnsignedLong;
 
 /** Scope is ModelPass.gbuffer -> VehiclePass.gbuffer -> first issue. No filter or upload replay. */
 final class VehicleProbe {
+    private static final int RUN_LIMIT = 8, COMMAND_LIMIT = 16, INSTANCES_PER_COMMAND = 256;
     boolean model, vehicle, issuing, modelSeen, vehicleSeen, issueSeen, materialSeen;
     int total = -1, candidates = -1, prepared = -1, selected = -1, vehicleResult = -1, runs = -1;
     private int first, count, slots, commands, instances, examined, maxRecord = -1, maxSlot = -1, invalid, firstBad = -1;
@@ -15,12 +16,13 @@ final class VehicleProbe {
     private final String[] ranges = new String[2];
     private final String[] cmd = new String[4];
     private final long[] ends = new long[4];
-    private int sampled;
-    private boolean runValid, cpuSeen, readinessUnknown;
+    private int sampled, checkedRuns, checkedCommands, meshChecked, runErrors, commandErrors, firstBadRun = -1;
+    private String firstCommandError;
+    private boolean runValid, cpuSeen, readinessUnknown, truncated;
     private Range records, palettes;
     private IntBuffer instanceSource, commandSource;
     private Upload vertex, indirect;
-    private long eboBytes = -1, paletteBytes = -1;
+    private long eboBytes = -1, paletteBytes = -1, vertexBytes = -1, firstRunEboEnd = -1;
 
     void models(Object pass) {
         model = modelSeen = true;
@@ -67,40 +69,103 @@ final class VehicleProbe {
     void issue(Object batch) {
         issuing = issueSeen = true;
         runs = number(batch,"runCount");
-        int[] layout = (int[])get(batch,"runs");
-        commandSource = (IntBuffer)get(batch,"commands");
-        instanceSource = (IntBuffer)get(batch,"instances");
-        cpu(commandSource, instanceSource, layout, runs);
-    }
-
-    // At issue entry flip has not happened yet: [0,position) is the populated prefix.
-    void cpu(IntBuffer c, IntBuffer v, int[] layout, int runCount) {
+        if (!(get(batch,"commands") instanceof IntBuffer c) || !(get(batch,"instances") instanceof IntBuffer v)) return;
+        commandSource = c; instanceSource = v;
+        // Before issue flips both buffers only [0,position) is populated.
         commands = c.position()/5; instances = v.position();
         cpuSeen = true;
-        if (runCount<=0 || 5L*runCount>layout.length || c.position()%5!=0) return;
+        truncated = runs > RUN_LIMIT || commands > COMMAND_LIMIT;
+        if (runs<=0 || !(get(batch,"runs") instanceof int[] layout) || 5L*runs>layout.length || c.position()%5!=0) {
+            runErrors++; firstBadRun=0; return;
+        }
         first = layout[0]; count = layout[1]; slots = layout[4];
-        runValid = first>=0 && count>0 && slots>0 && (long)first+count<=commands;
-        if (!runValid) return;
-        sampled = Math.min(4,count);
-        for (int k=0; k<sampled; k++) {
-            int p = (first+k)*5;
-            long indices = toUnsignedLong(c.get(p)), n = toUnsignedLong(c.get(p+1)), index = toUnsignedLong(c.get(p+2));
-            int baseVertex = c.get(p+3);
-            long base = toUnsignedLong(c.get(p+4));
-            ends[k] = (index+indices)*4L;
-            boolean bounds = base+n <= instances;
-            cmd[k] = "cmd" + k + "=[" + indices + "," + n + "," + index + "," + baseVertex + "," + base + "]"
-                    + (n==0 || indices==0 ? " empty" : "") + " instanceBounds=" + bounds;
+        long nextCommand=0, nextInstance=0;
+        for (int r=0; r<Math.min(runs,RUN_LIMIT); r++) {
+            int i=r*5, start=layout[i], length=layout[i+1], drawIndex=layout[i+2], slotCount=layout[i+4];
+            long end=(long)start+length;
+            boolean bounds=start>=0 && length>0 && end<=commands;
+            checkedRuns++;
+            // VehiclePass only selects nonnegative materials: one texture slot per run.
+            if (!bounds || start!=nextCommand || (r==runs-1 && end!=commands) || drawIndex<0 || drawIndex>=total
+                    || layout[i+3]!=r || slotCount!=1) {
+                if (runErrors++==0) firstBadRun=r;
+            }
+            if (r==0) runValid=runErrors==0;
+            nextCommand=end;
             if (!bounds) continue;
-            for (int j=(int)base; j<base+n; j++) {
-                int packed = v.get(j), record = packed & 0x00ffffff, slot = packed >>> 24;
-                maxRecord = Math.max(maxRecord,record); maxSlot = Math.max(maxSlot,slot); examined++;
-                if (record >= total || slot >= slots) { invalid++; if (firstBad<0) firstBad = j; }
+            for (int k=start; k<end; k++) {
+                if (checkedCommands==COMMAND_LIMIT) { truncated=true; break; }
+                nextInstance = command(batch,layout,r,k,nextInstance);
             }
         }
     }
 
-    private record Upload(int buffer, long offset) {}
+    private long command(Object batch, int[] layout, int run, int k, long nextInstance) {
+        checkedCommands++;
+        int p=k*5, i=run*5;
+        IntBuffer c=commandSource;
+        long indices=toUnsignedLong(c.get(p)), n=toUnsignedLong(c.get(p+1)), index=toUnsignedLong(c.get(p+2));
+        int baseVertex=c.get(p+3);
+        long base=toUnsignedLong(c.get(p+4)), limit=base+n;
+        // Only the first VAO/EBO is observed at material.exit.
+        long eboEnd=run==0 ? (index+indices)*4L : -1;
+        firstRunEboEnd=Math.max(firstRunEboEnd,eboEnd);
+        if (sampled<cmd.length) {
+            ends[sampled]=eboEnd;
+            cmd[sampled]="cmd" + sampled + "=[" + indices + "," + n + "," + index + "," + baseVertex + "," + base + "]"
+                    + (n==0 || indices==0 ? " empty" : "") + " instanceBounds=" + (limit<=instances) + " run=" + run;
+            sampled++;
+        }
+        String problem=null;
+        if (indices==0) problem="count=0";
+        else if (n==0) problem="instanceCount=0";
+        else if (base!=nextInstance) problem="baseInstance";
+        else if (limit>instances || (k==commands-1 && limit!=instances)) problem="instanceCount";
+        if (limit<=instances) for (int j=(int)base; j<limit; j++) {
+            // A large merged draw must not exhaust the budget for later commands.
+            if (j-base==INSTANCES_PER_COMMAND) { truncated=true; break; }
+            int packed=instanceSource.get(j), record=packed & 0x00ffffff, slot=packed >>> 24;
+            maxRecord=Math.max(maxRecord,record); maxSlot=Math.max(maxSlot,slot); examined++;
+            if (record>=total || slot>=layout[i+4]) {
+                if (invalid++==0) firstBad=j;
+                if (problem==null) problem="record/slot";
+            } else if (j==base && problem==null) {
+                problem=k==layout[i] && record!=layout[i+2] ? "representative draw" : meshError(batch,record,indices,index,baseVertex);
+            }
+        }
+        if (problem!=null && commandErrors++==0) firstCommandError="firstBadCommand="+k+" run="+run+" reason="+problem;
+        return limit;
+    }
+
+    // ModelBatches.inOrder merges instances only for the same Held, slot and LOD.
+    private String meshError(Object batch, int record, long count, long firstIndex, int baseVertex) {
+        if (!(get(batch,"held") instanceof Object[] held)) return null;
+        if (record>=held.length || held[record]==null) return "held";
+        Object mesh=held[record];
+        if (!(get(mesh,"firstVertex") instanceof Integer vertex)) return null;
+        if (baseVertex!=vertex) return "baseVertex";
+        if (!(get(batch,"level") instanceof int[] level) || record>=level.length || !(get(batch,"bias") instanceof Integer bias)
+                || !(get(mesh,"levels") instanceof Integer levels)) return null;
+        long lod=level[record]<0 ? 0 : Math.min((long)level[record]+bias,levels);
+        int elements, first;
+        if (lod==0) {
+            if (!(get(mesh,"elements") instanceof Integer n) || !(get(mesh,"firstIndex") instanceof Integer i)) return null;
+            elements=n; first=i;
+        } else {
+            if (!(get(mesh,"levelElements") instanceof int[] n) || !(get(mesh,"levelFirst") instanceof int[] i)) return null;
+            if (lod<0 || lod>n.length || lod>i.length) return "LOD";
+            elements=n[(int)lod-1]; first=i[(int)lod-1];
+        }
+        meshChecked++;
+        return count!=toUnsignedLong(elements) ? "count" : firstIndex!=toUnsignedLong(first) ? "firstIndex" : null;
+    }
+
+    private record Upload(int buffer, long offset) {
+        String fits(int bound, long bytes, long capacity) {
+            if (buffer==0 || buffer!=bound || offset<0 || offset%4!=0 || offset>Long.MAX_VALUE-bytes) return "false";
+            return capacity<0 ? "unavailable (capacity)" : Boolean.toString(offset<=capacity-bytes);
+        }
+    }
     void uploaded(IntBuffer buffer, long offset) {
         if (!issuing || materialSeen || (buffer != instanceSource && buffer != commandSource)) return;
         var upload = new Upload(number("render.FrameStream","buffer"),offset);
@@ -115,6 +180,7 @@ final class VehicleProbe {
     }
 
     private record Range(int buffer,long start,long size) {
+        boolean covers(long bytes) { return buffer!=0 && start>=0 && size>=bytes && start<=Long.MAX_VALUE-size; }
         public String toString() { return buffer + "@" + start + "+" + size; }
     }
     private static Range range(Object object) {
@@ -136,12 +202,15 @@ final class VehicleProbe {
             check += sizes;
         }
         long capacity = actual.buffer!=0 && GL.getCapabilities().OpenGL45 ? GL45.glGetNamedBufferParameteri64(actual.buffer, GL15.GL_BUFFER_SIZE) : -1;
+        if (vertex!=null && vertex.buffer==actual.buffer) vertexBytes=capacity;
         boolean fits = actual.start>=0 && actual.size>0 && actual.start<=capacity-actual.size;
         return "expected=" + expected + check + " bufferMatch=" + (actual.buffer==expected.buffer)
                 + " offsetMatch=" + (actual.start==expected.start) + " sizeMatch=" + (actual.size==expected.size)
                 + " alignment=" + alignment + " aligned=" + (alignment>0 && actual.start%alignment==0)
                 + " inBuffer=" + (capacity<0 ? "unavailable (no buffer or DSA)" : fits)
-                + (index==9 && total>=0 ? " sizeMatchesDraws=" + (actual.size==total*272L) : "");
+                + (index==9 && total>=0 ? " sizeMatchesDraws=" + (actual.size==total*272L) : "")
+                + (index==9 && maxRecord>=0 ? " recordBounds=" + (expected.covers((maxRecord+1)*272L) && actual.covers((maxRecord+1)*272L)) : "")
+                + (index==8 && paletteBytes>=0 ? " expectedSizeMatchesBones=" + (expected.size==paletteBytes && expected.covers(paletteBytes)) : "");
     }
 
     void material(FrameSnapshot f) {
@@ -160,8 +229,10 @@ final class VehicleProbe {
         if (indirect != null && runValid && indirect.offset >= 0 && indirect.offset <= Long.MAX_VALUE-first*20L) {
             long offset = indirect.offset + first*20L;
             long bytes = mdi==0 ? -1 : GL32.glGetBufferParameteri64(GL40.GL_DRAW_INDIRECT_BUFFER,GL15.GL_BUFFER_SIZE);
+            if (vertex!=null && vertex.buffer==mdi) vertexBytes=bytes;
             draw += " expectedBuffer=" + indirect.buffer + " bufferMatch=" + (mdi==indirect.buffer) + " expectedOffset=" + offset
                     + " bytes aligned4=" + (offset%4==0) + " expectedRangeFitsBoundBuffer=" + (bytes<0 ? NA : offset<=bytes-count*20L)
+                    + " commandUploadFits=" + indirect.fits(mdi,commands*20L,bytes)
                     + " actualOffset=unavailable (call argument)";
         } else draw += " expected=unavailable (command upload)";
         if (vao != 0) {
@@ -176,7 +247,8 @@ final class VehicleProbe {
                     + " aDraw[6].binding=" + link + " integer=" + integer + " enabled=" + enabled + " type=" + hex(type)
                     + " layoutMatch=" + (link==6 && integer==1 && enabled==1 && type==GL11.GL_INT && stride==4 && divisor==1)
                     + (vertex == null ? " expected=unavailable (instance upload)" : " expected=" + vertex.buffer + "@" + vertex.offset
-                    + " bufferMatch=" + (buffer==vertex.buffer) + " offsetMatch=" + (offset==vertex.offset));
+                    + " bufferMatch=" + (buffer==vertex.buffer) + " offsetMatch=" + (offset==vertex.offset)
+                    + " instanceUploadFits=" + (offset!=vertex.offset ? "false" : vertex.fits(buffer,instances*4L,vertexBytes)));
         }
         int error = GL11.glGetError();
         if (error != 0) { glError = "suspect: inspection error " + hex(error); f.missing("pre-MDI query error"); }
@@ -208,11 +280,17 @@ final class VehicleProbe {
         if (!issueSeen) w.println("issue probe unavailable");
         if (cpuSeen) {
             w.println("runs=" + runs + " commands=" + commands + " instances=" + instances + " firstRun.first=" + first + " count=" + count
-                    + " slots=" + slots + " runValid=" + runValid + " sampled=" + sampled + " omitted=" + Math.max(0,count-sampled));
-            if (!runValid) w.println("unavailable (invalid run layout or command bounds)");
-            for (int i=0;i<sampled;i++) w.println(cmd[i] + " EBO.bounds=" + (eboBytes<0 ? "unavailable" : ends[i]<=eboBytes));
+                    + " slots=" + slots + " runValid=" + runValid + " sampled=" + sampled + " omitted=" + Math.max(0,commands-sampled));
+            if (!runValid && sampled==0) w.println("command samples unavailable (invalid run layout or command bounds)");
+            w.println("CPU checkedRuns=" + checkedRuns + " checkedCommands=" + checkedCommands + " truncated=" + truncated
+                    + " runErrors=" + runErrors + " commandErrors=" + commandErrors + " meshChecked=" + meshChecked
+                    + (truncated ? " limits(runs/commands/instancesPerCommand)="+RUN_LIMIT+"/"+COMMAND_LIMIT+"/"+INSTANCES_PER_COMMAND : "")
+                    + (firstBadRun<0 ? "" : " firstBadRun="+firstBadRun) + (firstCommandError==null ? "" : " "+firstCommandError));
+            for (int i=0;i<sampled;i++) w.println(cmd[i] + " EBO.bounds=" + (eboBytes<0 || ends[i]<0 ? "unavailable" : ends[i]<=eboBytes));
             w.println("firstIndex in uint32 indices; command stride=20 bytes; examined=" + examined + " invalid=" + invalid
-                    + " maxRecord=" + measured(maxRecord) + " maxSlot=" + measured(maxSlot) + " firstInvalid=" + (firstBad<0 ? "none" : firstBad));
+                    + " maxRecord=" + measured(maxRecord) + " maxSlot=" + measured(maxSlot) + " firstInvalid=" + (firstBad<0 ? "none" : firstBad)
+                    + " firstRunEboBounds=" + (eboBytes<0 || firstRunEboEnd<0 ? "unavailable" : firstRunEboEnd<=eboBytes)
+                    + " selectionMatchesInstances=" + (selected<0 || vehicleResult<0 ? "unavailable" : selected==instances && vehicleResult==instances));
         }
         if (pre == null) w.println("unavailable (pre-MDI probe not observed)");
         else {
