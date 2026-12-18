@@ -17,7 +17,8 @@ final class SurfaceProbe {
     boolean inside;
     private int fbo, width, height, depth, albedo;
     private Boundary before, after;
-    private String arrays = NA, binding = "unavailable (no nonzero bind observed)", reason;
+    private static final String NO_BIND = "unavailable (no nonzero bind observed)";
+    private String arrays = NA, wallBinding = NO_BIND, floorBinding = NO_BIND, reason;
     private int floor, wall, floorZero, wallZero, attempted, valid, written, rgb, alpha, both, belowOne;
     private float min = Float.POSITIVE_INFINITY, max = Float.NEGATIVE_INFINITY;
     private boolean restored, mutated, targetKnown;
@@ -85,19 +86,53 @@ final class SurfaceProbe {
         if (arrays.contains("unavailable")) frame.missing("surface arrays");
     }
 
+    // Ceiling buckets also call bindFloorArray. Their texture is groups[group].texture(0).
+    static boolean ceiling(Object floors, int id) {
+        if (get(get(floors,"ceilings"),"groups") instanceof Object[] groups) {
+            for (Object group : groups) if (group != null && get(group,"arrays") instanceof List<?> list
+                    && !list.isEmpty() && list.getFirst() instanceof int[] a && a.length >= 3 && a[0] == id) return true;
+        }
+        return false;
+    }
+
+    private static String inFloorSlices(Object floors, int actual) {
+        if (floors == null || floors == NA) return NA;
+        for (String tier : new String[]{"detail", "low"}) {
+            Object slices = get(floors,tier);
+            if (slices == null) continue;
+            if (!(get(slices,"arrays") instanceof List<?> list)) return NA;
+            for (Object entry : list) {
+                if (entry == null) continue;
+                if (!(entry instanceof int[] a) || a.length < 3) return NA;
+                if (actual != 0 && a[0] == actual) return "true";
+            }
+        }
+        return "false";
+    }
+
     void bind(boolean isWall, int id) {
         if (isWall) { if (id == 0) wallZero++; else wall++; }
         else { if (id == 0) floorZero++; else floor++; }
-        if (id == 0 || floor + wall != 1 || frame.glStopped) return;
-        String request = (isWall ? "wall" : "floor") + " requested ID=" + id + " unit=41 actual=";
-        binding = request + "unavailable (indexed texture query)";
-        if (!GL.getCapabilities().OpenGL45 || glGetInteger(GL20.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS) <= 41) {
-            return;
+        if (id == 0 || frame.glStopped || (isWall ? wallBinding : floorBinding) != NO_BIND) return;
+        Object live = get("render.Meshes",isWall ? "wallArrays" : "floors");
+        if (!isWall && ceiling(live,id)) return;
+        String request = "requested ID=" + id + " unit=41 actual=";
+        String binding = request + "unavailable (indexed texture query)";
+        try {
+            if (!GL.getCapabilities().OpenGL45 || glGetInteger(GL20.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS) <= 41) return;
+            int actual = GL30.glGetIntegeri(GL30.GL_TEXTURE_BINDING_2D_ARRAY, 41);
+            int error = GL11.glGetError();
+            if (error != 0) {
+                binding = request + "unavailable (bind/query error " + hex(error) + ")";
+                frame.missing("array binding query");
+                return;
+            }
+            binding = request + actual + " match=" + (id == actual) + (isWall
+                    ? " inWallArrays=" + (live instanceof int[] ids ? actual != 0 && Arrays.stream(ids).anyMatch(i -> i == actual) : NA)
+                    : " inFloorSlices=" + inFloorSlices(live,actual));
+        } finally {
+            if (isWall) wallBinding = binding; else floorBinding = binding;
         }
-        int actual = GL30.glGetIntegeri(GL30.GL_TEXTURE_BINDING_2D_ARRAY, 41);
-        int error = GL11.glGetError();
-        if (error == 0) binding = request + actual + " match=" + (id == actual);
-        else { binding = request + "unavailable (bind/query error " + hex(error) + ")"; frame.missing("array binding query"); }
     }
 
     void exit() {
@@ -222,7 +257,8 @@ final class SurfaceProbe {
         w.println("after (may include grass/blood) " + (after == null ? NA : after));
         w.println(arrays);
         w.println("requested IDs: " + binds("wall",wall,wallZero) + " " + binds("floor",floor,floorZero));
-        w.println("uFloorPages " + binding);
+        w.println("uFloorPages wall " + wallBinding);
+        w.println("uFloorPages floor " + floorBinding);
         if (reason != null) w.println("readback unavailable (" + reason + ")");
         else if (attempted==0) w.println("readback unavailable (incomplete probe)");
         w.println("grid=3x3 valid=" + valid + "/" + attempted + (valid == 0 ? " minDepth=N/A maxDepth=N/A" :
