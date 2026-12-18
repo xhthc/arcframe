@@ -48,6 +48,7 @@ $testSources = @(Get-ChildItem (Join-Path $root 'tests') -Filter '*Smoke.java' -
 $abiCp = @($testClasses,$hookJar,$addonJar,$cp) -join [IO.Path]::PathSeparator
 Run javac (@('--release','21','-encoding','UTF-8','-cp',$abiCp,'-d',$testClasses) + $testSources)
 Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.FrameIntervalsSmoke')
+Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.FrameStreamFallbackSmoke')
 Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.CompatibilitySmoke')
 Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.GpuDiagnosticsSmoke')
 Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.PatchStatusSmoke')
