@@ -15,7 +15,7 @@ public final class CascadeProbe {
     private final long context, at = System.nanoTime(), serial = ++generation;
     private final String result;
     private boolean incomplete, mismatch, restoreFailed, unavailable;
-    private int live;
+    private int live, preErr;
 
     public static void invalidate() { cache = null; }
 
@@ -28,7 +28,7 @@ public final class CascadeProbe {
             FrameSnapshot f = Capture.captureArmed ? Capture.active() : null;
             if (f != null && f.glStopped) return;
             var sample = new CascadeProbe(pass, context, resize ? "resize" : "creation");
-            if (!sample.unavailable && !sample.restoreFailed) cache = sample;
+            if (!sample.unavailable && !sample.restoreFailed && sample.preErr == 0) cache = sample;
             if (sample.restoreFailed && f != null) f.glStopped = true;
         } catch (Throwable ignored) { /* renderer exceptions never cross this observer */ }
     }
@@ -50,7 +50,7 @@ public final class CascadeProbe {
                 cache = null;
                 if (frame.glStopped) throw new IllegalStateException();
                 c = new CascadeProbe(pass, context, "capture");
-                if (!c.unavailable && !c.restoreFailed) cache = c;
+                if (!c.unavailable && !c.restoreFailed && c.preErr == 0) cache = c;
             }
             if (c.unavailable) frame.missing("cascade query unavailable");
             if (c.restoreFailed) { frame.glStopped = true; frame.missing("cascade DRAW restoration"); }
@@ -73,16 +73,30 @@ public final class CascadeProbe {
         texture = number(pass,"cascades");
         size = number(pass,"size");
         boolean dsa = GL.getCapabilities().OpenGL45;
-        int previous = dsa ? 0 : GL11.glGetInteger(0x8CA6);
         StringBuilder text = new StringBuilder("source=" + source + " generation=" + serial + " size=" + size
                 + " expectedDepthTexture=" + texture);
+        int previous = 0;
+        boolean mutated = false;
         try {
-            for (int i=0; i<3; i++) {
+            preErr = drainGlError();
+            if (preErr != 0) text.append(" preExistingGlError=").append(hex(preErr));
+            if (!dsa) {
+                previous = GL11.glGetInteger(0x8CA6);
+                int prevErr = drainGlError();
+                if (prevErr != 0 || previous < 0 || (previous > 0 && !GL30.glIsFramebuffer(previous))) {
+                    drainGlError();
+                    unavailable = true;
+                    text.append(" unavailable (saved DRAW FBO invalid")
+                            .append(prevErr != 0 ? " error " + hex(prevErr) : " binding=" + previous).append(")");
+                }
+            }
+            if (!unavailable) for (int i=0; i<3; i++) {
                 int id = i < ids.length ? ids[i] : 0;
                 text.append("\n").append(i).append(" fbo=").append(id).append(" size=").append(size);
                 if (id == 0 || !GL30.glIsFramebuffer(id)) { text.append(" missing"); incomplete = true; continue; }
                 live |= 1<<i;
                 if (!dsa) {
+                    mutated = true;
                     GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, id);
                     int bindErr = drainGlError();
                     if (bindErr != 0 || GL11.glGetInteger(0x8CA6) != id) {
@@ -132,7 +146,7 @@ public final class CascadeProbe {
             unavailable = true;
             text.append(" unavailable (cascade query failed)");
         } finally {
-            if (!dsa) try {
+            if (!dsa && mutated) try {
                 GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previous);
                 restoreFailed = GL11.glGetInteger(0x8CA6) != previous;
             } catch (Throwable error) { restoreFailed = true; }

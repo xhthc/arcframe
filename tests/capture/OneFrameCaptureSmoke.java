@@ -149,66 +149,80 @@ public class OneFrameCaptureSmoke {
         System.out.println("PASS: existing frameEnded, ring wrap, wait arguments, fallback and captured counters");
     }
     static void frozenHits() throws Exception {
-        for (String result : new String[]{"complete", "partial", "skipped", "timed out"}) {
-            View.enabled = false;
-            ArcBridge.statusLine(); // establish the live hook baseline before re-entry
-            View.enabled = !result.equals("skipped");
-            var release = new CountDownLatch(1);
-            var blocked = ArcDiagnostics.IO.submit(() -> release.await(5, TimeUnit.SECONDS));
-            long[] expected = new long[ArcDiagnostics.COUNT];
-            try {
-                if (result.equals("skipped")) ArcBridge.dumpNow();
-                else if (result.equals("timed out")) {
-                    ArcBridge.dumpNow();
-                    Capture.pending.expire(System.nanoTime()+2_100_000_000L);
-                } else {
-                    long id = begin();
-                    ArcDiagnostics.hit(ArcDiagnostics.P_SHADOW_DRAW);
-                    viewpoint.render.WorldRenderer.irisDrawn = result.equals("complete");
-                    Capture.began(id,true,null);
-                    check(Capture.finishing(frame)==id);
-                    long start = System.nanoTime();
-                    if (result.equals("complete")) FrameStreamSync.frameEnded();
-                    Capture.finished(id,start);
+        boolean prevEnabled = ArcConfig.enabled;
+        boolean prevFrameStreamSync = ArcConfig.frameStreamSync;
+        int prevRingSizeMiB = ArcConfig.ringSizeMiB;
+        boolean prevViewEnabled = View.enabled;
+        boolean prevIrisDrawn = viewpoint.render.WorldRenderer.irisDrawn;
+        try {
+            for (String result : new String[]{"complete", "partial", "skipped", "timed out"}) {
+                View.enabled = false;
+                ArcBridge.statusLine(); // establish the live hook baseline before re-entry
+                View.enabled = !result.equals("skipped");
+                var release = new CountDownLatch(1);
+                var blocked = ArcDiagnostics.IO.submit(() -> release.await(5, TimeUnit.SECONDS));
+                long[] expected = new long[ArcDiagnostics.COUNT];
+                String text;
+                try {
+                    try {
+                        if (result.equals("skipped")) ArcBridge.dumpNow();
+                        else if (result.equals("timed out")) {
+                            ArcBridge.dumpNow();
+                            Capture.pending.expire(System.nanoTime()+2_100_000_000L);
+                        } else {
+                            long id = begin();
+                            ArcDiagnostics.hit(ArcDiagnostics.P_SHADOW_DRAW);
+                            viewpoint.render.WorldRenderer.irisDrawn = result.equals("complete");
+                            Capture.began(id,true,null);
+                            check(Capture.finishing(frame)==id);
+                            long start = System.nanoTime();
+                            if (result.equals("complete")) FrameStreamSync.frameEnded();
+                            Capture.finished(id,start);
+                            viewpoint.render.WorldRenderer.irisDrawn = false;
+                        }
+                        // Simulate the next frame and config mutation before the queued writer can read any counters or settings.
+                        for (int i=0; i<expected.length; i++) {
+                            expected[i] = ArcDiagnostics.count(i);
+                            ArcDiagnostics.hit(i);
+                        }
+                        ArcConfig.enabled = false;
+                        ArcConfig.frameStreamSync = false;
+                        ArcConfig.ringSizeMiB = 64;
+                        if (result.equals("complete")) {
+                            View.enabled = false;
+                            ArcBridge.statusLine(); // leaving 3D must not invalidate the queued report
+                        }
+                    } finally {
+                        release.countDown();
+                    }
+                    check(blocked.get());
+                    text = report("hits-"+result, "capture="+result,
+                            "ArcFrame hits (session): world_finish="+expected[ArcDiagnostics.P_WORLD_FINISH]
+                                    +"; framestream:put="+expected[ArcDiagnostics.P_FRAMESTREAM_PUT],
+                            "enabled=true, intelOnly=true", "frameStreamSync=true (ringSizeMiB=256, 3-fence)",
+                            "GL Sync Active:  true");
+                } finally {
+                    ArcConfig.enabled = prevEnabled;
+                    ArcConfig.frameStreamSync = prevFrameStreamSync;
+                    ArcConfig.ringSizeMiB = prevRingSizeMiB;
                     viewpoint.render.WorldRenderer.irisDrawn = false;
                 }
-                // Simulate the next frame and config mutation before the queued writer can read any counters or settings.
                 for (int i=0; i<expected.length; i++) {
-                    expected[i] = ArcDiagnostics.count(i);
-                    ArcDiagnostics.hit(i);
+                    String name = ArcDiagnostics.NAMES[i];
+                    if (name != null && !text.contains(String.format("  %-28s : %d%n",name,expected[i])))
+                        throw new AssertionError(result+": stale or late counter "+name);
                 }
-                ArcConfig.enabled = false;
-                ArcConfig.frameStreamSync = false;
-                ArcConfig.ringSizeMiB = 64;
-                if (result.equals("complete")) {
-                    View.enabled = false;
-                    ArcBridge.statusLine(); // leaving 3D must not invalidate the queued report
-                }
-            } finally {
-                release.countDown();
+                if (result.equals("complete") || result.equals("partial"))
+                    check(text.contains("shadows:shadow_pass delta=1 session="+expected[ArcDiagnostics.P_SHADOW_DRAW]));
+                if (result.equals("complete")) check(text.contains("ArcFrame: ACTIVE · OK · B580"));
+                if (result.equals("partial") || result.equals("timed out")) check(text.contains("WAITING 3D · no hook yet"));
             }
-            check(blocked.get());
-            String text;
-            try {
-                text = report("hits-"+result, "capture="+result,
-                        "ArcFrame hits (session): world_finish="+expected[ArcDiagnostics.P_WORLD_FINISH]
-                                +"; framestream:put="+expected[ArcDiagnostics.P_FRAMESTREAM_PUT],
-                        "enabled=true, intelOnly=true", "frameStreamSync=true (ringSizeMiB=256, 3-fence)",
-                        "GL Sync Active:  true");
-            } finally {
-                ArcConfig.enabled = true;
-                ArcConfig.frameStreamSync = true;
-                ArcConfig.ringSizeMiB = 256;
-            }
-            for (int i=0; i<expected.length; i++) {
-                String name = ArcDiagnostics.NAMES[i];
-                if (name != null && !text.contains(String.format("  %-28s : %d%n",name,expected[i])))
-                    throw new AssertionError(result+": stale or late counter "+name);
-            }
-            if (result.equals("complete") || result.equals("partial"))
-                check(text.contains("shadows:shadow_pass delta=1 session="+expected[ArcDiagnostics.P_SHADOW_DRAW]));
-            if (result.equals("complete")) check(text.contains("ArcFrame: ACTIVE · OK · B580"));
-            if (result.equals("partial") || result.equals("timed out")) check(text.contains("WAITING 3D · no hook yet"));
+        } finally {
+            ArcConfig.enabled = prevEnabled;
+            ArcConfig.frameStreamSync = prevFrameStreamSync;
+            ArcConfig.ringSizeMiB = prevRingSizeMiB;
+            View.enabled = prevViewEnabled;
+            viewpoint.render.WorldRenderer.irisDrawn = prevIrisDrawn;
         }
         System.out.println("PASS: frozen HITS across report status, header, passes and all patch counters with delayed IO");
     }
@@ -459,7 +473,7 @@ public class OneFrameCaptureSmoke {
         GL.getCapabilities().OpenGL45=true;
         CascadeProbe.invalidate();
 
-        // GL error during CascadeProbe creation must be drained and never cached.
+        // Pre-existing GL error during CascadeProbe creation must be drained and never cached.
         var cacheField = CascadeProbe.class.getDeclaredField("cache");
         cacheField.setAccessible(true);
         reset();
@@ -468,19 +482,38 @@ public class OneFrameCaptureSmoke {
         check(error == 0 && cacheField.get(null) == null);
         finish(begin());
         String recovered = report("shadows-gl-error-recovered", "source=capture", "attachmentMatch=true", "created=3");
-        check(!recovered.contains("cascade query unavailable") && !recovered.contains("created=unavailable"));
+        check(!recovered.contains("cascade query unavailable") && !recovered.contains("created=unavailable")
+                && !recovered.contains("preExistingGlError="));
 
-        // GL error during capture must be classified as unavailable (not depth mismatch), drained, and not cached.
+        // Pre-existing GL error during capture (DSA and non-DSA) must be drained, attributed separately, not blame CascadeProbe, and not cached.
+        for (boolean dsaMode : new boolean[]{true, false}) {
+            reset();
+            GL.getCapabilities().OpenGL45 = dsaMode;
+            CascadeProbe.invalidate();
+            long errCapId = begin();
+            error = 0x502;
+            finish(errCapId);
+            check(error == 0 && cacheField.get(null) == null);
+            if (!dsaMode) check(state.get(0x8CA6) == 40);
+            String errText = report("shadows-pre-gl-error-" + dsaMode, "preExistingGlError=0x502", "attachmentMatch=true", "created=3");
+            check(!errText.contains("DRAW bind error") && !errText.contains("status query error")
+                    && !errText.contains("WARNING depth attachment mismatch"));
+        }
+
+        // Invalid saved DRAW FBO binding in non-DSA fallback must refuse framebuffer mutation and not cache.
         reset();
+        GL.getCapabilities().OpenGL45 = false;
+        state.put(0x8CA6, -1);
         CascadeProbe.invalidate();
-        long errCapId = begin();
-        error = 0x502;
-        finish(errCapId);
-        check(error == 0 && cacheField.get(null) == null);
-        String errText = report("shadows-gl-error-capture", "capture=partial", "cascade query unavailable", "0x502", "created=unavailable");
-        check(!errText.contains("WARNING depth attachment mismatch"));
+        long badDrawId = begin();
+        finish(badDrawId);
+        check(cacheField.get(null) == null && calls.stream().noneMatch(c -> c.startsWith("bind:")));
+        String badDrawText = report("shadows-invalid-draw-fbo", "capture=partial", "cascade query unavailable",
+                "saved DRAW FBO invalid binding=-1", "created=unavailable");
+        check(!badDrawText.contains("WARNING DRAW restoration failed"));
+        GL.getCapabilities().OpenGL45 = true;
         CascadeProbe.invalidate();
-        System.out.println("PASS: cascade generations, missing/incomplete, wrong name/layer, GL error drain/no-cache, fallback DRAW restoration");
+        System.out.println("PASS: cascade generations, missing/incomplete, wrong name/layer, pre-existing GL error attribution, saved DRAW validation, fallback DRAW restoration");
     }
 
     record Batch(int runCount, int[] runs, IntBuffer commands, IntBuffer instances, Object[] held, int[] level, int bias) {}

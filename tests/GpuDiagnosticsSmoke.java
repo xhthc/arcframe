@@ -94,6 +94,14 @@ public final class GpuDiagnosticsSmoke {
     private static void testPdhRecovery() throws Exception {
         var probedField = ArcGpu.class.getDeclaredField("probed");
         probedField.setAccessible(true);
+        var enabledField = GpuTelemetry.class.getDeclaredField("enabled");
+        enabledField.setAccessible(true);
+        var resetPendingField = GpuTelemetry.class.getDeclaredField("resetPending");
+        resetPendingField.setAccessible(true);
+        var requestedAtField = GpuTelemetry.class.getDeclaredField("requestedAt");
+        requestedAtField.setAccessible(true);
+        var latestField = GpuTelemetry.class.getDeclaredField("latest");
+        latestField.setAccessible(true);
         var countersField = GpuTelemetry.class.getDeclaredField("counters");
         countersField.setAccessible(true);
         var retryField = GpuTelemetry.class.getDeclaredField("retryAfter");
@@ -102,13 +110,19 @@ public final class GpuDiagnosticsSmoke {
         failField.setAccessible(true);
 
         boolean prevProbed = probedField.getBoolean(null);
+        boolean prevEnabled = enabledField.getBoolean(null);
+        boolean prevResetPending = resetPendingField.getBoolean(null);
+        long prevRequestedAt = requestedAtField.getLong(null);
+        Object prevLatest = latestField.get(null);
+        long prevRetryAfter = retryField.getLong(null);
+        int prevFailCount = failField.getInt(null);
         String prevOs = System.getProperty("os.name");
         var prevFactory = GpuTelemetry.samplerFactory;
         int[] opens = {0}, closes = {0}, mode = {0};
         try {
-            System.setProperty("os.name", "Windows 11");
-            probedField.setBoolean(null, true);
-            GpuTelemetry.setEnabled(true);
+            // Disable sampling and clear requestedAt before swapping samplerFactory so tick(false) cannot open WindowsGpu.
+            GpuTelemetry.setEnabled(false);
+            requestedAtField.setLong(null, 0L);
             GpuTelemetry.tick(false);
             GpuTelemetry.samplerFactory = () -> {
                 opens[0]++;
@@ -133,6 +147,9 @@ public final class GpuDiagnosticsSmoke {
                     }
                 };
             };
+            System.setProperty("os.name", "Windows 11");
+            probedField.setBoolean(null, true);
+            GpuTelemetry.setEnabled(true);
 
             // 1. Failed PDH collection closes handle, nulls counters, and schedules backoff.
             mode[0] = 0;
@@ -167,12 +184,18 @@ public final class GpuDiagnosticsSmoke {
                     "handle not recreated after sampling exception");
         } finally {
             GpuTelemetry.setEnabled(false);
+            requestedAtField.setLong(null, 0L);
             GpuTelemetry.tick(false);
             GpuTelemetry.samplerFactory = prevFactory;
             probedField.setBoolean(null, prevProbed);
             if (prevOs != null) System.setProperty("os.name", prevOs);
-            retryField.setLong(null, 0L);
-            failField.setInt(null, 0);
+            else System.clearProperty("os.name");
+            enabledField.setBoolean(null, prevEnabled);
+            resetPendingField.setBoolean(null, prevResetPending);
+            requestedAtField.setLong(null, prevRequestedAt);
+            latestField.set(null, prevLatest);
+            retryField.setLong(null, prevRetryAfter);
+            failField.setInt(null, prevFailCount);
         }
     }
 }

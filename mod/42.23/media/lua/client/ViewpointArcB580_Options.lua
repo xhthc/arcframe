@@ -14,28 +14,7 @@ local function nowMs()
     return 0
 end
 
-local last = {
-    enabled = true,
-    intelOnly = true,
-    suppressWarning = false,
-    corpseNpeFix = true,
-    frameStreamSync = true,
-    ringSizeMiB = 256,
-    shadowBarriers = true,
-    carLampBarriers = true,
-    skyCloudBarriers = true,
-    worldBarriers = true,
-    postBarriers = true,
-    computeBarriers = true,
-    disableFrameBetween = true,
-    epipolarFix = true,
-    tessellationFix = true,
-    modelSkinFix = true,
-    debugLog = false,
-    debugScope = "all",
-    debugIntervalSec = 15,
-    dumpReport = false,
-}
+local last = {}
 
 local function readSetting(key)
     local addons = Viewpoint and Viewpoint.Addons
@@ -88,47 +67,69 @@ local function syncToJava()
     local intervalVal = rawInterval ~= nil and tonumber(rawInterval) or nil
     nextVals.debugIntervalSec = intervalVal or last.debugIntervalSec
 
-    if not loggedSource then
-        loggedSource = true
-        print("[Viewpoint ArcB580] Linked to Viewpoint Addon settings page (" .. ADDON .. ")")
-    end
-
     for k, v in pairs(nextVals) do
         last[k] = v
     end
 
-    pcall(b.setGeneral,
-        last.enabled,
-        last.intelOnly,
-        last.suppressWarning,
-        last.corpseNpeFix)
+    local applied = false
 
-    pcall(b.setBarriers,
-        last.frameStreamSync,
-        last.ringSizeMiB,
-        last.shadowBarriers,
-        last.carLampBarriers,
-        last.skyCloudBarriers,
-        last.worldBarriers,
-        last.postBarriers)
+    if last.enabled ~= nil and last.intelOnly ~= nil
+            and last.suppressWarning ~= nil and last.corpseNpeFix ~= nil then
+        applied = true
+        pcall(b.setGeneral,
+            last.enabled,
+            last.intelOnly,
+            last.suppressWarning,
+            last.corpseNpeFix)
+    end
 
-    if b.setComputeBarriers then
+    if last.frameStreamSync ~= nil and last.ringSizeMiB ~= nil
+            and last.shadowBarriers ~= nil and last.carLampBarriers ~= nil
+            and last.skyCloudBarriers ~= nil and last.worldBarriers ~= nil
+            and last.postBarriers ~= nil then
+        applied = true
+        pcall(b.setBarriers,
+            last.frameStreamSync,
+            last.ringSizeMiB,
+            last.shadowBarriers,
+            last.carLampBarriers,
+            last.skyCloudBarriers,
+            last.worldBarriers,
+            last.postBarriers)
+    end
+
+    if b.setComputeBarriers and last.computeBarriers ~= nil then
+        applied = true
         pcall(b.setComputeBarriers, last.computeBarriers)
     end
-    if b.setDisableFrameBetween then
+    if b.setDisableFrameBetween and last.disableFrameBetween ~= nil then
+        applied = true
         pcall(b.setDisableFrameBetween, last.disableFrameBetween)
     end
 
-    pcall(b.setShaders,
-        last.epipolarFix,
-        last.tessellationFix,
-        last.modelSkinFix)
+    if last.epipolarFix ~= nil and last.tessellationFix ~= nil
+            and last.modelSkinFix ~= nil then
+        applied = true
+        pcall(b.setShaders,
+            last.epipolarFix,
+            last.tessellationFix,
+            last.modelSkinFix)
+    end
 
-    pcall(b.setDiagnostics,
-        last.debugLog,
-        last.debugScope,
-        last.debugIntervalSec,
-        last.dumpReport)
+    if last.debugLog ~= nil and last.debugScope ~= nil
+            and last.debugIntervalSec ~= nil then
+        applied = true
+        pcall(b.setDiagnostics,
+            last.debugLog,
+            last.debugScope,
+            last.debugIntervalSec,
+            last.dumpReport == true)
+    end
+
+    if applied and not loggedSource then
+        loggedSource = true
+        print("[Viewpoint ArcB580] Linked to Viewpoint Addon settings page (" .. ADDON .. ")")
+    end
 end
 
 local function onTick()

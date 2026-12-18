@@ -213,12 +213,16 @@ public final class ArcDiagnostics {
     }
 
     private static String waitSummary() {
+        return waitSummary(wrapCount);
+    }
+
+    private static String waitSummary(long completed) {
         long activeNs = waitStartedNs;
-        return "started=" + waitsStarted + ", completed=" + wrapCount
+        return "started=" + waitsStarted + ", completed=" + completed
                 + ", ready=" + waitsReady + ", timeout=" + waitsTimeout + ", failed=" + waitsFailed
                 + ", exceptions=" + waitsException + ", noFence=" + waitsNoFence
                 + ", glFinish entered/returned=" + finishAttempts + "/" + finishReturns
-                + ", last=" + lastWait + ", last completed wait=" + (wrapCount == 0 ? "none" : ms(lastWrapWaitNs) + " ms")
+                + ", last=" + lastWait + ", last completed wait=" + (completed == 0 ? "none" : ms(lastWrapWaitNs) + " ms")
                 + ", pending=" + (activeNs == 0L ? "no" : ms(Math.max(0, System.nanoTime() - activeNs)) + " ms");
     }
 
@@ -238,6 +242,8 @@ public final class ArcDiagnostics {
 
     private record ReportState(
             ArcCompatibility.Status build, ArcGpu.Adapter gpu, boolean probed,
+            String vendor, String renderer, String glVersion, String limits,
+            int maxFragUnits, int maxCombinedUnits,
             boolean layoutKnown, boolean layoutFailed, boolean addonSyncOk,
             boolean enabled, boolean intelOnly, boolean suppressWarning, boolean corpseNpeFix,
             boolean frameStreamSync, int ringSizeMiB,
@@ -245,10 +251,26 @@ public final class ArcDiagnostics {
             boolean worldBarriers, boolean postBarriers, boolean computeBarriers,
             boolean disableFrameBetween, boolean arcSafe,
             boolean epipolarFix, boolean tessellationFix, boolean modelSkinFix,
-            boolean debugLog, String debugScope, int debugIntervalSec) {
+            boolean debugLog, String debugScope, int debugIntervalSec,
+            long completedWaits, long totalWrapWaitNs, long maxWrapWaitNs, String waitSummary) {
         static ReportState capture() {
+            // Read probed first so happens-before with ArcGpu.probeOnGlThread() keeps all GPU metadata consistent.
+            boolean probed = ArcGpu.isProbed();
+            ArcGpu.Adapter gpu = probed ? ArcGpu.detected() : null;
+            String vendor = probed ? ArcGpu.vendor() : "unknown";
+            String renderer = probed ? ArcGpu.renderer() : "unknown";
+            String glVersion = probed ? ArcGpu.glVersion() : "unknown";
+            String limits = probed ? ArcGpu.limits() : "N/A";
+            int maxFragUnits = probed ? ArcGpu.maxFragUnits() : -1;
+            int maxCombinedUnits = probed ? ArcGpu.maxCombinedUnits() : -1;
+            // Read completedWaits before HITS[P_FRAMESTREAM_RESERVE_WRAP] so completedWaits <= count always holds.
+            long completedWaits = ArcDiagnostics.wrapCount;
+            long totalWait = ArcDiagnostics.totalWrapWaitNs;
+            long maxWait = ArcDiagnostics.maxWrapWaitNs;
+            String waits = ArcDiagnostics.waitSummary(completedWaits);
             return new ReportState(
-                    ArcCompatibility.status(), ArcGpu.detected(), ArcGpu.isProbed(),
+                    ArcCompatibility.status(), gpu, probed,
+                    vendor, renderer, glVersion, limits, maxFragUnits, maxCombinedUnits,
                     FrameStreamSync.layoutKnown(), FrameStreamSync.layoutFailed(), ArcBridge.addonSyncOk(),
                     ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.suppressWarning, ArcConfig.corpseNpeFix,
                     ArcConfig.frameStreamSync, ArcConfig.ringSizeMiB,
@@ -256,7 +278,8 @@ public final class ArcDiagnostics {
                     ArcConfig.worldBarriers, ArcConfig.postBarriers, ArcConfig.computeBarriers,
                     ArcConfig.disableFrameBetween, ArcConfig.arcSafe(),
                     ArcConfig.epipolarFix, ArcConfig.tessellationFix, ArcConfig.modelSkinFix,
-                    ArcConfig.debugLog, ArcConfig.debugScope, ArcConfig.debugIntervalSec);
+                    ArcConfig.debugLog, ArcConfig.debugScope, ArcConfig.debugIntervalSec,
+                    completedWaits, totalWait, maxWait, waits);
         }
 
         boolean glActive() {
@@ -431,10 +454,10 @@ public final class ArcDiagnostics {
         var gpu = state.gpu;
         String conflicts = GpuTelemetry.scanConflicts();
         w.println("[GPU / Driver]");
-        w.println("GL_VENDOR: " + safe(ArcGpu.vendor()));
-        w.println("GL_RENDERER: " + safe(ArcGpu.renderer()));
-        w.println("GL_VERSION: " + safe(ArcGpu.glVersion()));
-        w.println("Driver build: " + ArcBuildInfo.driverBuild(ArcGpu.glVersion()));
+        w.println("GL_VENDOR: " + safe(state.vendor));
+        w.println("GL_RENDERER: " + safe(state.renderer));
+        w.println("GL_VERSION: " + safe(state.glVersion));
+        w.println("Driver build: " + ArcBuildInfo.driverBuild(state.glVersion));
         w.println("Model: " + (gpu == null || gpu.model().isEmpty() ? "unknown" : gpu.model()));
         w.println("Series: " + (gpu == null ? "unknown" : gpu.family().label));
         w.println("ArcFrame: " + ArcBridge.reportStatus(state.build, request.in3D, state.gpu, state.layoutKnown,
@@ -482,8 +505,8 @@ public final class ArcDiagnostics {
             GpuTelemetry.memoryReport(w, now, sample, frame == null ? "unavailable (no frame)" : frame.compression);
             w.println("[GPU]");
             w.println("Probed:          " + state.probed);
-            w.println("Capabilities:    " + ArcGpu.limits());
-            w.println("Texture Units:   " + (ArcGpu.maxFragUnits() < 0 ? "N/A" : "frag=" + ArcGpu.maxFragUnits() + ", combined=" + ArcGpu.maxCombinedUnits()));
+            w.println("Capabilities:    " + state.limits);
+            w.println("Texture Units:   " + (state.maxFragUnits < 0 ? "N/A" : "frag=" + state.maxFragUnits + ", combined=" + state.maxCombinedUnits));
             w.println("Intel Arc Match: " + (state.probed && state.gpu != null ? state.gpu.family().isArc() : "N/A"));
             w.println("GL Sync Active:  " + state.glActive() + " (configuration gate only)");
             w.println("GL errors: no continuous polling; manual probes consume error flags (cannot restore)");
@@ -498,11 +521,11 @@ public final class ArcDiagnostics {
             w.println("Intervals include scheduling, pauses and waits; they are not GPU time.");
             w.println("A hard lock may prevent any final sample, report, or log write.");
             long wraps = request.hits != null ? request.hits[P_FRAMESTREAM_RESERVE_WRAP] : HITS.get(P_FRAMESTREAM_RESERVE_WRAP);
-            w.println("Ring Wraps:      count=" + wraps + ", completedWaits=" + wrapCount + ", totalWait=" + ms(totalWrapWaitNs)
-                    + " ms, maxWait=" + ms(maxWrapWaitNs) + " ms");
+            w.println("Ring Wraps:      count=" + wraps + ", completedWaits=" + state.completedWaits + ", totalWait=" + ms(state.totalWrapWaitNs)
+                    + " ms, maxWait=" + ms(state.maxWrapWaitNs) + " ms");
             w.println("Peak FrameBytes: " + mib(peakFrameBytes) + " MiB / ring " + mib(peakRingSize) + " MiB");
             w.println("Last phase:      " + phaseSummary());
-            w.println("Wrap wait results: " + waitSummary());
+            w.println("Wrap wait results: " + state.waitSummary);
             w.println("Reflection OK:   FrameStream=" + state.layoutKnown
                     + ", AddonSync=" + state.addonSyncOk);
             w.println();

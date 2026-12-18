@@ -72,48 +72,162 @@ public final class ReportSmoke {
                 "None detected", "other patches may be present", "Source / LUID: " + source, "Sample age:",
                 "card 7300 / 12118 MiB; game 5100 MiB", "card 48.9%; game 41.5%", sample.peaks(), "Peak window:",
                 "saved pointer nonzero", "native context unverified");
-        // Verify async report freezes config and activation status alongside hook counters.
+        // Verify async report freezes config, activation status, wrap waits, and GPU metadata alongside hook counters.
         var io = (ExecutorService) field(ArcDiagnostics.class, "IO").get(null);
-        var gate = new java.util.concurrent.CountDownLatch(1);
-        var blocked = io.submit(() -> gate.await(5, TimeUnit.SECONDS));
-        try {
-            ArcConfig.enabled = true;
-            ArcConfig.frameStreamSync = true;
-            ArcConfig.ringSizeMiB = 256;
-            ArcConfig.shadowBarriers = true;
-            ArcBridge.setDiagnostics(false, "all", 15, false);
-            ArcBridge.setDiagnostics(false, "all", 15, true);
-            if (Capture.captureArmed) Capture.pending.expire(System.nanoTime() + 2_100_000_000L);
-            // Mutate settings while IO is still blocked before writeReport executes.
-            ArcConfig.enabled = false;
-            ArcConfig.frameStreamSync = false;
-            ArcConfig.ringSizeMiB = 64;
-            ArcConfig.shadowBarriers = false;
-            ArcConfig.debugScope = "shaders";
-        } finally {
-            gate.countDown();
-        }
-        if (!blocked.get()) throw new AssertionError("IO latch timed out");
-        io.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        Field fVendor = field(ArcGpu.class, "vendor");
+        Field fRenderer = field(ArcGpu.class, "renderer");
+        Field fGlVersion = field(ArcGpu.class, "glVersion");
+        Field fAdapter = field(ArcGpu.class, "adapter");
+        Field fProbed = field(ArcGpu.class, "probed");
+        Field fLimits = field(ArcGpu.class, "limits");
+        Field fMaxFrag = field(ArcGpu.class, "maxFragUnits");
+        Field fMaxComb = field(ArcGpu.class, "maxCombinedUnits");
+        Field fWrapCount = field(ArcDiagnostics.class, "wrapCount");
+        Field fTotalWrap = field(ArcDiagnostics.class, "totalWrapWaitNs");
+        Field fMaxWrap = field(ArcDiagnostics.class, "maxWrapWaitNs");
+        Field fLastWrap = field(ArcDiagnostics.class, "lastWrapWaitNs");
+        Field fWaitsStarted = field(ArcDiagnostics.class, "waitsStarted");
+        Field fWaitStartedNs = field(ArcDiagnostics.class, "waitStartedNs");
+        Field fLastWait = field(ArcDiagnostics.class, "lastWait");
+        boolean prevEnabled = ArcConfig.enabled;
+        boolean prevFrameStreamSync = ArcConfig.frameStreamSync;
+        int prevRingSizeMiB = ArcConfig.ringSizeMiB;
+        boolean prevShadowBarriers = ArcConfig.shadowBarriers;
+        String prevDebugScope = ArcConfig.debugScope;
+        Object prevVendor = fVendor.get(null);
+        Object prevRenderer = fRenderer.get(null);
+        Object prevGlVersion = fGlVersion.get(null);
+        Object prevAdapter = fAdapter.get(null);
+        boolean prevProbed = fProbed.getBoolean(null);
+        Object prevLimits = fLimits.get(null);
+        int prevMaxFrag = fMaxFrag.getInt(null);
+        int prevMaxComb = fMaxComb.getInt(null);
+        long prevWrapCount = fWrapCount.getLong(null);
+        long prevTotalWrap = fTotalWrap.getLong(null);
+        long prevMaxWrap = fMaxWrap.getLong(null);
+        long prevLastWrap = fLastWrap.getLong(null);
+        long prevWaitsStarted = fWaitsStarted.getLong(null);
+        long prevWaitStartedNs = fWaitStartedNs.getLong(null);
+        Object prevLastWait = fLastWait.get(null);
         String frozen;
-        try (var files = Files.newDirectoryStream(dir, "viewpoint-arc-report-*.txt")) {
-            var it = files.iterator();
-            if (!it.hasNext()) throw new AssertionError("No export: frozen");
-            Path file = it.next();
-            if (it.hasNext()) throw new AssertionError("Duplicate export: frozen");
-            frozen = Files.readString(Files.move(file, dir.resolve("frozen.txt")));
-        } finally {
+        String unprobedFrozen;
+        try {
+            fLimits.set(null, "arrayLayers=2048 ssboBindings=64 MDI=true copyImage=true");
+            fMaxFrag.setInt(null, 32);
+            fMaxComb.setInt(null, 192);
+            var gate = new java.util.concurrent.CountDownLatch(1);
+            var blocked = io.submit(() -> gate.await(5, TimeUnit.SECONDS));
+            try {
+                ArcConfig.enabled = true;
+                ArcConfig.frameStreamSync = true;
+                ArcConfig.ringSizeMiB = 256;
+                ArcConfig.shadowBarriers = true;
+                ArcBridge.setDiagnostics(false, "all", 15, false);
+                ArcBridge.setDiagnostics(false, "all", 15, true);
+                if (Capture.captureArmed) Capture.pending.expire(System.nanoTime() + 2_100_000_000L);
+                // Mutate settings, wrap waits, and GPU metadata while IO is still blocked before writeReport executes.
+                ArcConfig.enabled = false;
+                ArcConfig.frameStreamSync = false;
+                ArcConfig.ringSizeMiB = 64;
+                ArcConfig.shadowBarriers = false;
+                ArcConfig.debugScope = "shaders";
+                ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_RESERVE_WRAP);
+                ArcDiagnostics.beginWrapWait();
+                ArcDiagnostics.recordWrapWait(12_500_000L);
+                fVendor.set(null, "OtherVendor");
+                fRenderer.set(null, "Other Renderer");
+                fGlVersion.set(null, "4.5.0 - Build 99.0.0.1");
+                fAdapter.set(null, ArcGpu.identify("OtherVendor", "Other Renderer"));
+                fLimits.set(null, "arrayLayers=1 ssboBindings=1 MDI=false copyImage=false");
+                fMaxFrag.setInt(null, 8);
+                fMaxComb.setInt(null, 16);
+            } finally {
+                gate.countDown();
+            }
+            if (!blocked.get()) throw new AssertionError("IO latch timed out");
+            io.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            try (var files = Files.newDirectoryStream(dir, "viewpoint-arc-report-*.txt")) {
+                var it = files.iterator();
+                if (!it.hasNext()) throw new AssertionError("No export: frozen");
+                Path file = it.next();
+                if (it.hasNext()) throw new AssertionError("Duplicate export: frozen");
+                frozen = Files.readString(Files.move(file, dir.resolve("frozen.txt")));
+            }
+
+            // Also verify concurrent GPU probe completion while IO is blocked cannot produce contradictory GPU fields.
             ArcConfig.enabled = true;
             ArcConfig.frameStreamSync = true;
             ArcConfig.ringSizeMiB = 256;
             ArcConfig.shadowBarriers = true;
             ArcConfig.debugScope = "all";
+            fProbed.setBoolean(null, false);
+            var probeGate = new java.util.concurrent.CountDownLatch(1);
+            var probeBlocked = io.submit(() -> probeGate.await(5, TimeUnit.SECONDS));
+            try {
+                ArcBridge.setDiagnostics(false, "all", 15, false);
+                ArcBridge.setDiagnostics(false, "all", 15, true);
+                if (Capture.captureArmed) Capture.pending.expire(System.nanoTime() + 2_100_000_000L);
+                fVendor.set(null, "Intel");
+                fRenderer.set(null, b580);
+                fGlVersion.set(null, "4.6.0 - Build 32.0.101.9261");
+                fAdapter.set(null, ArcGpu.identify("Intel", b580));
+                fLimits.set(null, "arrayLayers=2048 ssboBindings=64 MDI=true copyImage=true");
+                fMaxFrag.setInt(null, 32);
+                fMaxComb.setInt(null, 192);
+                fProbed.setBoolean(null, true);
+            } finally {
+                probeGate.countDown();
+            }
+            if (!probeBlocked.get()) throw new AssertionError("Probe IO latch timed out");
+            io.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            try (var files = Files.newDirectoryStream(dir, "viewpoint-arc-report-*.txt")) {
+                var it = files.iterator();
+                if (!it.hasNext()) throw new AssertionError("No export: unprobed-frozen");
+                Path file = it.next();
+                if (it.hasNext()) throw new AssertionError("Duplicate export: unprobed-frozen");
+                unprobedFrozen = Files.readString(Files.move(file, dir.resolve("unprobed-frozen.txt")));
+            }
+        } finally {
+            ArcConfig.enabled = prevEnabled;
+            ArcConfig.frameStreamSync = prevFrameStreamSync;
+            ArcConfig.ringSizeMiB = prevRingSizeMiB;
+            ArcConfig.shadowBarriers = prevShadowBarriers;
+            ArcConfig.debugScope = prevDebugScope;
+            fVendor.set(null, prevVendor);
+            fRenderer.set(null, prevRenderer);
+            fGlVersion.set(null, prevGlVersion);
+            fAdapter.set(null, prevAdapter);
+            fProbed.setBoolean(null, prevProbed);
+            fLimits.set(null, prevLimits);
+            fMaxFrag.setInt(null, prevMaxFrag);
+            fMaxComb.setInt(null, prevMaxComb);
+            fWrapCount.setLong(null, prevWrapCount);
+            fTotalWrap.setLong(null, prevTotalWrap);
+            fMaxWrap.setLong(null, prevMaxWrap);
+            fLastWrap.setLong(null, prevLastWrap);
+            fWaitsStarted.setLong(null, prevWaitsStarted);
+            fWaitStartedNs.setLong(null, prevWaitStartedNs);
+            fLastWait.set(null, prevLastWait);
         }
         expect(frozen, "ArcFrame: ACTIVE · OK · B580 · Battlemage", "GL Sync Active:  true",
+                "GL_VENDOR: Intel", "GL_RENDERER: " + b580, "GL_VERSION: 4.6.0 - Build 32.0.101.9261",
+                "Driver build: 32.0.101.9261", "Capabilities:    arrayLayers=2048 ssboBindings=64 MDI=true copyImage=true",
+                "Texture Units:   frag=32, combined=192",
+                "Ring Wraps:      count=1, completedWaits=0, totalWait=0.00 ms, maxWait=0.00 ms",
+                "Wrap wait results: started=0, completed=0,",
                 "enabled=true, intelOnly=true", "frameStreamSync=true (ringSizeMiB=256, 3-fence)",
                 "shadowBarriers=true", "debugScope=all");
-        if (frozen.contains("enabled=false") || frozen.contains("ringSizeMiB=64") || frozen.contains("debugScope=shaders")) {
-            throw new AssertionError("Later config changes leaked into frozen async report");
+        if (frozen.contains("enabled=false") || frozen.contains("ringSizeMiB=64") || frozen.contains("debugScope=shaders")
+                || frozen.contains("completedWaits=1") || frozen.contains("12.50 ms")
+                || frozen.contains("OtherVendor") || frozen.contains("Other Renderer") || frozen.contains("99.0.0.1")
+                || frozen.contains("frag=8")) {
+            throw new AssertionError("Later config, wrap-wait, or GPU changes leaked into frozen async report");
+        }
+        expect(unprobedFrozen, "Probed:          false", "GL_VENDOR: unknown", "GL_RENDERER: unknown",
+                "GL_VERSION: unknown", "Model: unknown", "Series: unknown",
+                "Capabilities:    N/A", "Texture Units:   N/A", "Intel Arc Match: N/A");
+        if (unprobedFrozen.contains(b580) || unprobedFrozen.contains("32.0.101.9261") || unprobedFrozen.contains("frag=32")) {
+            throw new AssertionError("Concurrent GPU probe completion leaked into unprobed async report");
         }
         if (field(GpuTelemetry.class, "latest").get(null) != sample || field(GpuTelemetry.class, "requestedAt").getLong(null) != 0)
             throw new AssertionError("Export triggered sampling");

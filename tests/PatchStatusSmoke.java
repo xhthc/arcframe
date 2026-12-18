@@ -166,13 +166,28 @@ public final class PatchStatusSmoke {
                 throw new AssertionError("Direct AddonSystem sync failed to recover after CME");
             }
 
-            // 3. Transient non-CME failure clears addonLinked, schedules backoff, and does NOT permanently disable lookup.
+            // 3. Transient non-CME failures clear addonLinked, escalate exact backoff up to 30s cap, and do NOT disable lookup.
             fakePollMode = 2;
-            nextPoll.setLong(null, 0L);
-            ArcBridge.pollAddonSettings();
-            if (ArcBridge.addonSyncOk()) throw new AssertionError("Transient poll error left addonLinked=true");
-            if (lookupFailed.getBoolean(null)) throw new AssertionError("Transient poll error permanently disabled lookup");
-            if (nextPoll.getLong(null) - System.nanoTime() <= 0L) throw new AssertionError("Transient poll error did not apply backoff");
+            long[] expectedBackoffs = {
+                1_000_000_000L, 2_000_000_000L, 4_000_000_000L,
+                8_000_000_000L, 16_000_000_000L, 30_000_000_000L, 30_000_000_000L
+            };
+            int[] expectedFailures = {1, 2, 3, 4, 5, 6, 6};
+            for (int step = 0; step < expectedBackoffs.length; step++) {
+                nextPoll.setLong(null, 0L);
+                long before = System.nanoTime();
+                ArcBridge.pollAddonSettings();
+                long after = System.nanoTime();
+                long scheduled = nextPoll.getLong(null);
+                if (ArcBridge.addonSyncOk()) throw new AssertionError("Transient poll error left addonLinked=true at step " + step);
+                if (lookupFailed.getBoolean(null)) throw new AssertionError("Transient poll error permanently disabled lookup at step " + step);
+                if (pollFailures.getInt(null) != expectedFailures[step]) {
+                    throw new AssertionError("Unexpected failure count at step " + step + ": " + pollFailures.getInt(null));
+                }
+                if (scheduled < before + expectedBackoffs[step] || scheduled > after + expectedBackoffs[step]) {
+                    throw new AssertionError("Unexpected backoff at step " + step + ": " + (scheduled - before));
+                }
+            }
 
             // 4. Polling during backoff window is skipped cleanly.
             int readsDuringBackoff = fakeLuaReads;
@@ -181,13 +196,20 @@ public final class PatchStatusSmoke {
             ArcBridge.pollAddonSettings();
             if (fakeLuaReads != readsDuringBackoff) throw new AssertionError("Poll ran before backoff elapsed");
             if (ArcBridge.addonSyncOk()) throw new AssertionError("addonLinked flipped during backoff");
+            if (pollFailures.getInt(null) != 6) throw new AssertionError("Failure count changed during backoff skip");
 
-            // 5. Once backoff elapses, poll recovers cleanly and re-links.
+            // 5. Once backoff elapses, poll recovers cleanly, resets failure count and restores 250ms poll cadence.
             nextPoll.setLong(null, System.nanoTime() - 1L);
+            long beforeRecover = System.nanoTime();
             ArcBridge.pollAddonSettings();
+            long afterRecover = System.nanoTime();
+            long recoveredNext = nextPoll.getLong(null);
             if (!ArcBridge.addonSyncOk() || lookupFailed.getBoolean(null) || ArcConfig.ringSizeMiB != 384
                     || pollFailures.getInt(null) != 0) {
                 throw new AssertionError("Direct AddonSystem sync failed to recover after transient error");
+            }
+            if (recoveredNext < beforeRecover + 250_000_000L || recoveredNext > afterRecover + 250_000_000L) {
+                throw new AssertionError("Recovery did not restore normal poll interval: " + (recoveredNext - beforeRecover));
             }
         } finally {
             runtimeCurrent.set(null, prevStatus);
@@ -228,19 +250,77 @@ public final class PatchStatusSmoke {
         }
     }
 
-    private static void testToastExitResetsBaselineWhileViewEnabled() {
-        ArcConfig.enabled = true;
-        ArcConfig.intelOnly = true;
-        ArcConfig.frameStreamSync = true;
-        var supported = CANDIDATE_42_23_0172;
-        ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
-        Patch_ArcFrameToast.update(1000L, true, true, () -> ArcBridge.status(supported, true, B, true, false, ""));
-        expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
-        // Leaving 3D while View.enabled is still true (player == null) must still reset the hook baseline.
-        Patch_ArcFrameToast.update(1500L, false, true, () -> ArcBridge.status(supported, true, B, true, false, ""));
-        expect("WAITING 3D · no hook yet", ArcBridge.status(supported, true, B, true, false, ""));
-        ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
-        expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
+    private static void testToastExitResetsBaselineWhileViewEnabled() throws Exception {
+        Field hitsBeforeView = field(ArcBridge.class, "hitsBeforeView");
+        Field toastWasIn3D = field(Patch_ArcFrameToast.class, "wasIn3D");
+        Field toastPending = field(Patch_ArcFrameToast.class, "pending");
+        Field toastEnteredAt = field(Patch_ArcFrameToast.class, "enteredAt");
+        Field toastNextRead = field(Patch_ArcFrameToast.class, "nextRead");
+        Field toastUntil = field(Patch_ArcFrameToast.class, "until");
+        Field toastText = field(Patch_ArcFrameToast.class, "text");
+        Field toastRed = field(Patch_ArcFrameToast.class, "red");
+        Field toastGreen = field(Patch_ArcFrameToast.class, "green");
+        Field toastBlue = field(Patch_ArcFrameToast.class, "blue");
+        Field telemetryWasIn3D = field(GpuTelemetry.class, "wasIn3D");
+        Field telemetryCheckedAt = field(GpuTelemetry.class, "checkedAt");
+        Field telemetryStatusRequestedAt = field(GpuTelemetry.class, "statusRequestedAt");
+        Field telemetryConflicts = field(GpuTelemetry.class, "conflicts");
+
+        boolean prevEnabled = ArcConfig.enabled;
+        boolean prevIntelOnly = ArcConfig.intelOnly;
+        boolean prevFrameStreamSync = ArcConfig.frameStreamSync;
+        long prevHitsBeforeView = hitsBeforeView.getLong(null);
+        boolean prevToastWasIn3D = toastWasIn3D.getBoolean(null);
+        boolean prevToastPending = toastPending.getBoolean(null);
+        long prevToastEnteredAt = toastEnteredAt.getLong(null);
+        long prevToastNextRead = toastNextRead.getLong(null);
+        long prevToastUntil = toastUntil.getLong(null);
+        Object prevToastText = toastText.get(null);
+        double prevToastRed = toastRed.getDouble(null);
+        double prevToastGreen = toastGreen.getDouble(null);
+        double prevToastBlue = toastBlue.getDouble(null);
+        boolean prevTelemetryWasIn3D = telemetryWasIn3D.getBoolean(null);
+        long prevTelemetryCheckedAt = telemetryCheckedAt.getLong(null);
+        long prevTelemetryStatusRequestedAt = telemetryStatusRequestedAt.getLong(null);
+        Object prevTelemetryConflicts = telemetryConflicts.get(null);
+        try {
+            ArcConfig.enabled = true;
+            ArcConfig.intelOnly = true;
+            ArcConfig.frameStreamSync = true;
+            var supported = CANDIDATE_42_23_0172;
+            ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
+            telemetryConflicts.set(null, "");
+            telemetryCheckedAt.setLong(null, System.nanoTime());
+            telemetryWasIn3D.setBoolean(null, true);
+            Patch_ArcFrameToast.update(1000L, true, true, () -> ArcBridge.status(supported, true, B, true, false, ""));
+            expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
+            // Leaving 3D while View.enabled is still true (player == null) must reset both hook baseline and conflict tracking.
+            Patch_ArcFrameToast.update(1500L, false, true, () -> ArcBridge.status(supported, true, B, true, false, ""));
+            expect("WAITING 3D · no hook yet", ArcBridge.status(supported, true, B, true, false, ""));
+            if (GpuTelemetry.conflictNames(true) != null) {
+                throw new AssertionError("Leaving 3D via toast did not reset conflict tracking");
+            }
+            ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
+            expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
+        } finally {
+            ArcConfig.enabled = prevEnabled;
+            ArcConfig.intelOnly = prevIntelOnly;
+            ArcConfig.frameStreamSync = prevFrameStreamSync;
+            hitsBeforeView.setLong(null, prevHitsBeforeView);
+            toastWasIn3D.setBoolean(null, prevToastWasIn3D);
+            toastPending.setBoolean(null, prevToastPending);
+            toastEnteredAt.setLong(null, prevToastEnteredAt);
+            toastNextRead.setLong(null, prevToastNextRead);
+            toastUntil.setLong(null, prevToastUntil);
+            toastText.set(null, prevToastText);
+            toastRed.setDouble(null, prevToastRed);
+            toastGreen.setDouble(null, prevToastGreen);
+            toastBlue.setDouble(null, prevToastBlue);
+            telemetryWasIn3D.setBoolean(null, prevTelemetryWasIn3D);
+            telemetryCheckedAt.setLong(null, prevTelemetryCheckedAt);
+            telemetryStatusRequestedAt.setLong(null, prevTelemetryStatusRequestedAt);
+            telemetryConflicts.set(null, prevTelemetryConflicts);
+        }
     }
 
     private static void testCaptureCompleteness() {

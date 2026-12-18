@@ -38,7 +38,10 @@ public final class Patch_ArcFrameToast {
     }
 
     static String update(long now, boolean in3D, boolean show, Supplier<String> status) {
-        if (wasIn3D && !in3D) ArcBridge.resetHookBaseline(); // Reset baseline even if View.enabled stays true when player == null.
+        if (wasIn3D && !in3D) {
+            ArcBridge.resetHookBaseline(); // Reset baseline even if View.enabled stays true when player == null.
+            GpuTelemetry.conflictNames(false);
+        }
         boolean entered = in3D && !wasIn3D;
         wasIn3D = in3D;
         if (!in3D || !show) {
