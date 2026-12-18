@@ -58,7 +58,8 @@ public final class HookAbiSmoke {
         var patches = new TreeMap<String,Map<String,List<Class<?>>>>();
         for (var c : PatchEngine.collectPatches("viewpoint_arc017",loader)) {
             if (c.getEnclosingClass()!=Patch_Capture.class && !Set.of(Patch_ShadowPassDraw.class, Patch_WorldRendererBegin.class,
-                    Patch_WorldRendererFinish.class,Patch_FrameStreamPut.class,Patch_ArcSafeFrameGeneration.class,Patch_UpscalePassRun.class).contains(c)) continue;
+                    Patch_WorldRendererFinish.class,Patch_FrameStreamPut.class,Patch_ArcSafeFrameGeneration.class,Patch_UpscalePassRun.class,
+                    Patch_ViewpointStartup.class,Patch_ContextMenuNullSprite.class).contains(c)) continue;
             Patch p = c.getAnnotation(Patch.class);
             patches.computeIfAbsent(p.className(),key -> new TreeMap<>()).computeIfAbsent(p.methodName(),key -> new ArrayList<>()).add(c);
         }
@@ -76,10 +77,40 @@ public final class HookAbiSmoke {
                         if (!target.getValue().containsKey(name)) return null;
                         return new MethodVisitor(Opcodes.ASM9) {
                             boolean guard;
+                            final boolean startup = target.getKey().equals("viewpoint.Main") && name.equals("main")
+                                    && desc.equals("([Ljava/lang/String;)V");
+                            final boolean fetch = target.getKey().equals("zombie.iso.ISWorldObjectContextMenuLogic") && name.equals("fetch")
+                                    && desc.equals("(Lse/krka/kahlua/vm/KahluaTable;Lzombie/iso/IsoObject;DZ)V");
+                            int startupCalls;
+                            Label handler;
+                            int savedSprite = -1, lastLoad = -1;
+                            boolean inExit, empty, patched, nullName, restored, rethrown;
+                            public void visitTryCatchBlock(Label start,Label end,Label catchLabel,String exception) {
+                                if (fetch && "java/lang/Throwable".equals(exception)) handler = catchLabel;
+                            }
+                            public void visitLabel(Label label) { if (label == handler) inExit = true; }
+                            public void visitVarInsn(int op,int slot) {
+                                // The reference saved after setName("") must be the receiver of setName(null) on exit.
+                                if (patched && savedSprite < 0 && op == Opcodes.ASTORE) savedSprite = slot;
+                                if (inExit && op == Opcodes.ALOAD) lastLoad = slot;
+                            }
+                            public void visitLdcInsn(Object value) { empty = "".equals(value); }
+                            public void visitInsn(int op) {
+                                nullName = op == Opcodes.ACONST_NULL;
+                                if (restored && op == Opcodes.ATHROW) rethrown = true;
+                            }
                             public void visitFieldInsn(int op,String owner,String field,String d) {
                                 if (op==Opcodes.GETSTATIC && owner.equals("viewpoint_arc017/Capture") && field.equals("captureArmed") && d.equals("Z")) guard = true;
                             }
                             public void visitMethodInsn(int op,String owner,String method,String d,boolean itf) {
+                                if (startup && op == Opcodes.INVOKESTATIC && owner.equals("viewpoint_arc017/Main")
+                                        && method.equals("onViewpointStartup") && d.equals("()V")) startupCalls++;
+                                if (fetch && owner.equals("java/lang/ThreadLocal")) throw new AssertionError("ThreadLocal in fetch");
+                                if (fetch && owner.equals("zombie/iso/sprite/IsoSprite") && method.equals("setName") && d.equals("(Ljava/lang/String;)V")) {
+                                    if (!inExit && empty) patched = true;
+                                    if (inExit && nullName && savedSprite >= 0 && lastLoad == savedSprite) restored = true;
+                                }
+                                empty = nullName = false;
                                 if (!owner.startsWith("viewpoint_arc017/")) return;
                                 if (name.equals("put") && method.equals("afterPut") && !puts.add(desc)) throw new AssertionError("duplicate barrier");
                                 if (method.equals("frameEnded")) observers.merge(method,1,Integer::sum);
@@ -95,6 +126,11 @@ public final class HookAbiSmoke {
                                     if (!Modifier.isPublic(c.getModifiers()) || Arrays.stream(c.getMethods()).noneMatch(m -> m.getName().equals(method) && Type.getMethodDescriptor(m).equals(d))) throw new AssertionError(method);
                                 } catch (ClassNotFoundException ex) { throw new AssertionError(ex); }
                             }
+                            public void visitEnd() {
+                                if (startup && startupCalls != 1) throw new AssertionError("startup calls: " + startupCalls);
+                                if (fetch && !(patched && restored && rethrown)) throw new AssertionError("missing sprite patch, restoration or rethrow");
+                                if ((startup || fetch) && found.add(name)) System.out.println("Woven: " + type.getName() + "." + name + desc);
+                            }
                         };
                     }
                 },0);
@@ -105,7 +141,7 @@ public final class HookAbiSmoke {
             if (target.getKey().endsWith(".FrameStream") && puts.size()!=3) throw new AssertionError(puts);
             checked += found.size();
         }
-        if (checked!=17) throw new AssertionError("Woven methods: " + checked);
+        if (checked!=19) throw new AssertionError("Woven methods: " + checked);
         System.out.println("PASS: ZombieBuddy advice on " + checked + " pinned methods, in-memory only");
     }
 }

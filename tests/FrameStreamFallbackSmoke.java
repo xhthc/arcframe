@@ -7,6 +7,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -51,11 +52,19 @@ public final class FrameStreamFallbackSmoke {
                         package org.lwjgl.opengl;
                         public final class GL11 {
                             public static int finishCalls;
+                            public static int binds;
                             public static boolean finishThrows;
+                            public static void glBindTexture(int target, int texture) { binds++; }
                             public static void glFinish() {
                                 finishCalls++;
                                 if (finishThrows) throw new IllegalStateException("simulated glFinish failure");
                             }
+                        }
+                        """),
+                write(src, "org/lwjgl/opengl/GL13.java", """
+                        package org.lwjgl.opengl;
+                        public final class GL13 {
+                            public static void glActiveTexture(int unit) { throw new UnsatisfiedLinkError("glActiveTexture"); }
                         }
                         """),
                 write(src, "org/lwjgl/opengl/GL32.java", """
@@ -70,8 +79,20 @@ public final class FrameStreamFallbackSmoke {
                             public static int waitCalls;
                             public static int waitResult = GL_ALREADY_SIGNALED;
                             public static boolean waitThrows;
-                            public static long glFenceSync(int condition, int flags) { return 42L; }
-                            public static void glDeleteSync(long sync) {}
+                            public static final java.util.List<String> calls = new java.util.ArrayList<>();
+                            public static long[] ring;
+                            public static String failure = "";
+                            private static long next = 42;
+                            public static long glFenceSync(int condition, int flags) {
+                                if (ring != null && ring[0] != 0L) calls.add("stale handle " + ring[0]);
+                                calls.add("fence");
+                                if (failure.equals("throw")) throw new IllegalStateException("glFenceSync");
+                                return failure.equals("zero") ? 0 : next++;
+                            }
+                            public static void glDeleteSync(long sync) {
+                                calls.add("delete " + sync);
+                                if (failure.equals("delete") && sync == 42) throw new IllegalStateException("glDeleteSync");
+                            }
                             public static int glClientWaitSync(long sync, int flags, long timeout) {
                                 waitCalls++;
                                 if (waitThrows) throw new IllegalStateException("simulated glClientWaitSync failure");
@@ -87,13 +108,38 @@ public final class FrameStreamFallbackSmoke {
                             public static final int GL_TEXTURE_FETCH_BARRIER_BIT = 0x8;
                             public static final int GL_COMMAND_BARRIER_BIT = 0x40;
                             public static final int GL_BUFFER_UPDATE_BARRIER_BIT = 0x200;
-                            public static void glMemoryBarrier(int barriers) {}
+                            public static final java.util.List<Integer> calls = new java.util.ArrayList<>();
+                            public static boolean fail;
+                            public static void glMemoryBarrier(int barriers) {
+                                calls.add(barriers);
+                                if (fail) throw new IllegalStateException("glMemoryBarrier");
+                            }
                         }
                         """),
                 write(src, "org/lwjgl/opengl/GL43.java", """
                         package org.lwjgl.opengl;
                         public final class GL43 {
                             public static final int GL_SHADER_STORAGE_BARRIER_BIT = 0x2000;
+                        }
+                        """),
+                write(src, "zombie/core/opengl/RenderThread.java", """
+                        package zombie.core.opengl;
+                        public class RenderThread { public static Thread renderThread = Thread.currentThread(); }
+                        """),
+                write(src, "org/lwjgl/opengl/GLCapabilities.java", """
+                        package org.lwjgl.opengl;
+                        public class GLCapabilities { public boolean OpenGL43 = true; }
+                        """),
+                write(src, "org/lwjgl/opengl/GL.java", """
+                        package org.lwjgl.opengl;
+                        public class GL { public static GLCapabilities getCapabilities() { return new GLCapabilities(); } }
+                        """),
+                write(src, "org/lwjgl/glfw/GLFW.java", """
+                        package org.lwjgl.glfw;
+                        public class GLFW {
+                            public static int queries;
+                            public static long context = 1L;
+                            public static long glfwGetCurrentContext() { queries++; return context; }
                         }
                         """),
                 write(src, "viewpoint/render/FrameStream.java", """
@@ -145,33 +191,114 @@ public final class FrameStreamFallbackSmoke {
         check(started == completed, "waitsStarted=" + started + " != wrapCount=" + completed);
     }
 
+    private static Class<?> enableB580(ClassLoader loader) throws Exception {
+        Class<?> status = loader.loadClass("viewpoint_arc017.ArcCompatibility$Status");
+        Class<?> runtime = loader.loadClass("viewpoint_arc017.ArcCompatibility$Runtime");
+        field(runtime, "current").set(null, field(status, "CANDIDATE_42_23_0172").get(null));
+        Class<?> gpu = loader.loadClass("viewpoint_arc017.ArcGpu");
+        Method identify = gpu.getDeclaredMethod("identify", String.class, String.class);
+        identify.setAccessible(true);
+        field(gpu, "adapter").set(null, identify.invoke(null, "Intel", "Intel(R) Arc(TM) B580 Graphics"));
+        field(gpu, "probed").setBoolean(null, true);
+        Class<?> config = loader.loadClass("viewpoint_arc017.ArcConfig");
+        field(config, "enabled").setBoolean(null, true);
+        field(config, "intelOnly").setBoolean(null, true);
+        field(config, "frameStreamSync").setBoolean(null, true);
+        return config;
+    }
+
+    private static void fences(URL[] urls, String mode) throws Exception {
+        try (var loader = new ChildFirstLoader(urls)) {
+            Class<?> config = enableB580(loader);
+            Class<?> sync = loader.loadClass("viewpoint_arc017.FrameStreamSync");
+            Class<?> gl = loader.loadClass("org.lwjgl.opengl.GL32");
+            var calls = (List<?>) field(gl, "calls").get(null);
+            var glfw = loader.loadClass("org.lwjgl.glfw.GLFW");
+            var queries = field(glfw, "queries");
+            var end = sync.getMethod("frameEnded");
+            var active = config.getMethod("groupActive", int.class);
+            long[] ring = (long[]) field(sync, "fences").get(null);
+            try {
+                for (int i = 0; i < 3; i++) end.invoke(null);
+                check(calls.equals(List.of("fence", "fence", "fence")) && queries.getInt(null) == 0, "extra GL calls on B580");
+                calls.clear();
+                if (mode.equals("off")) {
+                    field(config, "frameStreamSync").setBoolean(null, false);
+                    var owner = field(loader.loadClass("zombie.core.opengl.RenderThread"), "renderThread");
+                    owner.set(null, new Thread());
+                    end.invoke(null);
+                    check(calls.isEmpty() && ring[0] == 42L, "retired off render thread");
+                    owner.set(null, Thread.currentThread());
+                    field(glfw, "context").setLong(null, 0L);
+                    end.invoke(null);
+                    check(calls.isEmpty() && ring[0] == 42L, "retired without current context");
+                    field(glfw, "context").setLong(null, 1L);
+                } else {
+                    field(gl, "ring").set(null, ring);
+                    field(gl, "failure").set(null, mode);
+                }
+                end.invoke(null);
+                check(ring[0] == 0L && !(boolean) active.invoke(null, ArcConfig.GRP_FRAMESTREAM), mode + ": stale fence or active group");
+                int beforeIdle = queries.getInt(null);
+                end.invoke(null);
+                check(queries.getInt(null) == beforeIdle, "context queried on idle frame");
+                var expected = mode.equals("off") || mode.equals("delete") ? List.of("delete 42", "delete 43", "delete 44")
+                        : List.of("delete 42", "fence", "delete 43", "delete 44");
+                check(calls.equals(expected) && Arrays.equals(ring, new long[3]), mode + ": " + calls);
+                check((boolean) active.invoke(null, ArcConfig.GRP_WORLD), "unrelated group disabled");
+                field(config, "frameStreamSync").setBoolean(null, true);
+                check((boolean) active.invoke(null, ArcConfig.GRP_FRAMESTREAM) == mode.equals("off"), "unexpected recovery: " + mode);
+            } finally {
+                ((ExecutorService) field(loader.loadClass("viewpoint_arc017.ArcDiagnostics"), "IO").get(null)).close();
+            }
+        }
+    }
+
+    private static void barriers(URL[] urls) throws Exception {
+        try (var loader = new ChildFirstLoader(urls)) {
+            Class<?> config = enableB580(loader);
+            Class<?> barriers = loader.loadClass("viewpoint_arc017.ArcBarriers");
+            Class<?> sync = loader.loadClass("viewpoint_arc017.FrameStreamSync");
+            Class<?> gl = loader.loadClass("org.lwjgl.opengl.GL42");
+            var calls = (List<?>) field(gl, "calls").get(null);
+            var barrier = barriers.getMethod("barrier", int.class, int.class, int.class);
+            var unbind = barriers.getMethod("unbindReflections");
+            var put = sync.getMethod("afterPut", int.class);
+            var upload = sync.getMethod("afterUpload", int.class);
+            put.invoke(null, ArcDiagnostics.P_FRAMESTREAM_PUT);
+            upload.invoke(null, ArcDiagnostics.P_FRAMESTREAM_WRITE);
+            check(calls.equals(List.of(0x2049, 0x224d)), "B580 barrier sequence: " + calls);
+            calls.clear();
+            field(gl, "fail").setBoolean(null, true);
+            barrier.invoke(null, ArcConfig.GRP_WORLD, ArcDiagnostics.P_FLOOR_BAKER, 1);
+            put.invoke(null, ArcDiagnostics.P_FRAMESTREAM_PUT);
+            unbind.invoke(null);
+            field(gl, "fail").setBoolean(null, false);
+            field(config, "worldBarriers").setBoolean(null, true);
+            barrier.invoke(null, ArcConfig.GRP_WORLD, ArcDiagnostics.P_WALL_BAKER, 2);
+            upload.invoke(null, ArcDiagnostics.P_FRAMESTREAM_WRITE);
+            unbind.invoke(null);
+            barrier.invoke(null, ArcConfig.GRP_POST, ArcDiagnostics.P_UPSCALE_RUN, 4);
+            barrier.invoke(null, ArcConfig.GRP_SKY, ArcDiagnostics.P_CLOUD_TRACE, 8);
+            check(calls.equals(List.of(1, 0x2049, 8)), "barrier isolation: " + calls);
+            check(field(loader.loadClass("org.lwjgl.opengl.GL11"), "binds").getInt(null) == 1, "unbind retried");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Path tmp = Files.createTempDirectory("arcframe-fs-fallback-");
         try {
             Path doubles = compileDoubles(tmp);
             URL hookLocation = FrameStreamSync.class.getProtectionDomain().getCodeSource().getLocation();
-            try (var loader = new ChildFirstLoader(new URL[]{doubles.toUri().toURL(), hookLocation})) {
+            URL[] urls = {doubles.toUri().toURL(), hookLocation};
+            try (var loader = new ChildFirstLoader(urls)) {
                 Class<?> gl11 = loader.loadClass("org.lwjgl.opengl.GL11");
                 Class<?> gl32 = loader.loadClass("org.lwjgl.opengl.GL32");
-                Class<?> compatStatus = loader.loadClass("viewpoint_arc017.ArcCompatibility$Status");
-                Class<?> compatRuntime = loader.loadClass("viewpoint_arc017.ArcCompatibility$Runtime");
-                Class<?> arcGpu = loader.loadClass("viewpoint_arc017.ArcGpu");
-                Class<?> arcConfig = loader.loadClass("viewpoint_arc017.ArcConfig");
+                Class<?> arcConfig = enableB580(loader);
                 Class<?> arcDiag = loader.loadClass("viewpoint_arc017.ArcDiagnostics");
                 Class<?> sync = loader.loadClass("viewpoint_arc017.FrameStreamSync");
 
                 try {
-                    Object supported = field(compatStatus, "CANDIDATE_42_23_0172").get(null);
-                    field(compatRuntime, "current").set(null, supported);
-                    Method identify = arcGpu.getDeclaredMethod("identify", String.class, String.class);
-                    identify.setAccessible(true);
-                    Object b580 = identify.invoke(null, "Intel", "Intel(R) Arc(TM) B580 Graphics");
-                    field(arcGpu, "adapter").set(null, b580);
-                    field(arcGpu, "probed").setBoolean(null, true);
-                    field(arcConfig, "enabled").setBoolean(null, true);
-                    field(arcConfig, "intelOnly").setBoolean(null, true);
-                    field(arcConfig, "frameStreamSync").setBoolean(null, true);
-
                     long[] fences = (long[]) field(sync, "fences").get(null);
                     long[] fenceBytes = (long[]) field(sync, "fenceBytes").get(null);
                     fences[0] = 42L;
@@ -279,15 +406,22 @@ public final class FrameStreamFallbackSmoke {
                     checkWaitInvariants(6L, waitsStarted, wrapCount, waitStartedNs);
 
                     // 6. Genuine reflection/layout error still sets layoutFailed=true.
+                    Object buffer = field(sync, "bufferField").get(null);
                     field(sync, "bufferField").set(null, arcConfig.getDeclaredField("debugScope"));
                     beforeReserve.invoke(null, 64L, 4);
                     check((boolean) layoutFailed.invoke(null), "reflection error must still set layoutFailed");
                     check(!(boolean) layoutOk.invoke(null), "layoutOk must become false after reflection error");
+                    field(sync, "bufferField").set(null, buffer);
+                    beforeReserve.invoke(null, 64L, 4);
+                    check(waitCalls.getInt(null) == 1, "cached field bypassed layout failure");
                     checkWaitInvariants(6L, waitsStarted, wrapCount, waitStartedNs);
                 } finally {
                     ((ExecutorService) field(arcDiag, "IO").get(null)).close();
                 }
             }
+            for (String mode : List.of("throw", "zero", "delete", "off")) fences(urls, mode);
+            barriers(urls);
+            System.out.println("PASS: failed layout stops retries, fence retirement and GL hook group isolation");
         } finally {
             try (var walk = Files.walk(tmp)) {
                 walk.sorted(Comparator.reverseOrder()).forEach(path -> {

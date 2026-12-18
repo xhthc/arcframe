@@ -1,5 +1,12 @@
 package viewpoint_arc017;
 
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import javax.tools.ToolProvider;
+
 public final class CompatibilitySmoke {
     private static final String VIEWPOINT_0171 =
             "912c196630a3d881f75aa393a211ee0b70637f5336aaa4cb023ca1338cddf3fa";
@@ -8,7 +15,7 @@ public final class CompatibilitySmoke {
 
     private CompatibilitySmoke() {}
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         expect(ArcCompatibility.Status.BASELINE_42_22, 42, 22, 0, null);
         expect(ArcCompatibility.Status.BASELINE_42_22, 42, 22, 2, null);
         expect(ArcCompatibility.Status.CANDIDATE_42_23, 42, 23, 0, VIEWPOINT_0171);
@@ -25,6 +32,70 @@ public final class CompatibilitySmoke {
         expect(ArcCompatibility.Status.GAME_UNSUPPORTED, 42, 21, 0, VIEWPOINT_0171);
         expect(ArcCompatibility.Status.GAME_UNSUPPORTED, 43, 0, 0, VIEWPOINT_0171);
         System.out.println("PASS: baseline 42.22, pinned 42.23.0, fail-closed unknown builds");
+        cacheDir();
+        tessellation();
+    }
+
+    private static void cacheDir() throws Exception {
+        String home = System.getProperty("user.home");
+        Path tmp = Files.createTempDirectory("arcframe-cache-");
+        try {
+            System.setProperty("user.home", tmp.toString());
+            Path custom = Files.createDirectory(tmp.resolve("custom cache"));
+            Path fallback = Files.createDirectory(tmp.resolve("Zomboid"));
+            String file = "viewpoint-live.properties", key = "addon.intel_arc_fix.ringSizeMiB=";
+            Files.writeString(fallback.resolve(file), key + "128");
+            Files.writeString(custom.resolve(file), key + "384");
+            if (ArcConfig.ringSizeMiB != 128) throw new AssertionError("missing game class fallback");
+
+            Path source = Files.writeString(tmp.resolve("ZomboidFileSystem.java"), """
+                    package zombie;
+                    public class ZomboidFileSystem {
+                        public static final ZomboidFileSystem instance = new ZomboidFileSystem();
+                        public static String dir;
+                        public String getCacheDir() {
+                            if (dir == null) throw new IllegalStateException("early init");
+                            return dir;
+                        }
+                    }
+                    """);
+            if (ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", tmp.toString(), source.toString()) != 0)
+                throw new AssertionError("cache directory double");
+            URL[] urls = {tmp.toUri().toURL(), ArcConfig.class.getProtectionDomain().getCodeSource().getLocation()};
+            for (boolean ready : new boolean[]{true, false}) {
+                try (var loader = new URLClassLoader(urls, ClassLoader.getPlatformClassLoader())) {
+                    if (ready) loader.loadClass("zombie.ZomboidFileSystem").getField("dir").set(null, custom.toString());
+                    int ring = loader.loadClass("viewpoint_arc017.ArcConfig").getField("ringSizeMiB").getInt(null);
+                    if (ring != (ready ? 384 : 128)) throw new AssertionError("cache ready=" + ready + ", ring=" + ring);
+                }
+            }
+        } finally {
+            System.setProperty("user.home", home);
+            try (var paths = Files.walk(tmp)) {
+                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
+            }
+        }
+        System.out.println("PASS: custom cache directory, early init and missing game fallback");
+    }
+
+    private static void tessellation() throws Exception {
+        var current = Class.forName("viewpoint_arc017.ArcCompatibility$Runtime").getDeclaredField("current");
+        current.setAccessible(true);
+        current.set(null, ArcCompatibility.Status.CANDIDATE_42_23_0172);
+        int id = ArcDiagnostics.P_TESS_EVAL;
+        String extension = "#extension GL_ARB_tessellation_shader : require\r\n";
+        String body = "#extension GL_ARB_shader_storage_buffer_object : enable\r\nvoid main() {}\r\n";
+        String upgraded = "#version 400 compatibility\r\n" + body;
+        String out = ShaderFix.patchTessellation("#version 330 compatibility\r\n" + extension + body, id);
+        if (!upgraded.equals(out) || !"APPLIED".equals(ShaderFix.snapshot()[7])) throw new AssertionError(out);
+        if (!out.equals(ShaderFix.patchTessellation(out, id)) || !"ALREADY PRESENT".equals(ShaderFix.snapshot()[7]))
+            throw new AssertionError("compatibility upgrade was not idempotent");
+        for (String invalid : new String[]{"#version 330 core_extra", "#version 330", "// #version 330 core"}) {
+            String original = invalid + "\r\n" + extension + body;
+            if (!original.equals(ShaderFix.patchTessellation(original, id)) || !"PATTERN MISMATCH".equals(ShaderFix.snapshot()[7])
+                    || ArcDiagnostics.count(id) != 1L) throw new AssertionError("false upgrade: " + invalid);
+        }
+        System.out.println("PASS: tessellation compatibility profile and failed upgrade preserves extension");
     }
 
     private static void expect(ArcCompatibility.Status expected, int major, int minor, int patch, String sha) {

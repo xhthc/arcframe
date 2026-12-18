@@ -47,7 +47,7 @@ public final class FrameStreamSync {
     static boolean waitFailed() { return waitFailed; }
 
     public static boolean layoutOk() {
-        return !layoutFailed && (bufferField != null || ensureLayout());
+        return ensureLayout();
     }
 
     public static long minimumCapacity(long need) {
@@ -95,19 +95,11 @@ public final class FrameStreamSync {
     }
 
     public static void afterUpload(int patchId) {
-        if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
-            return;
-        }
-        ArcDiagnostics.hit(patchId);
-        GL42.glMemoryBarrier(BARRIERS);
+        ArcBarriers.barrier(ArcConfig.GRP_FRAMESTREAM, patchId, BARRIERS);
     }
 
     public static void afterPut(int patchId) {
-        if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
-            return;
-        }
-        ArcDiagnostics.hit(patchId);
-        GL42.glMemoryBarrier(BARRIERS_PUT);
+        ArcBarriers.barrier(ArcConfig.GRP_FRAMESTREAM, patchId, BARRIERS_PUT);
     }
 
     public static void frameEnded() {
@@ -117,6 +109,7 @@ public final class FrameStreamSync {
         ArcDiagnostics.onFrameEnd();
         ArcDiagnostics.logStartupSelfCheckOnce(layoutOk(), ArcConfig.frameBetweenBlocked());
         if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
+            retireFences();
             return;
         }
         ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
@@ -131,22 +124,54 @@ public final class FrameStreamSync {
                 layoutFailed = true;
             }
         }
-        if (fences[fenceCursor] != 0L) {
-            GL32.glDeleteSync(fences[fenceCursor]);
+        long start;
+        try {
+            deleteFence(fenceCursor);
+            start = Capture.captureArmed ? System.nanoTime() : 0;
+            long fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            if (fence == 0L) throw new IllegalStateException("glFenceSync returned 0");
+            fences[fenceCursor] = fence;
+        } catch (Throwable failure) {
+            ArcConfig.disableGroup(ArcConfig.GRP_FRAMESTREAM, failure);
+            retireFences();
+            return;
         }
-        long start = Capture.captureArmed ? System.nanoTime() : 0;
-        fences[fenceCursor] = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         if (start != 0) Capture.fence(System.nanoTime() - start);
         fenceBytes[fenceCursor] = Math.max(1L, usedBytes);
         fenceCursor = (fenceCursor + 1) % FENCE_RING;
     }
 
-    private static boolean ensureLayout() {
-        if (bufferField != null) {
-            return true;
+    private static void deleteFence(int slot) {
+        if (fences[slot] == 0L) return;
+        try {
+            GL32.glDeleteSync(fences[slot]);
+        } finally {
+            fences[slot] = 0L;
+            fenceBytes[slot] = 0L;
         }
+    }
+
+    private static void retireFences() {
+        boolean current = false;
+        for (int i = 0; i < FENCE_RING; i++) {
+            if (fences[i] == 0L) continue;
+            if (!current && Capture.currentContext() == 0L) return;
+            current = true;
+            try {
+                deleteFence(i);
+            } catch (Throwable failure) {
+                ArcConfig.disableGroup(ArcConfig.GRP_FRAMESTREAM, failure);
+            }
+        }
+        fenceCursor = 0;
+    }
+
+    private static boolean ensureLayout() {
         if (layoutFailed) {
             return false;
+        }
+        if (bufferField != null) {
+            return true;
         }
         try {
             Class<?> fs = Class.forName("viewpoint.render.FrameStream");

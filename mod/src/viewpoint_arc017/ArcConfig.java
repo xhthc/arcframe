@@ -3,6 +3,7 @@ package viewpoint_arc017;
 import java.io.File;
 import java.io.FileInputStream;
 import java.util.Properties;
+import zombie.ZomboidFileSystem;
 
 public final class ArcConfig {
     public static final int GRP_FRAMESTREAM = 0;
@@ -12,6 +13,7 @@ public final class ArcConfig {
     public static final int GRP_WORLD = 4;
     public static final int GRP_POST = 5;
     public static final int GRP_COMPUTE = 6;
+    private static volatile int failedGroups;
 
     public static volatile boolean enabled = true;
     public static volatile boolean intelOnly = true;
@@ -66,8 +68,16 @@ public final class ArcConfig {
         return isEnabled() && (!intelOnly || ArcGpu.isIntelArc());
     }
 
+    // Live settings are polled repeatedly; a GL failure lasts for the session.
+    static synchronized void disableGroup(int group, Throwable failure) {
+        int bit = 1 << group;
+        if ((failedGroups & bit) != 0) return;
+        failedGroups |= bit;
+        System.out.println("[ArcFrame] Disabled GL hook group " + group + " for this session: " + failure);
+    }
+
     public static boolean groupActive(int group) {
-        if (!glActive()) {
+        if ((failedGroups & (1 << group)) != 0 || !glActive()) {
             return false;
         }
         return switch (group) {
@@ -82,13 +92,23 @@ public final class ArcConfig {
         };
     }
 
+    private static File cacheDir() {
+        try {
+            String dir = ZomboidFileSystem.instance.getCacheDir();
+            if (dir != null && !dir.isBlank()) return new File(dir);
+        } catch (RuntimeException | LinkageError unavailable) {
+            // Offline or before the game filesystem is ready.
+        }
+        return new File(System.getProperty("user.home"), "Zomboid");
+    }
+
     /**
      * Reads saved addon.intel_arc_fix.* keys from viewpoint-live.properties on JVM boot
      * so early shader/startup patches respect user preferences before Lua initializes.
      */
     private static void loadEarlyFromViewpointLive() {
         try {
-            File f = new File(System.getProperty("user.home"), "Zomboid" + File.separator + "viewpoint-live.properties");
+            File f = new File(cacheDir(), "viewpoint-live.properties");
             if (!f.isFile()) {
                 return;
             }
