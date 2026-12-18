@@ -2,6 +2,8 @@ package viewpoint_arc017;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ConcurrentModificationException;
+import java.util.Locale;
 import me.zed_0xff.zombie_buddy.Exposer;
 
 @Exposer.LuaClass(name = "ArcB580Bridge")
@@ -46,39 +48,55 @@ public final class ArcBridge {
             if (enabledVal == null) {
                 return;
             }
+            boolean enabled = asBool(enabledVal, ArcConfig.enabled);
+            boolean intelOnly = asBool(mAddonSetting.invoke(sys, ADDON_ID, "intelOnly"), ArcConfig.intelOnly);
+            boolean suppressWarning = asBool(mAddonSetting.invoke(sys, ADDON_ID, "suppressWarning"), ArcConfig.suppressWarning);
+            boolean corpseNpeFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "corpseNpeFix"), ArcConfig.corpseNpeFix);
+            boolean frameStreamSync = asBool(mAddonSetting.invoke(sys, ADDON_ID, "frameStreamSync"), ArcConfig.frameStreamSync);
+            double ringSizeMiB = asDouble(mAddonSetting.invoke(sys, ADDON_ID, "ringSizeMiB"), ArcConfig.ringSizeMiB);
+            boolean shadowBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "shadowBarriers"), ArcConfig.shadowBarriers);
+            boolean carLampBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "carLampBarriers"), ArcConfig.carLampBarriers);
+            boolean skyCloudBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "skyCloudBarriers"), ArcConfig.skyCloudBarriers);
+            boolean worldBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "worldBarriers"), ArcConfig.worldBarriers);
+            boolean postBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "postBarriers"), ArcConfig.postBarriers);
+            boolean computeBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "computeBarriers"), ArcConfig.computeBarriers);
+            boolean disableFrameBetween = asBool(mAddonSetting.invoke(sys, ADDON_ID, "disableFrameBetween"), ArcConfig.disableFrameBetween);
+            boolean epipolarFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "epipolarFix"), ArcConfig.epipolarFix);
+            boolean tessellationFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "tessellationFix"), ArcConfig.tessellationFix);
+            boolean modelSkinFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "modelSkinFix"), ArcConfig.modelSkinFix);
+            Object scopeObj = mAddonSetting.invoke(sys, ADDON_ID, "debugScope");
+            boolean debugLog = asBool(mAddonSetting.invoke(sys, ADDON_ID, "debugLog"), ArcConfig.debugLog);
+            String debugScope = scopeObj != null ? scopeObj.toString() : ArcConfig.debugScope;
+            double debugIntervalSec = asDouble(mAddonSetting.invoke(sys, ADDON_ID, "debugIntervalSec"), ArcConfig.debugIntervalSec);
+            boolean dumpReport = asBool(mAddonSetting.invoke(sys, ADDON_ID, "dumpReport"), lastDumpFlag);
+
             if (!addonLinked) {
                 addonLinked = true;
                 System.out.println("[Viewpoint ArcB580] Linked to Viewpoint AddonSystem directly (live MP+SP sync active)");
             }
-            setGeneral(
-                    asBool(enabledVal, ArcConfig.enabled),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "intelOnly"), ArcConfig.intelOnly),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "suppressWarning"), ArcConfig.suppressWarning),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "corpseNpeFix"), ArcConfig.corpseNpeFix));
-            setBarriers(
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "frameStreamSync"), ArcConfig.frameStreamSync),
-                    asDouble(mAddonSetting.invoke(sys, ADDON_ID, "ringSizeMiB"), ArcConfig.ringSizeMiB),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "shadowBarriers"), ArcConfig.shadowBarriers),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "carLampBarriers"), ArcConfig.carLampBarriers),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "skyCloudBarriers"), ArcConfig.skyCloudBarriers),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "worldBarriers"), ArcConfig.worldBarriers),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "postBarriers"), ArcConfig.postBarriers));
-            setComputeBarriers(asBool(mAddonSetting.invoke(sys, ADDON_ID, "computeBarriers"), ArcConfig.computeBarriers));
-            setDisableFrameBetween(asBool(mAddonSetting.invoke(sys, ADDON_ID, "disableFrameBetween"), ArcConfig.disableFrameBetween));
-            setShaders(
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "epipolarFix"), ArcConfig.epipolarFix),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "tessellationFix"), ArcConfig.tessellationFix),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "modelSkinFix"), ArcConfig.modelSkinFix));
-            Object scopeObj = mAddonSetting.invoke(sys, ADDON_ID, "debugScope");
-            setDiagnostics(
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "debugLog"), ArcConfig.debugLog),
-                    scopeObj != null ? scopeObj.toString() : ArcConfig.debugScope,
-                    asDouble(mAddonSetting.invoke(sys, ADDON_ID, "debugIntervalSec"), ArcConfig.debugIntervalSec),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "dumpReport"), lastDumpFlag));
+            setGeneral(enabled, intelOnly, suppressWarning, corpseNpeFix);
+            setBarriers(frameStreamSync, ringSizeMiB, shadowBarriers, carLampBarriers,
+                    skyCloudBarriers, worldBarriers, postBarriers);
+            setComputeBarriers(computeBarriers);
+            setDisableFrameBetween(disableFrameBetween);
+            setShaders(epipolarFix, tessellationFix, modelSkinFix);
+            setDiagnostics(debugLog, debugScope, debugIntervalSec, dumpReport);
         } catch (Throwable t) {
+            if (isConcurrentModification(t)) {
+                return;
+            }
             addonLookupFailed = true;
             System.out.println("[Viewpoint ArcB580] Direct AddonSystem sync disabled: " + t);
         }
+    }
+
+    private static boolean isConcurrentModification(Throwable t) {
+        for (int depth = 0; t != null && depth < 8; depth++, t = t.getCause()) {
+            if (t instanceof ConcurrentModificationException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean ensureAddonMethods() {
@@ -188,15 +206,16 @@ public final class ArcBridge {
     // Called on the main thread. Never initiate a GL probe or a layout lookup here.
     public static String statusLine() {
         boolean in3D = ArcCompatibility.supported() && viewpoint.core.View.enabled;
+        GpuTelemetry.conflictNames(in3D);
         return status(ArcCompatibility.status(), in3D, ArcGpu.detected(),
-                FrameStreamSync.layoutKnown(), FrameStreamSync.layoutFailed(), GpuTelemetry.conflictNames(in3D));
+                FrameStreamSync.layoutKnown(), FrameStreamSync.layoutFailed(), "");
     }
 
     static String status(ArcCompatibility.Status build, boolean in3D, ArcGpu.Adapter gpu,
                          boolean layoutKnown, boolean layoutFailed, String conflicts) {
         long hits = ArcDiagnostics.count(ArcDiagnostics.P_WORLD_FINISH) + ArcDiagnostics.count(ArcDiagnostics.P_FRAMESTREAM_PUT);
         if (build.supported && (!in3D || !ArcConfig.enabled || !ArcConfig.frameStreamSync)) hitsBeforeView = hits;
-        return status(build, in3D, gpu, layoutKnown, layoutFailed, conflicts, hits > hitsBeforeView);
+        return status(build, in3D, gpu, layoutKnown, layoutFailed, conflicts, hits > hitsBeforeView, false);
     }
 
     static boolean hookSeen(long[] hits) {
@@ -205,11 +224,24 @@ public final class ArcBridge {
 
     static String reportStatus(boolean in3D, String conflicts, boolean hookSeen) {
         return status(ArcCompatibility.status(), in3D, ArcGpu.detected(), FrameStreamSync.layoutKnown(),
-                FrameStreamSync.layoutFailed(), conflicts, hookSeen);
+                FrameStreamSync.layoutFailed(), conflicts, hookSeen, true);
+    }
+
+    static String otherPatches(String conflicts) {
+        return conflicts == null ? "Not checked" : conflicts.isEmpty() ? "None detected" : "WARNING: " + conflicts;
+    }
+
+    static String buildSha(String version, String sha) {
+        String ver = (version != null && !version.isBlank()) ? version : ArcBuildInfo.UNKNOWN;
+        String shortSha = (sha != null && sha.matches("[0-9a-fA-F]{12,}"))
+                ? sha.substring(0, 12).toLowerCase(Locale.ROOT)
+                : ArcBuildInfo.UNKNOWN;
+        return ver + " · " + shortSha;
     }
 
     private static String status(ArcCompatibility.Status build, boolean in3D, ArcGpu.Adapter gpu,
-                                 boolean layoutKnown, boolean layoutFailed, String conflicts, boolean hookSeen) {
+                                 boolean layoutKnown, boolean layoutFailed, String conflicts, boolean hookSeen,
+                                 boolean includeConflicts) {
         if (!build.supported) return switch (build) {
             case VIEWPOINT_MISSING -> "INACTIVE · Viewpoint not on classpath";
             case VIEWPOINT_UNAVAILABLE -> "INACTIVE · Viewpoint SHA unavailable";
@@ -219,19 +251,26 @@ public final class ArcBridge {
         };
         if (!ArcConfig.enabled) return "INACTIVE · enabled=false";
         if (layoutFailed) return "INACTIVE · FrameStream layout failed";
-        if (conflicts != null && !conflicts.isEmpty()) return "CONFLICT · " + conflicts;
+        if (includeConflicts && conflicts != null && !conflicts.isEmpty()) return "CONFLICT · " + conflicts;
         if (ArcConfig.intelOnly && gpu != null && gpu.family() == ArcGpu.Family.OTHER) return "BYPASSED · intelOnly: non-Arc";
         if (!ArcConfig.frameStreamSync) return "BYPASSED · FrameStream sync off";
         if (!in3D) return "WAITING 3D";
         if (gpu == null || gpu.family() == ArcGpu.Family.UNKNOWN) return "WAITING 3D · GPU probe";
         if (!layoutKnown) return "WAITING 3D · FrameStream layout";
         if (!hookSeen) return "WAITING 3D · no hook yet";
-        if (conflicts == null) return "WAITING 3D · checking patches";
+        if (includeConflicts && conflicts == null) return "WAITING 3D · checking patches";
         if (gpu.family() == ArcGpu.Family.ARC || gpu.family() == ArcGpu.Family.OTHER) return "ACTIVE · " + gpu.statusLabel();
         return "ACTIVE · OK · " + gpu.statusLabel();
     }
 
-    public static String gpuValue(String key) { return GpuTelemetry.value(key); }
+    public static String gpuValue(String key) {
+        if ("buildSha".equals(key)) return buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.patchSha);
+        if ("conflicts".equals(key)) {
+            boolean in3D = ArcCompatibility.supported() && viewpoint.core.View.enabled;
+            return otherPatches(GpuTelemetry.conflictNames(in3D));
+        }
+        return GpuTelemetry.value(key);
+    }
 
     public static String compatibilityStatus() {
         return ArcCompatibility.description();

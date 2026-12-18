@@ -30,6 +30,7 @@ public final class FrameStreamSync {
     private static Field headField;
     private static Field frameBytesField;
     private static volatile boolean layoutFailed;
+    private static volatile boolean waitFailed;
 
     private static final long[] fences = new long[FENCE_RING];
     private static final long[] fenceBytes = new long[FENCE_RING];
@@ -42,6 +43,8 @@ public final class FrameStreamSync {
     }
 
     static boolean layoutFailed() { return layoutFailed; }
+
+    static boolean waitFailed() { return waitFailed; }
 
     public static boolean layoutOk() {
         return !layoutFailed && (bufferField != null || ensureLayout());
@@ -71,18 +74,23 @@ public final class FrameStreamSync {
         if (!ensureLayout()) {
             return;
         }
+        int buf;
+        long sz;
+        long hd;
+        long fb;
         try {
-            int buf = bufferField.getInt(null);
-            long sz = sizeField.getLong(null);
-            long hd = headField.getLong(null);
-            long fb = frameBytesField.getLong(null);
-            if (wouldWrap(buf, sz, hd, fb, bytes, align)) {
-                ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_RESERVE_WRAP);
-                waitForWrapFence(sz, fb + bytes);
-            }
+            buf = bufferField.getInt(null);
+            sz = sizeField.getLong(null);
+            hd = headField.getLong(null);
+            fb = frameBytesField.getLong(null);
         } catch (Throwable t) {
             layoutFailed = true;
             System.out.println("[Viewpoint ArcB580] FrameStreamSync reflection disabled: " + t);
+            return;
+        }
+        if (wouldWrap(buf, sz, hd, fb, bytes, align)) {
+            ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_RESERVE_WRAP);
+            waitForWrapFence(sz, fb + bytes);
         }
     }
 
@@ -193,20 +201,28 @@ public final class FrameStreamSync {
         }
         ArcDiagnostics.beginWrapWait();
         long t0 = System.nanoTime();
+        boolean needFinishFallback = false;
         try {
-            int status = GL32.glClientWaitSync(target, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, WAIT_TIMEOUT_NS);
-            if (Capture.captureArmed) Capture.waitTime(System.nanoTime() - t0);
-            ArcDiagnostics.waitStatus(status);
-            if (status == GL32.GL_TIMEOUT_EXPIRED || status == GL32.GL_WAIT_FAILED) {
-                ArcDiagnostics.beforeFinishFallback();
-                GL11.glFinish();
-                ArcDiagnostics.finishFallbackReturned();
+            try {
+                int status = GL32.glClientWaitSync(target, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, WAIT_TIMEOUT_NS);
+                if (Capture.captureArmed) Capture.waitTime(System.nanoTime() - t0);
+                ArcDiagnostics.waitStatus(status);
+                needFinishFallback = (status == GL32.GL_TIMEOUT_EXPIRED || status == GL32.GL_WAIT_FAILED);
+            } catch (Throwable t) {
+                waitFailed = true;
+                ArcDiagnostics.waitException();
+                needFinishFallback = true;
             }
-        } catch (Throwable t) {
-            ArcDiagnostics.waitException();
-            ArcDiagnostics.beforeFinishFallback();
-            GL11.glFinish();
-            ArcDiagnostics.finishFallbackReturned();
+            if (needFinishFallback) {
+                try {
+                    ArcDiagnostics.beforeFinishFallback();
+                    GL11.glFinish();
+                    ArcDiagnostics.finishFallbackReturned();
+                } catch (Throwable t) {
+                    waitFailed = true;
+                    ArcDiagnostics.waitException();
+                }
+            }
         } finally {
             ArcDiagnostics.recordWrapWait(System.nanoTime() - t0);
             ArcDiagnostics.phase("framestream:reserve");
