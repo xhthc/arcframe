@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        If the whole PC froze or restarted, don't force another crash to fill this out. Report what you already saw.
+        If the PC froze, restarted or lost video output, don't repeat the test. Report what you already saw.
   - type: input
     id: versions
     attributes:
@@ -38,18 +38,18 @@ body:
       label: What happened, and when?
       description: |
         Describe what you did and what you saw. For a crash, say whether the game closed, stopped responding, or the whole PC froze or restarted.
-        For a rendering issue, include Modern or Vanilla Graphics, whether shadows were on, and what disappeared or flickered.
+        For a rendering issue, include single-player or multiplayer, Modern or Vanilla Graphics, the Sun shadows setting and what disappeared or flickered. If a vehicle body is missing, are the wheels and glass still visible?
     validations:
       required: true
   - type: textarea
     id: mod_setup
     attributes:
       label: Other mods and checks
-      description: "Were any other Arc patches enabled (such as Viewpoint_ArcPatch or A750 Stream Fix)? If you already tried Viewpoint with ArcFrame off, what happened? Don't rerun an unsafe test."
+      description: "Were ArcPatch, A750 Stream Fix, ArsOpenGLFix or other rendering patches enabled? If you already tried Viewpoint with ArcFrame off, what happened? Don't rerun an unsafe test."
   - type: textarea
     id: logs
     attributes:
-      label: Logs and screenshots
+      label: Frame report, log excerpts and screenshots
       description: |
-        Drag in console.txt or your latest DebugLog.txt from the Zomboid folder. If available, attach the ArcFrame report from the add-on menu.
-        Save the log before restarting the game if you can. Remove personal paths, server details, and secrets before posting. If no log was produced, say so.
+        In 1.1.0-dev, use ArcFrame → Diagnostics → Capture & export report. Attach the TXT named in the Report row and a screenshot from the same angle if available. If export failed, paste the Report message and matching [ArcFrame][Report] lines from DebugLog.txt.
+        For other builds or a crash, include the relevant log excerpt if available. Remove personal paths, server details and secrets before posting.
