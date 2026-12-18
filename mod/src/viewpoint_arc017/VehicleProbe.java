@@ -18,7 +18,7 @@ final class VehicleProbe {
     private final long[] ends = new long[4];
     private int sampled, checkedRuns, checkedCommands, meshChecked, runErrors, commandErrors, firstBadRun = -1;
     private String firstCommandError;
-    private boolean runValid, cpuSeen, readinessUnknown, truncated;
+    private boolean runValid, cpuSeen, readinessUnknown, truncated, firstRunTruncated;
     private Range records, palettes;
     private IntBuffer instanceSource, commandSource;
     private Upload vertex, indirect;
@@ -94,7 +94,11 @@ final class VehicleProbe {
             nextCommand=end;
             if (!bounds) continue;
             for (int k=start; k<end; k++) {
-                if (checkedCommands==COMMAND_LIMIT) { truncated=true; break; }
+                if (checkedCommands==COMMAND_LIMIT) {
+                    truncated=true;
+                    if (r==0) firstRunTruncated=true;
+                    break;
+                }
                 nextInstance = command(batch,layout,r,k,nextInstance);
             }
         }
@@ -209,13 +213,28 @@ final class VehicleProbe {
                 + " alignment=" + alignment + " aligned=" + (alignment>0 && actual.start%alignment==0)
                 + " inBuffer=" + (capacity<0 ? "unavailable (no buffer or DSA)" : fits)
                 + (index==9 && total>=0 ? " sizeMatchesDraws=" + (actual.size==total*272L) : "")
-                + (index==9 && maxRecord>=0 ? " recordBounds=" + (expected.covers((maxRecord+1)*272L) && actual.covers((maxRecord+1)*272L)) : "")
+                + (index==9 && maxRecord>=0 ? " recordBounds=" + boundsStatus(expected.covers((maxRecord+1)*272L) && actual.covers((maxRecord+1)*272L), truncated) : "")
                 + (index==8 && paletteBytes>=0 ? " expectedSizeMatchesBones=" + (expected.size==paletteBytes && expected.covers(paletteBytes)) : "");
+    }
+
+    private static String boundsStatus(boolean ok, boolean partial) {
+        return !ok ? "false" : partial ? "partial" : "true";
+    }
+
+    private static int drainGlError() {
+        int first = 0;
+        for (int n = 0; n < 16; n++) {
+            int err = GL11.glGetError();
+            if (err == 0) break;
+            if (first == 0) first = err;
+        }
+        return first;
     }
 
     void material(FrameSnapshot f) {
         materialSeen = true;
-        pre = SurfaceProbe.Boundary.sample().toString();
+        try {
+            pre = SurfaceProbe.Boundary.sample().toString();
         int alignment = GL11.glGetInteger(GL43.GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT);
         int maxBindings = GL11.glGetInteger(GL43.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
         for (int i=0; i<2; i++) try {
@@ -250,8 +269,17 @@ final class VehicleProbe {
                     + " bufferMatch=" + (buffer==vertex.buffer) + " offsetMatch=" + (offset==vertex.offset)
                     + " instanceUploadFits=" + (offset!=vertex.offset ? "false" : vertex.fits(buffer,instances*4L,vertexBytes)));
         }
-        int error = GL11.glGetError();
-        if (error != 0) { glError = "suspect: inspection error " + hex(error); f.missing("pre-MDI query error"); }
+        } finally {
+            try {
+                int error = drainGlError();
+                if (error != 0) {
+                    glError = "suspect: inspection error " + hex(error);
+                    f.missing("pre-MDI query error");
+                }
+            } catch (Throwable ignored) {
+                f.missing("pre-MDI error query failed");
+            }
+        }
     }
 
     String missing() {
@@ -289,11 +317,13 @@ final class VehicleProbe {
             for (int i=0;i<sampled;i++) w.println(cmd[i] + " EBO.bounds=" + (eboBytes<0 || ends[i]<0 ? "unavailable" : ends[i]<=eboBytes));
             w.println("firstIndex in uint32 indices; command stride=20 bytes; examined=" + examined + " invalid=" + invalid
                     + " maxRecord=" + measured(maxRecord) + " maxSlot=" + measured(maxSlot) + " firstInvalid=" + (firstBad<0 ? "none" : firstBad)
-                    + " firstRunEboBounds=" + (eboBytes<0 || firstRunEboEnd<0 ? "unavailable" : firstRunEboEnd<=eboBytes)
+                    + " firstRunEboBounds=" + (eboBytes<0 || firstRunEboEnd<0 ? "unavailable" : boundsStatus(firstRunEboEnd<=eboBytes, firstRunTruncated))
                     + " selectionMatchesInstances=" + (selected<0 || vehicleResult<0 ? "unavailable" : selected==instances && vehicleResult==instances));
         }
-        if (pre == null) w.println("unavailable (pre-MDI probe not observed)");
-        else {
+        if (pre == null) {
+            w.println("unavailable (pre-MDI probe not observed)");
+            if (glError != null) w.println(glError);
+        } else {
             w.println("samplePoint=VehiclePass.material.exit (pre-MDI proxy) " + pre);
             if (glError != null) w.println(glError);
             w.println("ssbo9 ModelDraws " + (ranges[0]==null ? NA : ranges[0]) + " draws.count*272=" + (total<0 ? NA : total*272L));

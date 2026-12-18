@@ -5,6 +5,7 @@ import java.io.StringWriter;
 import java.lang.reflect.Field;
 import java.util.ConcurrentModificationException;
 import java.util.List;
+import java.util.Map;
 import static viewpoint_arc017.ArcCompatibility.Status.*;
 
 public final class PatchStatusSmoke {
@@ -14,28 +15,47 @@ public final class PatchStatusSmoke {
     private static final ArcGpu.Adapter UNKNOWN = ArcGpu.identify(null, null);
 
     private static int fakePollMode;
-    private static final Object FAKE_SYS = new Object();
+    private static int fakeLuaReads;
+    private static double fakeRingSize = 320.0;
+
+    static final class FakeHost {
+        public Object luaValue(String key) {
+            fakeLuaReads++;
+            if (fakePollMode == 1 && "ringSizeMiB".equals(key)) {
+                throw new ConcurrentModificationException("simulated mid-poll SettingsHub race");
+            }
+            if (fakePollMode == 2) throw new IllegalStateException("simulated transient polling error");
+            return switch (key) {
+                case "enabled", "intelOnly", "corpseNpeFix", "frameStreamSync", "shadowBarriers",
+                     "carLampBarriers", "skyCloudBarriers", "worldBarriers", "postBarriers",
+                     "computeBarriers", "disableFrameBetween", "epipolarFix", "tessellationFix",
+                     "modelSkinFix" -> Boolean.TRUE;
+                case "suppressWarning", "debugLog", "dumpReport" -> Boolean.FALSE;
+                case "ringSizeMiB" -> fakeRingSize;
+                case "debugIntervalSec" -> 15.0;
+                case "debugScope" -> "all";
+                default -> null;
+            };
+        }
+    }
+
+    static final class FakeHub {
+        volatile Map<String, Object> visible = Map.of("intel-arc-fix", new FakeHost());
+    }
+
+    static final class FakeLoader {
+        final FakeHub hub = new FakeHub();
+        FakeHub settings() { return hub; }
+    }
+
+    static final class FakeSys {
+        final FakeLoader loader = new FakeLoader();
+    }
+
+    private static final FakeSys FAKE_SYS = new FakeSys();
 
     public static Object fakeCurrent() {
         return FAKE_SYS;
-    }
-
-    public static Object fakeSetting(String addonId, String key) {
-        if (fakePollMode == 1 && "ringSizeMiB".equals(key)) {
-            throw new ConcurrentModificationException("simulated mid-poll SettingsHub race");
-        }
-        if (fakePollMode == 2) throw new IllegalStateException("simulated permanent ABI failure");
-        return switch (key) {
-            case "enabled", "intelOnly", "corpseNpeFix", "frameStreamSync", "shadowBarriers",
-                 "carLampBarriers", "skyCloudBarriers", "worldBarriers", "postBarriers",
-                 "computeBarriers", "disableFrameBetween", "epipolarFix", "tessellationFix",
-                 "modelSkinFix" -> Boolean.TRUE;
-            case "suppressWarning", "debugLog", "dumpReport" -> Boolean.FALSE;
-            case "ringSizeMiB" -> 320.0;
-            case "debugIntervalSec" -> 15.0;
-            case "debugScope" -> "all";
-            default -> null;
-        };
     }
 
     private static Field field(Class<?> type, String name) throws Exception {
@@ -62,9 +82,13 @@ public final class PatchStatusSmoke {
         Field lookupDone = field(ArcBridge.class, "addonLookupDone");
         Field lookupFailed = field(ArcBridge.class, "addonLookupFailed");
         Field linked = field(ArcBridge.class, "addonLinked");
-        Field lastPoll = field(ArcBridge.class, "lastAddonPollMs");
+        Field nextPoll = field(ArcBridge.class, "nextAddonPollNs");
+        Field pollFailures = field(ArcBridge.class, "addonPollFailures");
         Field mCurrent = field(ArcBridge.class, "mAddonCurrent");
-        Field mSetting = field(ArcBridge.class, "mAddonSetting");
+        Field fLoader = field(ArcBridge.class, "fAddonLoader");
+        Field mSettings = field(ArcBridge.class, "mLoaderSettings");
+        Field fVisible = field(ArcBridge.class, "fSettingsVisible");
+        Field mLuaValue = field(ArcBridge.class, "mHostLuaValue");
         Field diagInit = field(ArcBridge.class, "diagnosticsInitialized");
         Field lastDump = field(ArcBridge.class, "lastDumpFlag");
 
@@ -72,12 +96,18 @@ public final class PatchStatusSmoke {
         boolean prevDone = lookupDone.getBoolean(null);
         boolean prevFailed = lookupFailed.getBoolean(null);
         boolean prevLinked = linked.getBoolean(null);
-        long prevPoll = lastPoll.getLong(null);
+        long prevNextPoll = nextPoll.getLong(null);
+        int prevPollFailures = pollFailures.getInt(null);
         Object prevCurrent = mCurrent.get(null);
-        Object prevSetting = mSetting.get(null);
+        Object prevLoader = fLoader.get(null);
+        Object prevSettings = mSettings.get(null);
+        Object prevVisible = fVisible.get(null);
+        Object prevLuaValue = mLuaValue.get(null);
         boolean prevDiagInit = diagInit.getBoolean(null);
         boolean prevLastDump = lastDump.getBoolean(null);
         int prevFakePollMode = fakePollMode;
+        int prevFakeLuaReads = fakeLuaReads;
+        double prevFakeRingSize = fakeRingSize;
         boolean prevEnabled = ArcConfig.enabled;
         boolean prevIntelOnly = ArcConfig.intelOnly;
         boolean prevSuppressWarning = ArcConfig.suppressWarning;
@@ -102,8 +132,14 @@ public final class PatchStatusSmoke {
             lookupDone.setBoolean(null, true);
             lookupFailed.setBoolean(null, false);
             linked.setBoolean(null, false);
+            pollFailures.setInt(null, 0);
             mCurrent.set(null, PatchStatusSmoke.class.getMethod("fakeCurrent"));
-            mSetting.set(null, PatchStatusSmoke.class.getMethod("fakeSetting", String.class, String.class));
+            fLoader.set(null, field(FakeSys.class, "loader"));
+            var settingsMethod = FakeLoader.class.getDeclaredMethod("settings");
+            settingsMethod.setAccessible(true);
+            mSettings.set(null, settingsMethod);
+            fVisible.set(null, field(FakeHub.class, "visible"));
+            mLuaValue.set(null, FakeHost.class.getMethod("luaValue", String.class));
 
             // 1. Mid-poll ConcurrentModificationException on ringSizeMiB must leave earlier settings and addonLinked untouched.
             ArcConfig.enabled = false;
@@ -111,7 +147,8 @@ public final class PatchStatusSmoke {
             ArcConfig.frameStreamSync = false;
             ArcConfig.ringSizeMiB = 256;
             fakePollMode = 1;
-            lastPoll.setLong(null, 0L);
+            fakeRingSize = 320.0;
+            nextPoll.setLong(null, 0L);
             ArcBridge.pollAddonSettings();
             if (lookupFailed.getBoolean(null)) throw new AssertionError("CME permanently disabled Direct AddonSystem sync");
             if (ArcBridge.addonSyncOk()) throw new AssertionError("CME must not mark addonLinked=true");
@@ -119,9 +156,9 @@ public final class PatchStatusSmoke {
                 throw new AssertionError("Mid-poll CME partially mutated ArcConfig");
             }
 
-            // 2. Subsequent poll succeeds once the race passes and applies all settings atomically.
+            // 2. Subsequent poll succeeds via SettingsHub.visible -> HostSettings.luaValue and applies all settings atomically.
             fakePollMode = 0;
-            lastPoll.setLong(null, 0L);
+            nextPoll.setLong(null, 0L);
             ArcBridge.pollAddonSettings();
             if (lookupFailed.getBoolean(null) || !ArcBridge.addonSyncOk()
                     || !ArcConfig.enabled || ArcConfig.suppressWarning
@@ -129,22 +166,46 @@ public final class PatchStatusSmoke {
                 throw new AssertionError("Direct AddonSystem sync failed to recover after CME");
             }
 
-            // 3. Non-CME failure still disables reflection sync.
+            // 3. Transient non-CME failure clears addonLinked, schedules backoff, and does NOT permanently disable lookup.
             fakePollMode = 2;
-            lastPoll.setLong(null, 0L);
+            nextPoll.setLong(null, 0L);
             ArcBridge.pollAddonSettings();
-            if (!lookupFailed.getBoolean(null)) throw new AssertionError("Non-CME failure should disable sync");
+            if (ArcBridge.addonSyncOk()) throw new AssertionError("Transient poll error left addonLinked=true");
+            if (lookupFailed.getBoolean(null)) throw new AssertionError("Transient poll error permanently disabled lookup");
+            if (nextPoll.getLong(null) - System.nanoTime() <= 0L) throw new AssertionError("Transient poll error did not apply backoff");
+
+            // 4. Polling during backoff window is skipped cleanly.
+            int readsDuringBackoff = fakeLuaReads;
+            fakePollMode = 0;
+            fakeRingSize = 384.0;
+            ArcBridge.pollAddonSettings();
+            if (fakeLuaReads != readsDuringBackoff) throw new AssertionError("Poll ran before backoff elapsed");
+            if (ArcBridge.addonSyncOk()) throw new AssertionError("addonLinked flipped during backoff");
+
+            // 5. Once backoff elapses, poll recovers cleanly and re-links.
+            nextPoll.setLong(null, System.nanoTime() - 1L);
+            ArcBridge.pollAddonSettings();
+            if (!ArcBridge.addonSyncOk() || lookupFailed.getBoolean(null) || ArcConfig.ringSizeMiB != 384
+                    || pollFailures.getInt(null) != 0) {
+                throw new AssertionError("Direct AddonSystem sync failed to recover after transient error");
+            }
         } finally {
             runtimeCurrent.set(null, prevStatus);
             lookupDone.setBoolean(null, prevDone);
             lookupFailed.setBoolean(null, prevFailed);
             linked.setBoolean(null, prevLinked);
-            lastPoll.setLong(null, prevPoll);
+            nextPoll.setLong(null, prevNextPoll);
+            pollFailures.setInt(null, prevPollFailures);
             mCurrent.set(null, prevCurrent);
-            mSetting.set(null, prevSetting);
+            fLoader.set(null, prevLoader);
+            mSettings.set(null, prevSettings);
+            fVisible.set(null, prevVisible);
+            mLuaValue.set(null, prevLuaValue);
             diagInit.setBoolean(null, prevDiagInit);
             lastDump.setBoolean(null, prevLastDump);
             fakePollMode = prevFakePollMode;
+            fakeLuaReads = prevFakeLuaReads;
+            fakeRingSize = prevFakeRingSize;
             ArcConfig.enabled = prevEnabled;
             ArcConfig.intelOnly = prevIntelOnly;
             ArcConfig.suppressWarning = prevSuppressWarning;
@@ -165,6 +226,21 @@ public final class PatchStatusSmoke {
             ArcConfig.debugScope = prevDebugScope;
             ArcConfig.debugIntervalSec = prevDebugIntervalSec;
         }
+    }
+
+    private static void testToastExitResetsBaselineWhileViewEnabled() {
+        ArcConfig.enabled = true;
+        ArcConfig.intelOnly = true;
+        ArcConfig.frameStreamSync = true;
+        var supported = CANDIDATE_42_23_0172;
+        ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
+        Patch_ArcFrameToast.update(1000L, true, true, () -> ArcBridge.status(supported, true, B, true, false, ""));
+        expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
+        // Leaving 3D while View.enabled is still true (player == null) must still reset the hook baseline.
+        Patch_ArcFrameToast.update(1500L, false, true, () -> ArcBridge.status(supported, true, B, true, false, ""));
+        expect("WAITING 3D · no hook yet", ArcBridge.status(supported, true, B, true, false, ""));
+        ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
+        expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
     }
 
     private static void testCaptureCompleteness() {
@@ -240,7 +316,7 @@ public final class PatchStatusSmoke {
         for (String name : new String[]{"Intel(R) Arc(TM) Graphics", "Arc A780", "Arc A750 B580"}) {
             expect("ACTIVE · Arc (series unknown)", ArcBridge.status(supported, true, ArcGpu.identify("Intel", name), true, false, ""));
         }
-        expect("BYPASSED · intelOnly: non-Arc", ArcBridge.status(supported, true, OTHER, true, false, "StreamFix"));
+        expect("BYPASSED (GL) · intelOnly: non-Arc", ArcBridge.status(supported, true, OTHER, true, false, "StreamFix"));
         ArcConfig.intelOnly = false;
         expect("ACTIVE · Non-Arc", ArcBridge.status(supported, true, OTHER, true, false, ""));
         ArcConfig.intelOnly = true;
@@ -261,7 +337,8 @@ public final class PatchStatusSmoke {
         expect("BYPASSED · FrameStream sync off", ArcBridge.status(supported, true, B, true, false, "StreamFix"));
         testBuildSha();
         testPollAddonSettingsCme();
+        testToastExitResetsBaselineWhileViewEnabled();
         testCaptureCompleteness();
-        System.out.println("PASS: Patch status / Other patches separation, Build SHA, CME sync recovery, and Capture Completeness");
+        System.out.println("PASS: Patch status / Other patches separation, Build SHA, SettingsHub.visible sync + backoff recovery, Toast baseline reset, and Capture Completeness");
     }
 }

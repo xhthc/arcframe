@@ -148,15 +148,16 @@ final class SurfaceProbe {
         if (after.draw != fbo) { skip("unexpected DRAW FBO"); return; }
         if (glGetInteger(GL13.GL_SAMPLES) != 0) { skip("MSAA"); return; }
         if (!GL.getCapabilities().OpenGL45) { skip("texture format inspection requires GL 4.5"); return; }
-        if (!compatible(albedo, GL11.GL_RGBA8) || !compatible(depth, GL30.GL_DEPTH24_STENCIL8)) {
-            skip("incompatible format or dimensions"); return;
-        }
+        boolean formatsOk = compatible(albedo, GL11.GL_RGBA8) && compatible(depth, GL30.GL_DEPTH24_STENCIL8);
+        int formatErr = drainGlError();
+        if (formatErr != 0) { skip("texture format query error " + hex(formatErr)); return; }
+        if (!formatsOk) { skip("incompatible format or dimensions"); return; }
         int pbo;
         int[] old = new int[PACK.length];
         try {
             pbo = glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
             for (int i=0; i<old.length; i++) old[i] = glGetInteger(PACK[i]);
-            if (GL11.glGetError() != 0) { skip("state query error"); return; }
+            if (drainGlError() != 0) { skip("state query error"); return; }
         } catch (RuntimeException | LinkageError failure) { skip("pack state unavailable"); return; }
         if (Capture.active()!=frame) return;
         int selection = -1;
@@ -195,12 +196,27 @@ final class SurfaceProbe {
             }
             try {
                 for (int i=0; i<old.length; i++) ok &= glGetInteger(PACK[i]) == old[i];
-                ok &= glGetInteger(0x8CAA) == after.read && glGetInteger(0x8CA6) == after.draw
-                        && glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING) == pbo && GL11.glGetError() == 0;
+                boolean readOk = glGetInteger(0x8CAA) == after.read;
+                boolean drawOk = glGetInteger(0x8CA6) == after.draw;
+                boolean pboOk = glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING) == pbo;
+                ok &= readOk && drawOk && pboOk;
+            } catch (Throwable failed) { ok = false; }
+            try {
+                if (drainGlError() != 0) ok = false;
             } catch (Throwable failed) { ok = false; }
             restored = ok;
             if (!ok) { frame.glStopped = true; skip("WARNING restoration unverified; GL probes stopped"); }
         }
+    }
+
+    private static int drainGlError() {
+        int first = 0;
+        for (int n = 0; n < 16; n++) {
+            int err = GL11.glGetError();
+            if (err == 0) break;
+            if (first == 0) first = err;
+        }
+        return first;
     }
 
     private boolean compatible(int id, int format) {

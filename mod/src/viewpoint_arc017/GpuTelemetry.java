@@ -7,7 +7,19 @@ import java.util.Map;
 
 /** All sampling and formatting runs on the diagnostics worker. The settings page reads snapshots. */
 public final class GpuTelemetry {
+    interface Sampler {
+        boolean sample();
+        void close();
+    }
+
+    @FunctionalInterface
+    interface SamplerFactory {
+        Sampler open() throws ReflectiveOperationException;
+    }
+
     private static final long FRESH_NS = 3_000_000_000L;
+    private static final long RETRY_MIN_NS = 5_000_000_000L;
+    private static final long RETRY_MAX_NS = 30_000_000_000L;
     private static final String NA = "N/A";
     private static final Snapshot OFF = new Snapshot(0, "Off", "Off", "Off", "Off", "Off", "Off", 0, false,-1,-1,-1);
     private static final Snapshot WAITING = Snapshot.empty("Waiting for sample");
@@ -17,8 +29,10 @@ public final class GpuTelemetry {
     private static volatile String conflicts;
     private static volatile long checkedAt, statusRequestedAt;
     private static boolean wasIn3D;
-    private static WindowsGpu counters;
+    private static Sampler counters;
+    static SamplerFactory samplerFactory = () -> new WindowsGpu();
     private static long retryAfter;
+    private static int consecutiveFailures;
     private static long peakUsed = -1, peakGame = -1;
     private static double peakLoad = -1;
     private static long peakStart, peakLuid;
@@ -220,6 +234,19 @@ public final class GpuTelemetry {
         return conflicts;
     }
 
+    private static void closeCounters() {
+        if (counters != null) {
+            try { counters.close(); } catch (RuntimeException | LinkageError ignored) {}
+            counters = null;
+        }
+    }
+
+    private static long nextBackoffNs() {
+        int shift = Math.min(consecutiveFailures, 3);
+        consecutiveFailures = Math.min(consecutiveFailures + 1, 4);
+        return Math.min(RETRY_MAX_NS, RETRY_MIN_NS << shift);
+    }
+
     // A cold query needs a second tick before Windows can report utilization.
     static boolean tick(boolean requested) {
         long status = statusRequestedAt;
@@ -229,12 +256,12 @@ public final class GpuTelemetry {
             boolean sample = enabled && (requested || (request != 0 && System.nanoTime() - request <= FRESH_NS));
             if (resetPending || !sample) {
                 if (counters != null) {
-                    counters.close();
-                    counters = null;
+                    closeCounters();
                     latest = WAITING;
                 }
                 if (resetPending) {
                     retryAfter = 0;
+                    consecutiveFailures = 0;
                     resetPeaks();
                     latest = WAITING;
                     resetPending = false;
@@ -250,13 +277,19 @@ public final class GpuTelemetry {
             boolean first = counters == null;
             if (first) {
                 checkConflicts();
-                counters = new WindowsGpu();
+                counters = samplerFactory.open();
             }
-            counters.sample();
+            if (!counters.sample()) {
+                closeCounters();
+                retryAfter = System.nanoTime() + nextBackoffNs();
+                return false;
+            }
             retryAfter = 0;
+            consecutiveFailures = 0;
             return first;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            retryAfter = System.nanoTime() + 30_000_000_000L;
+            closeCounters();
+            retryAfter = System.nanoTime() + nextBackoffNs();
             String reason = "Counters unavailable: " + e.getClass().getSimpleName();
             if (!reason.equals(latest.source)) System.out.println("[ArcFrame] " + reason + " (" + e + ")");
             latest = Snapshot.empty(reason);

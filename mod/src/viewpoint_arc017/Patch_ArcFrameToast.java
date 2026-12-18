@@ -38,7 +38,7 @@ public final class Patch_ArcFrameToast {
     }
 
     static String update(long now, boolean in3D, boolean show, Supplier<String> status) {
-        if (wasIn3D && !in3D) status.get(); // Reset the hook baseline for the next visit.
+        if (wasIn3D && !in3D) ArcBridge.resetHookBaseline(); // Reset baseline even if View.enabled stays true when player == null.
         boolean entered = in3D && !wasIn3D;
         wasIn3D = in3D;
         if (!in3D || !show) {

@@ -58,6 +58,8 @@ public final class ReportSmoke {
         field(FrameStreamSync.class, "bufferField").set(null, field(ArcGpu.class, "maxFragUnits"));
         ArcDiagnostics.onFrameEnd();
         ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
+        ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_RESERVE_WRAP);
+        ArcDiagnostics.noWrapFence();
         GpuTelemetry.setEnabled(true);
         String source = "PDH / GL LUID 0x9c51";
         GpuTelemetry.publish(0x9c51, source, 8143, 12118, 6043, 62, 53);
@@ -66,9 +68,53 @@ public final class ReportSmoke {
         String fresh = export(dir, "fresh");
         expect(fresh, "GL_VENDOR: Intel", "GL_RENDERER: " + b580, "GL_VERSION: 4.6.0 - Build 32.0.101.9261",
                 "Model: B580", "Series: B-series (Battlemage)", "ArcFrame: ACTIVE · OK · B580 · Battlemage",
+                "Ring Wraps:      count=1, completedWaits=0,", "noFence=1",
                 "None detected", "other patches may be present", "Source / LUID: " + source, "Sample age:",
                 "card 7300 / 12118 MiB; game 5100 MiB", "card 48.9%; game 41.5%", sample.peaks(), "Peak window:",
                 "saved pointer nonzero", "native context unverified");
+        // Verify async report freezes config and activation status alongside hook counters.
+        var io = (ExecutorService) field(ArcDiagnostics.class, "IO").get(null);
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        var blocked = io.submit(() -> gate.await(5, TimeUnit.SECONDS));
+        try {
+            ArcConfig.enabled = true;
+            ArcConfig.frameStreamSync = true;
+            ArcConfig.ringSizeMiB = 256;
+            ArcConfig.shadowBarriers = true;
+            ArcBridge.setDiagnostics(false, "all", 15, false);
+            ArcBridge.setDiagnostics(false, "all", 15, true);
+            if (Capture.captureArmed) Capture.pending.expire(System.nanoTime() + 2_100_000_000L);
+            // Mutate settings while IO is still blocked before writeReport executes.
+            ArcConfig.enabled = false;
+            ArcConfig.frameStreamSync = false;
+            ArcConfig.ringSizeMiB = 64;
+            ArcConfig.shadowBarriers = false;
+            ArcConfig.debugScope = "shaders";
+        } finally {
+            gate.countDown();
+        }
+        if (!blocked.get()) throw new AssertionError("IO latch timed out");
+        io.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        String frozen;
+        try (var files = Files.newDirectoryStream(dir, "viewpoint-arc-report-*.txt")) {
+            var it = files.iterator();
+            if (!it.hasNext()) throw new AssertionError("No export: frozen");
+            Path file = it.next();
+            if (it.hasNext()) throw new AssertionError("Duplicate export: frozen");
+            frozen = Files.readString(Files.move(file, dir.resolve("frozen.txt")));
+        } finally {
+            ArcConfig.enabled = true;
+            ArcConfig.frameStreamSync = true;
+            ArcConfig.ringSizeMiB = 256;
+            ArcConfig.shadowBarriers = true;
+            ArcConfig.debugScope = "all";
+        }
+        expect(frozen, "ArcFrame: ACTIVE · OK · B580 · Battlemage", "GL Sync Active:  true",
+                "enabled=true, intelOnly=true", "frameStreamSync=true (ringSizeMiB=256, 3-fence)",
+                "shadowBarriers=true", "debugScope=all");
+        if (frozen.contains("enabled=false") || frozen.contains("ringSizeMiB=64") || frozen.contains("debugScope=shaders")) {
+            throw new AssertionError("Later config changes leaked into frozen async report");
+        }
         if (field(GpuTelemetry.class, "latest").get(null) != sample || field(GpuTelemetry.class, "requestedAt").getLong(null) != 0)
             throw new AssertionError("Export triggered sampling");
         field(GpuTelemetry.class,"latest").set(null,new GpuTelemetry.Snapshot(System.nanoTime()-4_000_000_000L,source,

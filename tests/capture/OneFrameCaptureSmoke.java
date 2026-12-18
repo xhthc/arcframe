@@ -172,20 +172,34 @@ public class OneFrameCaptureSmoke {
                     Capture.finished(id,start);
                     viewpoint.render.WorldRenderer.irisDrawn = false;
                 }
-                // Simulate the next frame before the queued writer can read any counters.
+                // Simulate the next frame and config mutation before the queued writer can read any counters or settings.
                 for (int i=0; i<expected.length; i++) {
                     expected[i] = ArcDiagnostics.count(i);
                     ArcDiagnostics.hit(i);
                 }
+                ArcConfig.enabled = false;
+                ArcConfig.frameStreamSync = false;
+                ArcConfig.ringSizeMiB = 64;
                 if (result.equals("complete")) {
                     View.enabled = false;
                     ArcBridge.statusLine(); // leaving 3D must not invalidate the queued report
                 }
-            } finally { release.countDown(); }
+            } finally {
+                release.countDown();
+            }
             check(blocked.get());
-            String text = report("hits-"+result, "capture="+result,
-                    "ArcFrame hits (session): world_finish="+expected[ArcDiagnostics.P_WORLD_FINISH]
-                            +"; framestream:put="+expected[ArcDiagnostics.P_FRAMESTREAM_PUT]);
+            String text;
+            try {
+                text = report("hits-"+result, "capture="+result,
+                        "ArcFrame hits (session): world_finish="+expected[ArcDiagnostics.P_WORLD_FINISH]
+                                +"; framestream:put="+expected[ArcDiagnostics.P_FRAMESTREAM_PUT],
+                        "enabled=true, intelOnly=true", "frameStreamSync=true (ringSizeMiB=256, 3-fence)",
+                        "GL Sync Active:  true");
+            } finally {
+                ArcConfig.enabled = true;
+                ArcConfig.frameStreamSync = true;
+                ArcConfig.ringSizeMiB = 256;
+            }
             for (int i=0; i<expected.length; i++) {
                 String name = ArcDiagnostics.NAMES[i];
                 if (name != null && !text.contains(String.format("  %-28s : %d%n",name,expected[i])))
@@ -392,13 +406,37 @@ public class OneFrameCaptureSmoke {
             frame.gbufferFbo=40;
         }
         reset();
+        frame.width = 999;
+        long fmtId = begin();
+        Capture.event(2, frame, 0);
+        int errorsBeforeFormatExit = java.util.Collections.frequency(calls, "error");
+        Capture.event(-2, null, 0);
+        frame.width = 800;
+        check(java.util.Collections.frequency(calls, "error") - errorsBeforeFormatExit == 2);
+        finish(fmtId);
+        report("surface-format-drain", "capture=partial", "incompatible format or dimensions", "stateRestored=N/A");
+
+        reset();
+        failAt = 2;
+        whileReading = () -> {
+            state.put(0x8CA6, 99);
+            error = 0x502;
+        };
+        long bindErrId = begin();
+        Capture.event(2, frame, 0);
+        Capture.event(-2, null, 0);
+        check(error == 0);
+        finish(bindErrId);
+        report("surface-bind-error-drain", "capture=partial", "restoration unverified", "stateRestored=false");
+
+        reset();
         long id=begin();
         whileReading = () -> Capture.pending.expire(System.nanoTime()+6_000_000_000L);
         surface(); Capture.began(id,true,null);
         report("stalled","finish timeout","lastStage=SurfacePass.gbuffer");
         check(reads==1);
         ArcConfig.frameStreamSync=true;
-        System.out.println("PASS: Iris, sparse grid, zero FBO, MSAA, PBO/pack and READ restoration, timeout during read");
+        System.out.println("PASS: Iris, sparse grid, zero FBO, MSAA, PBO/pack and READ restoration, format/bind error drain, timeout during read");
     }
 
     static void shadows() throws Exception {
@@ -420,7 +458,29 @@ public class OneFrameCaptureSmoke {
         finish(begin()); report("shadows-error","capture=partial","unavailable (cascade query failed)","created=unavailable");
         GL.getCapabilities().OpenGL45=true;
         CascadeProbe.invalidate();
-        System.out.println("PASS: cascade generations, missing/incomplete, wrong name/layer, fallback DRAW restoration");
+
+        // GL error during CascadeProbe creation must be drained and never cached.
+        var cacheField = CascadeProbe.class.getDeclaredField("cache");
+        cacheField.setAccessible(true);
+        reset();
+        error = 0x502;
+        CascadeProbe.created(frame, true);
+        check(error == 0 && cacheField.get(null) == null);
+        finish(begin());
+        String recovered = report("shadows-gl-error-recovered", "source=capture", "attachmentMatch=true", "created=3");
+        check(!recovered.contains("cascade query unavailable") && !recovered.contains("created=unavailable"));
+
+        // GL error during capture must be classified as unavailable (not depth mismatch), drained, and not cached.
+        reset();
+        CascadeProbe.invalidate();
+        long errCapId = begin();
+        error = 0x502;
+        finish(errCapId);
+        check(error == 0 && cacheField.get(null) == null);
+        String errText = report("shadows-gl-error-capture", "capture=partial", "cascade query unavailable", "0x502", "created=unavailable");
+        check(!errText.contains("WARNING depth attachment mismatch"));
+        CascadeProbe.invalidate();
+        System.out.println("PASS: cascade generations, missing/incomplete, wrong name/layer, GL error drain/no-cache, fallback DRAW restoration");
     }
 
     record Batch(int runCount, int[] runs, IntBuffer commands, IntBuffer instances, Object[] held, int[] level, int bias) {}
@@ -565,7 +625,72 @@ public class OneFrameCaptureSmoke {
         var v=IntBuffer.allocate(2).put(0x01000001).put(0x020000ff);
         cpu(new Batch(1,new int[]{1,5,0,0,2},c,v,null,null,0),"sampled=4 omitted=2", "checkedCommands=5", "[0,0,0,-1,0] empty",
                 "4294967295","instanceBounds=false","examined=3 invalid=1 maxRecord=255 maxSlot=2 firstInvalid=1");
-        System.out.println("PASS: vehicle scope, empty/filter/missing, upload IDs, signed/unsigned bounds, record/slot, actual indexed query arguments");
+
+        // Pre-MDI exception must still execute finally GL error drain so errors cannot leak into issue.exit.
+        reset();
+        long exId = begin();
+        set(Class.forName("viewpoint.render.FrameStream"), "buffer", 1302);
+        Capture.event(12, frame, 0);
+        Capture.event(13, null, 0);
+        Capture.event(15, frame, 0);
+        int errorsBeforeMaterial = java.util.Collections.frequency(calls, "error");
+        state.put(0x8CAA, null);
+        Capture.event(16, null, 0);
+        state.put(0x8CAA, 19);
+        int errorsAfterMaterial = java.util.Collections.frequency(calls, "error");
+        check(errorsAfterMaterial - errorsBeforeMaterial == 2);
+        Capture.event(-15, null, 0);
+        Capture.event(14, null, 2); Capture.event(-13, null, 2); Capture.event(-12, null, 0);
+        finish(exId);
+        report("vehicle-material-finally", "capture=partial", "unavailable probe 16", "issue.exit (after all runs) glError=0x0");
+
+        // Truncated >16 commands in run 0 must mark firstRunEboBounds and recordBounds as partial (not true), while OOB stays false.
+        reset();
+        var cmd17 = IntBuffer.allocate(17 * 5);
+        var inst17 = IntBuffer.allocate(17);
+        for (int i = 0; i < 17; i++) {
+            cmd17.put(new int[]{3, 1, 3 * i, -4, i});
+            inst17.put(0);
+        }
+        var batch17 = new Batch(1, new int[]{0, 17, 0, 0, 1}, cmd17, inst17, null, null, 0);
+        var probe17 = new VehicleProbe();
+        probe17.models(frame);
+        probe17.issue(batch17);
+        probe17.material(new FrameSnapshot(System.nanoTime()));
+        probe17.endIssue(true, true);
+        var out17 = new java.io.StringWriter();
+        probe17.print(new java.io.PrintWriter(out17));
+        String txt17 = out17.toString();
+        check(txt17.contains("firstRunEboBounds=partial") && txt17.contains("recordBounds=partial")
+                && !txt17.contains("firstRunEboBounds=true") && !txt17.contains("recordBounds=true"));
+
+        cmd17.put(2, -1);
+        var probe17Oob = new VehicleProbe();
+        probe17Oob.models(frame);
+        probe17Oob.issue(batch17);
+        probe17Oob.material(new FrameSnapshot(System.nanoTime()));
+        probe17Oob.endIssue(true, true);
+        var out17Oob = new java.io.StringWriter();
+        probe17Oob.print(new java.io.PrintWriter(out17Oob));
+        check(out17Oob.toString().contains("firstRunEboBounds=false"));
+
+        // Sampled instances (>256) with all run-0 commands checked: firstRunEboBounds=true, recordBounds=partial.
+        reset();
+        var cmd2 = IntBuffer.allocate(10).put(new int[]{3, 299, 0, -4, 0, 3, 1, 3, -4, 299});
+        var inst300 = IntBuffer.allocate(300);
+        for (int i = 0; i < 300; i++) inst300.put(0);
+        var batch300 = new Batch(1, new int[]{0, 2, 0, 0, 1}, cmd2, inst300, null, null, 0);
+        var probe300 = new VehicleProbe();
+        probe300.models(frame);
+        probe300.issue(batch300);
+        probe300.material(new FrameSnapshot(System.nanoTime()));
+        probe300.endIssue(true, true);
+        var out300 = new java.io.StringWriter();
+        probe300.print(new java.io.PrintWriter(out300));
+        String txt300 = out300.toString();
+        check(txt300.contains("firstRunEboBounds=true") && txt300.contains("recordBounds=partial")
+                && !txt300.contains("recordBounds=true"));
+        System.out.println("PASS: vehicle scope, empty/filter/missing, upload IDs, signed/unsigned bounds, record/slot, material finally, truncated partial bounds, actual indexed query arguments");
     }
     public static void main(String[] args) throws Exception {
         Files.createDirectory(dir);

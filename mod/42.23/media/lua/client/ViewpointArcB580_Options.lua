@@ -14,63 +14,121 @@ local function nowMs()
     return 0
 end
 
-local function opt(key, fallback)
+local last = {
+    enabled = true,
+    intelOnly = true,
+    suppressWarning = false,
+    corpseNpeFix = true,
+    frameStreamSync = true,
+    ringSizeMiB = 256,
+    shadowBarriers = true,
+    carLampBarriers = true,
+    skyCloudBarriers = true,
+    worldBarriers = true,
+    postBarriers = true,
+    computeBarriers = true,
+    disableFrameBetween = true,
+    epipolarFix = true,
+    tessellationFix = true,
+    modelSkinFix = true,
+    debugLog = false,
+    debugScope = "all",
+    debugIntervalSec = 15,
+    dumpReport = false,
+}
+
+local function readSetting(key)
     local addons = Viewpoint and Viewpoint.Addons
-    if addons and addons.setting then
-        local ok, v = pcall(addons.setting, ADDON, key)
-        if ok and v ~= nil then
-            return v
-        end
+    if not (addons and addons.setting) then
+        return false, nil
     end
-    return fallback
+    local ok, v = pcall(addons.setting, ADDON, key)
+    if not ok then
+        return false, nil
+    end
+    return true, v
 end
 
 local function syncToJava()
     local b = ArcB580Bridge
     if not b then return end
-    if opt("enabled", nil) == nil then return end
+    local okEnabled, rawEnabled = readSetting("enabled")
+    if not okEnabled or rawEnabled == nil then return end
 
-    local addons = Viewpoint and Viewpoint.Addons
-    if not loggedSource and addons and addons.setting then
-        local ok, v = pcall(addons.setting, ADDON, "enabled")
-        if ok and v ~= nil then
-            loggedSource = true
-            print("[Viewpoint ArcB580] Linked to Viewpoint Addon settings page (" .. ADDON .. ")")
+    local nextVals = { enabled = (rawEnabled == true) }
+    local boolKeys = {
+        "intelOnly", "suppressWarning", "corpseNpeFix",
+        "frameStreamSync", "shadowBarriers", "carLampBarriers", "skyCloudBarriers",
+        "worldBarriers", "postBarriers", "computeBarriers", "disableFrameBetween",
+        "epipolarFix", "tessellationFix", "modelSkinFix",
+        "debugLog", "dumpReport"
+    }
+    for i = 1, #boolKeys do
+        local key = boolKeys[i]
+        local ok, v = readSetting(key)
+        if not ok then return end
+        if v ~= nil then
+            nextVals[key] = (v == true)
+        else
+            nextVals[key] = last[key]
         end
     end
 
+    local okRing, rawRing = readSetting("ringSizeMiB")
+    if not okRing then return end
+    local ringVal = rawRing ~= nil and tonumber(rawRing) or nil
+    nextVals.ringSizeMiB = ringVal or last.ringSizeMiB
+
+    local okScope, rawScope = readSetting("debugScope")
+    if not okScope then return end
+    nextVals.debugScope = rawScope ~= nil and tostring(rawScope) or last.debugScope
+
+    local okInterval, rawInterval = readSetting("debugIntervalSec")
+    if not okInterval then return end
+    local intervalVal = rawInterval ~= nil and tonumber(rawInterval) or nil
+    nextVals.debugIntervalSec = intervalVal or last.debugIntervalSec
+
+    if not loggedSource then
+        loggedSource = true
+        print("[Viewpoint ArcB580] Linked to Viewpoint Addon settings page (" .. ADDON .. ")")
+    end
+
+    for k, v in pairs(nextVals) do
+        last[k] = v
+    end
+
     pcall(b.setGeneral,
-        opt("enabled", true) == true,
-        opt("intelOnly", true) == true,
-        opt("suppressWarning", false) == true,
-        opt("corpseNpeFix", true) == true)
+        last.enabled,
+        last.intelOnly,
+        last.suppressWarning,
+        last.corpseNpeFix)
 
     pcall(b.setBarriers,
-        opt("frameStreamSync", true) == true,
-        tonumber(opt("ringSizeMiB", 256)) or 256,
-        opt("shadowBarriers", true) == true,
-        opt("carLampBarriers", true) == true,
-        opt("skyCloudBarriers", true) == true,
-        opt("worldBarriers", true) == true,
-        opt("postBarriers", true) == true)
+        last.frameStreamSync,
+        last.ringSizeMiB,
+        last.shadowBarriers,
+        last.carLampBarriers,
+        last.skyCloudBarriers,
+        last.worldBarriers,
+        last.postBarriers)
 
     if b.setComputeBarriers then
-        pcall(b.setComputeBarriers, opt("computeBarriers", true) == true)
+        pcall(b.setComputeBarriers, last.computeBarriers)
     end
     if b.setDisableFrameBetween then
-        pcall(b.setDisableFrameBetween, opt("disableFrameBetween", true) == true)
+        pcall(b.setDisableFrameBetween, last.disableFrameBetween)
     end
 
     pcall(b.setShaders,
-        opt("epipolarFix", true) == true,
-        opt("tessellationFix", true) == true,
-        opt("modelSkinFix", true) == true)
+        last.epipolarFix,
+        last.tessellationFix,
+        last.modelSkinFix)
 
     pcall(b.setDiagnostics,
-        opt("debugLog", false) == true,
-        tostring(opt("debugScope", "all") or "all"),
-        tonumber(opt("debugIntervalSec", 15)) or 15,
-        opt("dumpReport", false) == true)
+        last.debugLog,
+        last.debugScope,
+        last.debugIntervalSec,
+        last.dumpReport)
 end
 
 local function onTick()

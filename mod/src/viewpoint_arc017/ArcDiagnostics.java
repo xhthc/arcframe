@@ -6,6 +6,9 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -95,6 +98,7 @@ public final class ArcDiagnostics {
     private static final long LONG_GAP_NS = 2_000_000_000L;
 
     private static final AtomicLongArray HITS = new AtomicLongArray(COUNT);
+    private static final Map<long[], ReportState> FROZEN_STATES = Collections.synchronizedMap(new WeakHashMap<>());
     private static volatile long lastLogMs;
     private static final AtomicBoolean STARTED = new AtomicBoolean();
     private static final AtomicBoolean SUMMARY_PENDING = new AtomicBoolean();
@@ -232,10 +236,49 @@ public final class ArcDiagnostics {
         return (id >= 0 && id < COUNT) ? HITS.get(id) : 0L;
     }
 
+    private record ReportState(
+            ArcCompatibility.Status build, ArcGpu.Adapter gpu, boolean probed,
+            boolean layoutKnown, boolean layoutFailed, boolean addonSyncOk,
+            boolean enabled, boolean intelOnly, boolean suppressWarning, boolean corpseNpeFix,
+            boolean frameStreamSync, int ringSizeMiB,
+            boolean shadowBarriers, boolean carLampBarriers, boolean skyCloudBarriers,
+            boolean worldBarriers, boolean postBarriers, boolean computeBarriers,
+            boolean disableFrameBetween, boolean arcSafe,
+            boolean epipolarFix, boolean tessellationFix, boolean modelSkinFix,
+            boolean debugLog, String debugScope, int debugIntervalSec) {
+        static ReportState capture() {
+            return new ReportState(
+                    ArcCompatibility.status(), ArcGpu.detected(), ArcGpu.isProbed(),
+                    FrameStreamSync.layoutKnown(), FrameStreamSync.layoutFailed(), ArcBridge.addonSyncOk(),
+                    ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.suppressWarning, ArcConfig.corpseNpeFix,
+                    ArcConfig.frameStreamSync, ArcConfig.ringSizeMiB,
+                    ArcConfig.shadowBarriers, ArcConfig.carLampBarriers, ArcConfig.skyCloudBarriers,
+                    ArcConfig.worldBarriers, ArcConfig.postBarriers, ArcConfig.computeBarriers,
+                    ArcConfig.disableFrameBetween, ArcConfig.arcSafe(),
+                    ArcConfig.epipolarFix, ArcConfig.tessellationFix, ArcConfig.modelSkinFix,
+                    ArcConfig.debugLog, ArcConfig.debugScope, ArcConfig.debugIntervalSec);
+        }
+
+        boolean glActive() {
+            return enabled && build.supported && (!intelOnly || (gpu != null && gpu.family().isArc()));
+        }
+
+        String compatibilityDescription() {
+            return (build.supported ? "compatible: " : "inactive: ") + build.detail;
+        }
+    }
+
     static long[] snapshotHits() {
+        ReportState state = ReportState.capture();
         long[] hits = new long[COUNT];
         for (int i = 0; i < COUNT; i++) hits[i] = HITS.get(i);
+        FROZEN_STATES.put(hits, state);
         return hits;
+    }
+
+    private static ReportState takeFrozenState(long[] hits) {
+        ReportState state = hits == null ? null : FROZEN_STATES.remove(hits);
+        return state != null ? state : ReportState.capture();
     }
 
     public static void recordWrapWait(long elapsedNs) {
@@ -342,8 +385,9 @@ public final class ArcDiagnostics {
           .append(" progress=").append(progressSummary())
           .append(" cpuInterval[").append(intervalSummary()).append(']')
           .append(" wait=[").append(waitSummary()).append(']');
-        sb.append(" wraps=").append(wrapCount)
-          .append("(max=").append(ms(maxWrapWaitNs)).append("ms)")
+        sb.append(" wraps=").append(HITS.get(P_FRAMESTREAM_RESERVE_WRAP))
+          .append("(completed=").append(wrapCount)
+          .append(",max=").append(ms(maxWrapWaitNs)).append("ms)")
           .append(" peakFrame=").append(mib(peakFrameBytes)).append('/').append(mib(peakRingSize)).append("MiB")
           .append(" spikes>25ms=").append(frameSpikeCount)
           .append(" completedGaps>=2s=").append(longGapCount)
@@ -383,8 +427,8 @@ public final class ArcDiagnostics {
         }
     }
 
-    private static void writeGpuReport(PrintWriter w, Capture request, long now, GpuTelemetry.Snapshot sample) {
-        var gpu = ArcGpu.detected();
+    private static void writeGpuReport(PrintWriter w, Capture request, ReportState state, long now, GpuTelemetry.Snapshot sample) {
+        var gpu = state.gpu;
         String conflicts = GpuTelemetry.scanConflicts();
         w.println("[GPU / Driver]");
         w.println("GL_VENDOR: " + safe(ArcGpu.vendor()));
@@ -393,7 +437,8 @@ public final class ArcDiagnostics {
         w.println("Driver build: " + ArcBuildInfo.driverBuild(ArcGpu.glVersion()));
         w.println("Model: " + (gpu == null || gpu.model().isEmpty() ? "unknown" : gpu.model()));
         w.println("Series: " + (gpu == null ? "unknown" : gpu.family().label));
-        w.println("ArcFrame: " + ArcBridge.reportStatus(request.in3D, conflicts, request.hookSeen));
+        w.println("ArcFrame: " + ArcBridge.reportStatus(state.build, request.in3D, state.gpu, state.layoutKnown,
+                state.layoutFailed, conflicts, request.hookSeen, state.enabled, state.intelOnly, state.frameStreamSync));
         w.println("ArcFrame hits (session): world_finish=" + request.hits[P_WORLD_FINISH] + "; framestream:put=" + request.hits[P_FRAMESTREAM_PUT]);
         if (conflicts == null) w.println("Other patches on classpath: check unavailable");
         else if (conflicts.isEmpty()) w.println("Other patches on classpath: None detected (ArcPatch, StreamFix, ArsOpenGLFix only; other patches may be present)");
@@ -411,6 +456,7 @@ public final class ArcDiagnostics {
         String stage = "prepare";
         Path temp = null;
         String message;
+        ReportState state = takeFrozenState(request.hits);
         try {
             if (!STARTED.get()) ArcBuildInfo.collect();
             Path dir = Path.of(System.getProperty("user.home"), "Zomboid");
@@ -421,7 +467,7 @@ public final class ArcDiagnostics {
             try (PrintWriter w = new PrintWriter(text)) {
             w.println("=== ArcFrame GPU Diagnostics Report ===");
             w.println("Mod Version: " + VERSION);
-            w.println("Compatibility: " + ArcBridge.compatibilityStatus());
+            w.println("Compatibility: " + state.compatibilityDescription());
             w.println("Load order: " + ArcCompatibility.loadOrder());
             w.println("Viewpoint ImGui (Java snapshot): " + imGuiState());
             w.println("Patch JAR SHA-256: " + ArcBuildInfo.patchSha);
@@ -431,15 +477,15 @@ public final class ArcDiagnostics {
             w.println();
             long now = System.nanoTime();
             var sample = GpuTelemetry.snapshot(now);
-            writeGpuReport(w, request, now, sample);
+            writeGpuReport(w, request, state, now, sample);
             request.print(w, result, reason, frame);
             GpuTelemetry.memoryReport(w, now, sample, frame == null ? "unavailable (no frame)" : frame.compression);
             w.println("[GPU]");
-            w.println("Probed:          " + ArcGpu.isProbed());
+            w.println("Probed:          " + state.probed);
             w.println("Capabilities:    " + ArcGpu.limits());
             w.println("Texture Units:   " + (ArcGpu.maxFragUnits() < 0 ? "N/A" : "frag=" + ArcGpu.maxFragUnits() + ", combined=" + ArcGpu.maxCombinedUnits()));
-            w.println("Intel Arc Match: " + (ArcGpu.isProbed() ? ArcGpu.detected().family().isArc() : "N/A"));
-            w.println("GL Sync Active:  " + glActiveSnapshot() + " (configuration gate only)");
+            w.println("Intel Arc Match: " + (state.probed && state.gpu != null ? state.gpu.family().isArc() : "N/A"));
+            w.println("GL Sync Active:  " + state.glActive() + " (configuration gate only)");
             w.println("GL errors: no continuous polling; manual probes consume error flags (cannot restore)");
             w.println("Capacity: DXGI. Peaks cover sampled periods only. N/A means no valid counter.");
             w.println();
@@ -451,29 +497,30 @@ public final class ArcDiagnostics {
             w.println("Progress:        " + progressSummary());
             w.println("Intervals include scheduling, pauses and waits; they are not GPU time.");
             w.println("A hard lock may prevent any final sample, report, or log write.");
-            w.println("Ring Wraps:      count=" + wrapCount + ", totalWait=" + ms(totalWrapWaitNs)
+            long wraps = request.hits != null ? request.hits[P_FRAMESTREAM_RESERVE_WRAP] : HITS.get(P_FRAMESTREAM_RESERVE_WRAP);
+            w.println("Ring Wraps:      count=" + wraps + ", completedWaits=" + wrapCount + ", totalWait=" + ms(totalWrapWaitNs)
                     + " ms, maxWait=" + ms(maxWrapWaitNs) + " ms");
             w.println("Peak FrameBytes: " + mib(peakFrameBytes) + " MiB / ring " + mib(peakRingSize) + " MiB");
             w.println("Last phase:      " + phaseSummary());
             w.println("Wrap wait results: " + waitSummary());
-            w.println("Reflection OK:   FrameStream=" + FrameStreamSync.layoutKnown()
-                    + ", AddonSync=" + ArcBridge.addonSyncOk());
+            w.println("Reflection OK:   FrameStream=" + state.layoutKnown
+                    + ", AddonSync=" + state.addonSyncOk);
             w.println();
             w.println("[Active Settings]");
-            w.println("enabled=" + ArcConfig.enabled + ", intelOnly=" + ArcConfig.intelOnly
-                    + ", suppressWarning=" + ArcConfig.suppressWarning + ", corpseNpeFix=" + ArcConfig.corpseNpeFix);
-            w.println("frameStreamSync=" + ArcConfig.frameStreamSync + " (ringSizeMiB=" + ArcConfig.ringSizeMiB + ", 3-fence)");
-            w.println("shadowBarriers=" + ArcConfig.shadowBarriers + ", carLampBarriers=" + ArcConfig.carLampBarriers
-                    + ", skyCloudBarriers=" + ArcConfig.skyCloudBarriers);
-            w.println("worldBarriers=" + ArcConfig.worldBarriers + ", postBarriers=" + ArcConfig.postBarriers
-                    + ", computeBarriers=" + ArcConfig.computeBarriers
-                    + ", disableFrameBetween=" + ArcConfig.disableFrameBetween + ", ArcSafe=" + ArcConfig.arcSafe());
-            w.println("shaders: epipolarFix=" + ArcConfig.epipolarFix + ", tessellationFix=" + ArcConfig.tessellationFix
-                    + ", modelSkinFix=" + ArcConfig.modelSkinFix);
-            String scope = ArcConfig.debugScope;
-            if (!scope.matches("all|framestream|shadows|lamps|sky|world|post|compute|shaders|corpse")) scope = "unknown";
-            w.println("debugLog=" + ArcConfig.debugLog + ", debugScope=" + scope
-                    + ", debugIntervalSec=" + ArcConfig.debugIntervalSec);
+            w.println("enabled=" + state.enabled + ", intelOnly=" + state.intelOnly
+                    + ", suppressWarning=" + state.suppressWarning + ", corpseNpeFix=" + state.corpseNpeFix);
+            w.println("frameStreamSync=" + state.frameStreamSync + " (ringSizeMiB=" + state.ringSizeMiB + ", 3-fence)");
+            w.println("shadowBarriers=" + state.shadowBarriers + ", carLampBarriers=" + state.carLampBarriers
+                    + ", skyCloudBarriers=" + state.skyCloudBarriers);
+            w.println("worldBarriers=" + state.worldBarriers + ", postBarriers=" + state.postBarriers
+                    + ", computeBarriers=" + state.computeBarriers
+                    + ", disableFrameBetween=" + state.disableFrameBetween + ", ArcSafe=" + state.arcSafe);
+            w.println("shaders: epipolarFix=" + state.epipolarFix + ", tessellationFix=" + state.tessellationFix
+                    + ", modelSkinFix=" + state.modelSkinFix);
+            String scope = state.debugScope;
+            if (scope == null || !scope.matches("all|framestream|shadows|lamps|sky|world|post|compute|shaders|corpse")) scope = "unknown";
+            w.println("debugLog=" + state.debugLog + ", debugScope=" + scope
+                    + ", debugIntervalSec=" + state.debugIntervalSec);
             w.println();
             w.println("[Per-Patch Hit Counters]");
             for (int i = 0; i < COUNT; i++) {
