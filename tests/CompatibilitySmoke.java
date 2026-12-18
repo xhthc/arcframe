@@ -85,17 +85,22 @@ public final class CompatibilitySmoke {
         int id = ArcDiagnostics.P_TESS_EVAL;
         String extension = "#extension GL_ARB_tessellation_shader : require\r\n";
         String body = "#extension GL_ARB_shader_storage_buffer_object : enable\r\nvoid main() {}\r\n";
-        String upgraded = "#version 400 compatibility\r\n" + body;
-        String out = ShaderFix.patchTessellation("#version 330 compatibility\r\n" + extension + body, id);
-        if (!upgraded.equals(out) || !"APPLIED".equals(ShaderFix.snapshot()[7])) throw new AssertionError(out);
-        if (!out.equals(ShaderFix.patchTessellation(out, id)) || !"ALREADY PRESENT".equals(ShaderFix.snapshot()[7]))
-            throw new AssertionError("compatibility upgrade was not idempotent");
-        for (String invalid : new String[]{"#version 330 core_extra", "#version 330", "// #version 330 core"}) {
+        for (String profile : new String[]{"", " core", " compatibility"}) {
+            String upgraded = "\r\n\t#version 400" + profile + "\r\n" + body;
+            String out = ShaderFix.patchTessellation("\r\n\t#version 330" + profile + "\r\n" + extension + body, id);
+            if (!upgraded.equals(out) || !"APPLIED".equals(ShaderFix.snapshot()[7])) throw new AssertionError(out);
+            if (!out.equals(ShaderFix.patchTessellation(out, id)) || !"ALREADY PRESENT".equals(ShaderFix.snapshot()[7]))
+                throw new AssertionError("non-idempotent upgrade: #version 330" + profile);
+        }
+        String cleaned = ShaderFix.patchTessellation("#version 400\r\n" + extension + body, id);
+        if (!("#version 400\r\n" + body).equals(cleaned) || !"ALREADY PRESENT".equals(ShaderFix.snapshot()[7]))
+            throw new AssertionError(cleaned);
+        for (String invalid : new String[]{"#version 330 core_extra", "#version 400 core_extra", "// #version 330 core"}) {
             String original = invalid + "\r\n" + extension + body;
             if (!original.equals(ShaderFix.patchTessellation(original, id)) || !"PATTERN MISMATCH".equals(ShaderFix.snapshot()[7])
-                    || ArcDiagnostics.count(id) != 1L) throw new AssertionError("false upgrade: " + invalid);
+                    || ArcDiagnostics.count(id) != 3L) throw new AssertionError("false upgrade: " + invalid);
         }
-        System.out.println("PASS: tessellation compatibility profile and failed upgrade preserves extension");
+        System.out.println("PASS: tessellation profiles, leading whitespace, idempotency and guarded extension removal");
     }
 
     private static void expect(ArcCompatibility.Status expected, int major, int minor, int patch, String sha) {

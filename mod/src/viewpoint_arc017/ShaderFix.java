@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 public final class ShaderFix {
     private static final Pattern EPI_PARAM = Pattern.compile("\\bint\\s+sample\\b");
     private static final Pattern EPI_USE = Pattern.compile("\\bfloat\\s*\\(\\s*sample\\s*\\)");
-    private static final Pattern TESS_VERSION = Pattern.compile("\\A\\s*#[ \\t]*version[ \\t]+(330|400)[ \\t]+(core|compatibility)(?=[ \\t]*(?://|\\R|\\z))");
+    private static final Pattern TESS_VERSION = Pattern.compile("(\\A\\s*)#[ \\t]*version[ \\t]+(330|400)(?:[ \\t]+(core|compatibility))?(?=[ \\t]*(?://|\\R|\\z))");
     private static final Pattern TESS_EXT = Pattern.compile("(?m)^[ \\t]*#[ \\t]*extension[ \\t]+GL_ARB_tessellation_shader[ \\t]*:[ \\t]*require[ \\t]*(?:\\R|\\z)");
 
     private static final String SKIN_OLD =
@@ -180,20 +180,21 @@ public final class ShaderFix {
         int target = patchId==ArcDiagnostics.P_TESS_CTRL ? 6 : 7;
         boolean enabled = ArcConfig.isEnabled() && ArcConfig.tessellationFix;
         var version = TESS_VERSION.matcher(source);
-        boolean matched = version.find();
-        boolean present = matched && version.group(1).equals("400");
-        if (!enabled || !matched || present) {
-            observed(target, enabled, false, present);
+        if (!enabled || !version.find()) {
+            observed(target, enabled, false, false);
             return source;
         }
-        String out = version.replaceFirst("#version 400 $2");
-        out = TESS_EXT.matcher(out).replaceAll("");
-        ArcDiagnostics.hit(patchId);
-        if (!loggedTess) {
-            loggedTess = true;
-            System.out.println("[Viewpoint ArcB580] Upgraded Iris tessellation shader to #version 400 for Intel Arc");
+        boolean present = version.group(2).equals("400");
+        String out = source;
+        if (!present) {
+            out = version.replaceFirst(version.group(3) == null ? "$1#version 400" : "$1#version 400 $3");
+            ArcDiagnostics.hit(patchId);
+            if (!loggedTess) {
+                loggedTess = true;
+                System.out.println("[Viewpoint ArcB580] Upgraded Iris tessellation shader to #version 400 for Intel Arc");
+            }
         }
-        observed(target, true, true, false);
-        return out;
+        observed(target, true, !present, present);
+        return TESS_EXT.matcher(out).replaceAll("");
     }
 }

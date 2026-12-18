@@ -286,6 +286,14 @@ public final class FrameStreamFallbackSmoke {
     }
 
     public static void main(String[] args) throws Exception {
+        int saved = ArcConfig.failedGroups();
+        try {
+            ArcConfig.disableGroup(ArcConfig.GRP_WORLD, new IllegalStateException("test"));
+            check(ArcConfig.failedGroups() == (1 << ArcConfig.GRP_WORLD) && ArcConfig.groupFailed(ArcConfig.GRP_WORLD)
+                    && !ArcConfig.groupFailed(ArcConfig.GRP_SKY), "failed group mask");
+        } finally {
+            field(ArcConfig.class, "failedGroups").setInt(null, saved);
+        }
         Path tmp = Files.createTempDirectory("arcframe-fs-fallback-");
         try {
             Path doubles = compileDoubles(tmp);

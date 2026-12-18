@@ -6,13 +6,13 @@ import java.util.Properties;
 import zombie.ZomboidFileSystem;
 
 public final class ArcConfig {
-    public static final int GRP_FRAMESTREAM = 0;
-    public static final int GRP_SHADOWS = 1;
-    public static final int GRP_LAMPS = 2;
-    public static final int GRP_SKY = 3;
-    public static final int GRP_WORLD = 4;
-    public static final int GRP_POST = 5;
-    public static final int GRP_COMPUTE = 6;
+    static final int GRP_FRAMESTREAM = 0;
+    static final int GRP_SHADOWS = 1;
+    static final int GRP_LAMPS = 2;
+    static final int GRP_SKY = 3;
+    static final int GRP_WORLD = 4;
+    static final int GRP_POST = 5;
+    static final int GRP_COMPUTE = 6;
     private static volatile int failedGroups;
 
     public static volatile boolean enabled = true;
@@ -68,16 +68,23 @@ public final class ArcConfig {
         return isEnabled() && (!intelOnly || ArcGpu.isIntelArc());
     }
 
+    static int failedGroups() {
+        return failedGroups;
+    }
+
+    static boolean groupFailed(int group) {
+        return (failedGroups & (1 << group)) != 0;
+    }
+
     // Live settings are polled repeatedly; a GL failure lasts for the session.
     static synchronized void disableGroup(int group, Throwable failure) {
-        int bit = 1 << group;
-        if ((failedGroups & bit) != 0) return;
-        failedGroups |= bit;
+        if (groupFailed(group)) return;
+        failedGroups |= 1 << group;
         System.out.println("[ArcFrame] Disabled GL hook group " + group + " for this session: " + failure);
     }
 
     public static boolean groupActive(int group) {
-        if ((failedGroups & (1 << group)) != 0 || !glActive()) {
+        if (groupFailed(group) || !glActive()) {
             return false;
         }
         return switch (group) {
