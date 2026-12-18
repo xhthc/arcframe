@@ -1,3 +1,53 @@
+## ArcFrame 1.1.1
+
+Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4
+
+### Still open in 1.1.1
+
+**Intel Arc A750/A770 (Alchemist): no rendering fix. If your PC froze, needed a forced reboot or lost video output, do not repeat the test.**
+
+- The whole PC can freeze about 10 seconds into 3D. Clean A750 captures place the freeze near the first `FrameStream` wrap (`wraps=1`). It persisted at 4K and 1080p and with changes to XeSS and sun shadows. A770 users report similar freezes. The cause remains unknown.
+- Walls, floors and ceilings can disappear. With `igxehpgicd64.dll`, most G-buffer samples were already empty before lighting, even with valid `uFloorPages` bindings and `glError=0x0`.
+- Vehicle bodies remain unverified. No clean A750/A770 capture with Viewpoint 0.1.7.2 and ArcFrame has shown a car in view (`selected > 0`).
+- We haven't tested 1.1.1 on Alchemist. This release includes no B580 shader optimizations for `Default` or `Vivid`.
+
+### Fixed in 1.1.1
+
+- `Patch_ViewpointStartup` now matches the `String[]` argument of `viewpoint.Main.main(String[])` in ZombieBuddy 2.3.4. If ArcFrame loads first, the hook retries the Viewpoint SHA-256 check at startup.
+- `ShaderFix` upgrades Iris tessellation shaders with bare `#version 330` or `#version 330 compatibility` to GLSL 400. It preserves the profile and leading whitespace and removes the tessellation `#extension` only once the header specifies a valid 400 version.
+- `ArcBridge` reads settings on the render thread through the volatile `SettingsHub.visible` snapshot and `HostSettings.luaValue`. It avoids the unsynchronized `SettingsHub.open` map (`LinkedHashMap`) and retries after a delay on transient errors.
+- `ArcBarriers`, `FrameStreamSync` and `ArcConfig` contain LWJGL exceptions within the failed hook group. FrameStream failures show `INACTIVE`, barrier failures `DEGRADED`. These exceptions no longer reach `SceneDrawer.guarded()` and shut down 3D. FrameStream clears each slot immediately after `glDeleteSync`, rejects `0L` fences, retires handles when sync is off and checks `layoutFailed` before using cached fields.
+- `Patch_ContextMenuNullSprite` replaces `ThreadLocal` with a separate `@Patch.Local` for each call. The exit hook (`onThrowable = Throwable.class`) restores the sprite name even on nested calls and exceptions.
+- `ArcConfig` honors `-cachedir` at startup. Like Viewpoint's `LiveSettings`, it reads `ZomboidFileSystem.instance.getCacheDir()` and falls back to `user.home/Zomboid`.
+- `Patch_ArcFrameStatusRow` skips unsupported Viewpoint hashes. `Patch_ArcFrameToast` resets the hook baseline and conflict cache on leaving 3D. Non-Arc GPUs show `BYPASSED (GL)`.
+- After a multiplayer Lua 5.1 reset, `ViewpointArcB580_Options.lua` keeps existing settings if a read is incomplete and reads `enabled` once. `WindowsGpu` and `GpuTelemetry` close failed Windows PDH queries and recreate them after a delay.
+- `ReportState` saves `completedWaits`, `totalWait`, `maxWait`, `waitSummary`, GPU capabilities and `Failed GL groups` at capture time for the asynchronous TXT writer. `Ring Wraps` counts actual wraps separately from completed waits. `CascadeProbe`, `SurfaceProbe` and `VehicleProbe` drain GL errors by operation and flag truncated checks as `partial`.
+
+Offline: 11/11 Java smoke classes (12 runs), 19/19 methods woven by ZombieBuddy, Lua 5.1 passed. Live validation of these fixes on Intel Arc B580: 6 3D captures, 2,223 frames, 6/6 wraps, `glFinish=0/0`.
+
+### Что остаётся открытым в 1.1.1
+
+**Intel Arc A750/A770 (Alchemist): исправлений рендера нет. Если ПК завис, потребовалась принудительная перезагрузка или пропал видеосигнал, не повторяйте тест.**
+
+- Примерно через 10 секунд в 3D может зависнуть вся система. На A750 без сторонних графических патчей это происходило около первого перехода `FrameStream` к началу буфера (`wraps=1`). Смена 4K на 1080p, настроек XeSS и солнечных теней не помогла. Владельцы A770 сообщают о похожих зависаниях. Причина пока неизвестна.
+- Могут пропадать стены, пол и потолок. С `igxehpgicd64.dll` большинство проб G-buffer пусты ещё до расчёта освещения, даже при корректных привязках `uFloorPages` и `glError=0x0`.
+- Отрисовку кузовов пока не проверили. Нет чистого захвата на A750/A770 с Viewpoint 0.1.7.2 и ArcFrame, где машина попала в кадр (`selected > 0`).
+- Версию 1.1.1 на Alchemist пока не проверяли. Оптимизация шейдеров B580 (`Default` и `Vivid`) в релиз не вошла.
+
+### Что исправили в 1.1.1
+
+- ZombieBuddy 2.3.4 теперь сопоставляет аргумент `String[]` в `viewpoint.Main.main(String[])` с хуком `Patch_ViewpointStartup`. Если ArcFrame загрузился первым, хук повторно проверяет SHA-256 при запуске Viewpoint.
+- `ShaderFix` переводит шейдеры тесселяции Iris с `#version 330` без профиля и с `#version 330 compatibility` на GLSL 400. Профиль и начальные пробелы сохраняются. Патч убирает `#extension` для тесселяции только при корректном заголовке версии 400.
+- В потоке рендера `ArcBridge` читает настройки через volatile-снимок `SettingsHub.visible` и `HostSettings.luaValue`. Он больше не обращается к несинхронизированной `SettingsHub.open` (`LinkedHashMap`). После временной ошибки чтение возобновляется с задержкой.
+- При исключении LWJGL `ArcBarriers`, `FrameStreamSync` и `ArcConfig` отключают только группу, в которой произошёл сбой. Для FrameStream появляется статус `INACTIVE`, для барьеров `DEGRADED`. Исключение больше не доходит до `SceneDrawer.guarded()`, и 3D продолжает работать. FrameStream очищает слот сразу после `glDeleteSync`, отклоняет фенсы со значением `0L`, освобождает их при отключении синхронизации и проверяет `layoutFailed` до обращения к кэшу полей.
+- В `Patch_ContextMenuNullSprite` каждый вызов хранит спрайт в `@Patch.Local` вместо `ThreadLocal`. Хук выхода с `onThrowable = Throwable.class` восстанавливает имя спрайта и при вложенных вызовах, и при исключениях.
+- `ArcConfig` учитывает `-cachedir` при запуске. Как и `LiveSettings` в Viewpoint, он берёт путь из `ZomboidFileSystem.instance.getCacheDir()`. Запасной путь: `user.home/Zomboid`.
+- `Patch_ArcFrameStatusRow` пропускает неподдерживаемые SHA-256 Viewpoint. При выходе из 3D `Patch_ArcFrameToast` сбрасывает точку отсчёта срабатываний хуков и кэш конфликтов. Для карт других семейств статус показывает `BYPASSED (GL)`.
+- После сброса Lua 5.1 в мультиплеере `ViewpointArcB580_Options.lua` сохраняет прежние настройки при неполном чтении и читает `enabled` один раз. `WindowsGpu` и `GpuTelemetry` закрывают сбойные запросы Windows PDH и создают их заново после паузы.
+- Для асинхронной записи TXT `ReportState` фиксирует `completedWaits`, `totalWait`, `maxWait`, `waitSummary`, возможности GPU и `Failed GL groups` в момент захвата. `Ring Wraps` отдельно показывает число переходов к началу буфера и число завершённых ожиданий. `CascadeProbe`, `SurfaceProbe` и `VehicleProbe` считывают ошибки GL по операциям и помечают неполные проверки как `partial`.
+
+Офлайн прошли 11/11 классов Java-тестов (12 запусков) и тест Lua 5.1. ZombieBuddy внедрил хуки в 19/19 методов. В игре на Intel Arc B580 проверили эти исправления в 3D: 6 захватов, 2 223 кадра, 6/6 переходов к началу буфера, `glFinish=0/0`.
+
 ## ArcFrame 1.1.0
 
 Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4

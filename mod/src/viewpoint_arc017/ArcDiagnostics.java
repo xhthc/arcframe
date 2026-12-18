@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.lwjgl.opengl.GL32;
 
 public final class ArcDiagnostics {
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.1.1";
 
     // Patch telemetry IDs
     public static final int P_SHADER_EPIPOLAR = 0;

@@ -51,5 +51,5 @@ body:
     attributes:
       label: Frame report, log excerpts and screenshots
       description: |
-        In 1.1.0, use ArcFrame → Diagnostics → Capture & export report. Attach the TXT named in the Report row and a screenshot from the same angle if available. If export failed, paste the Report message and matching [ArcFrame][Report] lines from DebugLog.txt.
+        In 1.1.1, use ArcFrame → Diagnostics → Capture & export report. Attach the TXT named in the Report row and a screenshot from the same angle if available. If export failed, paste the Report message and matching [ArcFrame][Report] lines from DebugLog.txt.
         For other builds or a crash, include the relevant log excerpt if available. Remove personal paths, server details and secrets before posting.
