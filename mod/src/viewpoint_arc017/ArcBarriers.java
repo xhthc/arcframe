@@ -8,20 +8,24 @@ public final class ArcBarriers {
     private ArcBarriers() {}
 
     public static void barrier(int group, int patchId, int bits) {
-        if (!ArcConfig.groupActive(group)) {
-            return;
+        try {
+            if (!ArcConfig.groupActive(group)) return;
+            ArcDiagnostics.hit(patchId);
+            GL42.glMemoryBarrier(bits);
+        } catch (Throwable failure) {
+            ArcConfig.disableGroup(group, failure);
         }
-        ArcDiagnostics.hit(patchId);
-        GL42.glMemoryBarrier(bits);
     }
 
     public static void unbindReflections() {
-        if (!ArcConfig.groupActive(ArcConfig.GRP_POST)) {
-            return;
+        try {
+            if (!ArcConfig.groupActive(ArcConfig.GRP_POST)) return;
+            ArcDiagnostics.hit(ArcDiagnostics.P_REFLECTIONS);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        } catch (Throwable failure) {
+            ArcConfig.disableGroup(ArcConfig.GRP_POST, failure);
         }
-        ArcDiagnostics.hit(ArcDiagnostics.P_REFLECTIONS);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
     }
 }

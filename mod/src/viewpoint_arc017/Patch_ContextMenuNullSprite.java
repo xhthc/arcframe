@@ -6,30 +6,23 @@ import zombie.iso.sprite.IsoSprite;
 
 @Patch(className = "zombie.iso.ISWorldObjectContextMenuLogic", methodName = "fetch")
 public final class Patch_ContextMenuNullSprite {
-    public static final ThreadLocal<IsoSprite> PATCHED_SPRITE = new ThreadLocal<>();
-
     @Patch.OnEnter
-    public static void enter(@Patch.Argument(1) IsoObject obj) {
-        PATCHED_SPRITE.remove();
+    public static void enter(@Patch.Argument(1) IsoObject obj, @Patch.Local("arcSprite") IsoSprite patched) {
         if (!ArcConfig.isEnabled() || !ArcConfig.corpseNpeFix || obj == null) {
             return;
         }
         IsoSprite sprite = obj.getSprite();
         if (sprite != null && sprite.getName() == null && obj.getSpriteName() == null) {
             sprite.setName("");
-            PATCHED_SPRITE.set(sprite);
+            patched = sprite;
             ArcDiagnostics.hit(ArcDiagnostics.P_CORPSE_NPE);
         }
     }
 
-    @Patch.OnExit
-    public static void exit() {
-        IsoSprite sprite = PATCHED_SPRITE.get();
-        if (sprite != null) {
-            PATCHED_SPRITE.remove();
-            if ("".equals(sprite.getName())) {
-                sprite.setName(null);
-            }
+    @Patch.OnExit(onThrowable = Throwable.class)
+    public static void exit(@Patch.Local("arcSprite") IsoSprite patched) {
+        if (patched != null && "".equals(patched.getName())) {
+            patched.setName(null);
         }
     }
 }
