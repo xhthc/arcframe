@@ -9,7 +9,9 @@ import viewpoint_arc017.ArcConfig;
 public final class ArcFixAddon implements Addon {
     // Viewpoint polls these suppliers on the main thread, including after a multiplayer Lua reset.
     private static SettingsPage tab(SettingsPage page, String title, String section) {
-        return page.tab(title).section(section).value("Patch status", ArcBridge::statusLine);
+        return page.tab(title).section(section)
+            .value("Patch status", ArcBridge::statusLine)
+            .value("Other patches", () -> ArcBridge.gpuValue("conflicts"));
     }
 
     @Override
@@ -44,6 +46,7 @@ public final class ArcFixAddon implements Addon {
                 .setting("modelSkinFix");
 
             tab(page, "Diagnostics", "Debug Telemetry & Bug Reports")
+                .value("Build SHA", () -> ArcBridge.gpuValue("buildSha"))
                 .setting("debugLog")
                 .setting("debugScope")
                 .setting("debugIntervalSec");
@@ -62,7 +65,6 @@ public final class ArcFixAddon implements Addon {
                 .value("Renderer", () -> ArcBridge.gpuValue("renderer"))
                 .value("Intel Arc series", () -> ArcBridge.gpuValue("family"))
                 .value("GL / driver", () -> ArcBridge.gpuValue("driver"))
-                .value("Other patches", () -> ArcBridge.gpuValue("conflicts"))
                 .setting("fullGpuTelemetry")
                 .section("Dedicated VRAM")
                 .value("Used / total", () -> ArcBridge.gpuValue("vram"))

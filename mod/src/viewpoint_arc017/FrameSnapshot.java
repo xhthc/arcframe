@@ -1,6 +1,7 @@
 package viewpoint_arc017;
 
 import java.io.PrintWriter;
+import java.util.LinkedHashSet;
 import java.util.List;
 import static viewpoint_arc017.FrameFields.*;
 import static viewpoint_arc017.ArcDiagnostics.*;
@@ -22,6 +23,7 @@ final class FrameSnapshot {
     boolean iris, glStopped, fgSkipped, upscaleSeen;
     long readNs, glNs, otherNs, waitNs;
     int waitResult;
+    private final LinkedHashSet<String> problems = new LinkedHashSet<>();
     String problem, runtime = NA, cascades = NA, upscale = NA, compression = NA, streamInfo = NA;
 
     FrameSnapshot(long start) {
@@ -47,7 +49,11 @@ final class FrameSnapshot {
 
     void start(int pass) { starts[pass] = System.nanoTime(); }
     void stop(int pass, long now) { if (starts[pass] != 0) ns[pass] = now - starts[pass]; }
-    void missing(String why) { if (problem == null) problem = why; }
+    void missing(String why) {
+        if (why == null || why.isBlank()) return;
+        if (problems.add(why)) problem = String.join("; ", problems);
+    }
+    List<String> partialReasons() { return List.copyOf(problems); }
 
     void runtime() {
         long start = System.nanoTime();
@@ -108,7 +114,8 @@ final class FrameSnapshot {
 
     static void print(PrintWriter w, FrameSnapshot f, String reason) {
         for (String section : new String[]{"Viewpoint Runtime", "Shadow Cascade FBOs", "Surface / G-buffer", "Vehicles / SSBO / MDI",
-                "CPU Timings", "Capture Overhead", "FrameStream — Captured Frame", "Upscaling / Frame Generation", "Observed Passes"}) {
+                "CPU Timings", "Capture Overhead", "FrameStream — Captured Frame", "Upscaling / Frame Generation", "Observed Passes",
+                "Capture Completeness"}) {
             w.println("\n[" + section + "]");
             if (f == null) { w.println("unavailable (" + reason + ")"); continue; }
             switch (section) {
@@ -149,6 +156,13 @@ final class FrameSnapshot {
                 case "Observed Passes" -> {
                     w.println("Session counter differences at begin..finish. Some hooks (upscale_run, frame_gen, air_luts_skylight) count entry and exit.");
                     for (int id : OBSERVED) w.println(f.hits(id));
+                }
+                case "Capture Completeness" -> {
+                    if (f.problems.isEmpty()) w.println("status=complete partialReasons=none");
+                    else {
+                        w.println("status=partial count=" + f.problems.size());
+                        for (String item : f.problems) w.println("  - " + item);
+                    }
                 }
             }
         }

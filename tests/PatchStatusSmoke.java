@@ -1,5 +1,10 @@
 package viewpoint_arc017;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.lang.reflect.Field;
+import java.util.ConcurrentModificationException;
+import java.util.List;
 import static viewpoint_arc017.ArcCompatibility.Status.*;
 
 public final class PatchStatusSmoke {
@@ -8,11 +13,149 @@ public final class PatchStatusSmoke {
     private static final ArcGpu.Adapter OTHER = ArcGpu.identify("Intel", "UHD Graphics");
     private static final ArcGpu.Adapter UNKNOWN = ArcGpu.identify(null, null);
 
+    private static int fakePollMode;
+    private static final Object FAKE_SYS = new Object();
+
+    public static Object fakeCurrent() {
+        return FAKE_SYS;
+    }
+
+    public static Object fakeSetting(String addonId, String key) {
+        if (fakePollMode == 1) throw new ConcurrentModificationException("simulated SettingsHub race");
+        if (fakePollMode == 2) throw new IllegalStateException("simulated permanent ABI failure");
+        return switch (key) {
+            case "enabled", "intelOnly", "corpseNpeFix", "frameStreamSync", "shadowBarriers",
+                 "carLampBarriers", "skyCloudBarriers", "worldBarriers", "postBarriers",
+                 "computeBarriers", "disableFrameBetween", "epipolarFix", "tessellationFix",
+                 "modelSkinFix" -> Boolean.TRUE;
+            case "suppressWarning", "debugLog", "dumpReport" -> Boolean.FALSE;
+            case "ringSizeMiB" -> 320.0;
+            case "debugIntervalSec" -> 15.0;
+            case "debugScope" -> "all";
+            default -> null;
+        };
+    }
+
+    private static Field field(Class<?> type, String name) throws Exception {
+        Field f = type.getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
     private static void expect(String expected, String actual) {
         if (!expected.equals(actual)) throw new AssertionError(expected + " != " + actual);
     }
 
-    public static void main(String[] args) {
+    private static void testBuildSha() {
+        expect("1.1.0-dev · 5094c574ec90",
+                ArcBridge.buildSha("1.1.0-dev", "5094c574ec906308dfdad8fbba67c63ba7dbbb2364f1647093fa43772082c485"));
+        expect("1.1.0-dev · unavailable", ArcBridge.buildSha("1.1.0-dev", ArcBuildInfo.UNKNOWN));
+        expect("1.1.0-dev · unavailable", ArcBridge.buildSha("1.1.0-dev", null));
+        expect("1.1.0-dev · unavailable", ArcBridge.buildSha("1.1.0-dev", "short"));
+    }
+
+    private static void testPollAddonSettingsCme() throws Exception {
+        Class<?> compatRuntime = Class.forName("viewpoint_arc017.ArcCompatibility$Runtime");
+        Field runtimeCurrent = field(compatRuntime, "current");
+        Field lookupDone = field(ArcBridge.class, "addonLookupDone");
+        Field lookupFailed = field(ArcBridge.class, "addonLookupFailed");
+        Field linked = field(ArcBridge.class, "addonLinked");
+        Field lastPoll = field(ArcBridge.class, "lastAddonPollMs");
+        Field mCurrent = field(ArcBridge.class, "mAddonCurrent");
+        Field mSetting = field(ArcBridge.class, "mAddonSetting");
+
+        Object prevStatus = runtimeCurrent.get(null);
+        boolean prevDone = lookupDone.getBoolean(null);
+        boolean prevFailed = lookupFailed.getBoolean(null);
+        boolean prevLinked = linked.getBoolean(null);
+        long prevPoll = lastPoll.getLong(null);
+        Object prevCurrent = mCurrent.get(null);
+        Object prevSetting = mSetting.get(null);
+        int prevRing = ArcConfig.ringSizeMiB;
+        try {
+            runtimeCurrent.set(null, CANDIDATE_42_23_0172);
+            lookupDone.setBoolean(null, true);
+            lookupFailed.setBoolean(null, false);
+            linked.setBoolean(null, false);
+            mCurrent.set(null, PatchStatusSmoke.class.getMethod("fakeCurrent"));
+            mSetting.set(null, PatchStatusSmoke.class.getMethod("fakeSetting", String.class, String.class));
+
+            // 1. Transient ConcurrentModificationException (wrapped in InvocationTargetException) must not disable sync.
+            fakePollMode = 1;
+            lastPoll.setLong(null, 0L);
+            ArcBridge.pollAddonSettings();
+            if (lookupFailed.getBoolean(null)) throw new AssertionError("CME permanently disabled Direct AddonSystem sync");
+
+            // 2. Subsequent poll succeeds once the race passes.
+            fakePollMode = 0;
+            lastPoll.setLong(null, 0L);
+            ArcBridge.pollAddonSettings();
+            if (lookupFailed.getBoolean(null) || !ArcBridge.addonSyncOk() || ArcConfig.ringSizeMiB != 320) {
+                throw new AssertionError("Direct AddonSystem sync failed to recover after CME");
+            }
+
+            // 3. Non-CME failure still disables reflection sync.
+            fakePollMode = 2;
+            lastPoll.setLong(null, 0L);
+            ArcBridge.pollAddonSettings();
+            if (!lookupFailed.getBoolean(null)) throw new AssertionError("Non-CME failure should disable sync");
+        } finally {
+            runtimeCurrent.set(null, prevStatus);
+            lookupDone.setBoolean(null, prevDone);
+            lookupFailed.setBoolean(null, prevFailed);
+            linked.setBoolean(null, prevLinked);
+            lastPoll.setLong(null, prevPoll);
+            mCurrent.set(null, prevCurrent);
+            mSetting.set(null, prevSetting);
+            ArcConfig.ringSizeMiB = prevRing;
+        }
+    }
+
+    private static void testCaptureCompleteness() {
+        FrameSnapshot complete = new FrameSnapshot(System.nanoTime());
+        complete.totals = ArcDiagnostics.snapshotHits();
+        complete.missing(null);
+        complete.missing("");
+        complete.missing("   ");
+        if (complete.problem != null || !complete.partialReasons().isEmpty()) {
+            throw new AssertionError("Blank reasons must not mark snapshot partial");
+        }
+        var okOut = new StringWriter();
+        FrameSnapshot.print(new PrintWriter(okOut), complete, "paired frame");
+        String okText = okOut.toString();
+        if (!okText.contains("[Capture Completeness]") || !okText.contains("status=complete partialReasons=none")) {
+            throw new AssertionError("Missing complete section: " + okText);
+        }
+
+        FrameSnapshot partial = new FrameSnapshot(System.nanoTime());
+        partial.totals = ArcDiagnostics.snapshotHits();
+        partial.missing("surface arrays");
+        partial.missing("fence hook not observed");
+        partial.missing("surface arrays");
+        partial.missing("GL restoration unverified");
+        partial.missing("fence hook not observed");
+        List<String> expected = List.of("surface arrays", "fence hook not observed", "GL restoration unverified");
+        if (!expected.equals(partial.partialReasons())) {
+            throw new AssertionError("Unexpected partial reasons: " + partial.partialReasons());
+        }
+        expect("surface arrays; fence hook not observed; GL restoration unverified", partial.problem);
+        var out = new StringWriter();
+        FrameSnapshot.print(new PrintWriter(out), partial, partial.problem);
+        String text = out.toString();
+        int idx = text.indexOf("[Capture Completeness]");
+        if (idx < 0) throw new AssertionError("Missing [Capture Completeness]");
+        String section = text.substring(idx);
+        if (!section.contains("status=partial count=3")) throw new AssertionError(section);
+        for (String reason : expected) {
+            String line = "  - " + reason;
+            int first = section.indexOf(line);
+            if (first < 0 || section.indexOf(line, first + 1) >= 0) {
+                throw new AssertionError("Expected exactly one entry for " + reason + ":\n" + section);
+            }
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
         ArcConfig.enabled = true;
         ArcConfig.intelOnly = true;
         ArcConfig.frameStreamSync = true;
@@ -28,7 +171,11 @@ public final class PatchStatusSmoke {
         expect("WAITING 3D · GPU probe", ArcBridge.status(supported, true, null, true, false, ""));
         expect("WAITING 3D · GPU probe", ArcBridge.status(supported, true, UNKNOWN, true, false, ""));
         expect("WAITING 3D · FrameStream layout", ArcBridge.status(supported, true, A, false, false, ""));
-        expect("WAITING 3D · checking patches", ArcBridge.status(supported, true, A, true, false, null));
+        expect("ACTIVE · OK · A750 · Alchemist", ArcBridge.status(supported, true, A, true, false, null));
+        expect("Not checked", ArcBridge.otherPatches(null));
+        expect("None detected", ArcBridge.otherPatches(""));
+        expect("WARNING: StreamFix", ArcBridge.otherPatches("StreamFix"));
+        expect("WARNING: ArcPatch + StreamFix", ArcBridge.otherPatches("ArcPatch + StreamFix"));
         for (String code : new String[]{"A310", "A380", "A580", "A750", "A770"}) {
             var gpu = ArcGpu.identify("Intel", "Intel(R) Arc(TM) " + code + " Graphics");
             expect("ACTIVE · OK · " + code + " · Alchemist", ArcBridge.status(supported, true, gpu, true, false, ""));
@@ -37,12 +184,15 @@ public final class PatchStatusSmoke {
         for (String name : new String[]{"Intel(R) Arc(TM) Graphics", "Arc A780", "Arc A750 B580"}) {
             expect("ACTIVE · Arc (series unknown)", ArcBridge.status(supported, true, ArcGpu.identify("Intel", name), true, false, ""));
         }
-        expect("BYPASSED · intelOnly: non-Arc", ArcBridge.status(supported, true, OTHER, true, false, ""));
+        expect("BYPASSED · intelOnly: non-Arc", ArcBridge.status(supported, true, OTHER, true, false, "StreamFix"));
         ArcConfig.intelOnly = false;
         expect("ACTIVE · Non-Arc", ArcBridge.status(supported, true, OTHER, true, false, ""));
         ArcConfig.intelOnly = true;
-        expect("CONFLICT · StreamFix", ArcBridge.status(supported, false, null, false, false, "StreamFix"));
-        expect("CONFLICT · ArcPatch + StreamFix", ArcBridge.status(supported, true, B, true, false, "ArcPatch + StreamFix"));
+        expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, "ArcPatch + StreamFix"));
+        expect("WAITING 3D", ArcBridge.status(supported, false, null, false, false, "StreamFix"));
+        expect("WAITING 3D · no hook yet", ArcBridge.status(supported, true, B, true, false, "ArcPatch + StreamFix"));
+        ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
+        expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, "ArcPatch + StreamFix"));
         expect("INACTIVE · FrameStream layout failed", ArcBridge.status(supported, true, B, true, true, "StreamFix"));
         ArcConfig.enabled = false;
         expect("INACTIVE · enabled=false", ArcBridge.status(supported, true, B, true, false, "ArcPatch"));
@@ -52,7 +202,10 @@ public final class PatchStatusSmoke {
         ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
         expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
         ArcConfig.frameStreamSync = false;
-        expect("BYPASSED · FrameStream sync off", ArcBridge.status(supported, true, B, true, false, ""));
-        System.out.println("PASS: patch status, both hook counters, re-entry, bypass, conflicts and failure priority");
+        expect("BYPASSED · FrameStream sync off", ArcBridge.status(supported, true, B, true, false, "StreamFix"));
+        testBuildSha();
+        testPollAddonSettingsCme();
+        testCaptureCompleteness();
+        System.out.println("PASS: Patch status / Other patches separation, Build SHA, CME sync recovery, and Capture Completeness");
     }
 }
