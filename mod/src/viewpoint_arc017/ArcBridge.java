@@ -4,12 +4,15 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ConcurrentModificationException;
 import java.util.Locale;
+import java.util.Map;
 import me.zed_0xff.zombie_buddy.Exposer;
 
 @Exposer.LuaClass(name = "ArcB580Bridge")
 public final class ArcBridge {
     private static final String ADDON_ID = "intel-arc-fix";
-    private static final long ADDON_POLL_MS = 250L;
+    private static final long ADDON_POLL_NS = 250_000_000L;
+    private static final long ADDON_RETRY_MIN_NS = 1_000_000_000L;
+    private static final long ADDON_RETRY_MAX_NS = 30_000_000_000L;
 
     private static volatile boolean diagnosticsInitialized;
     private static volatile boolean lastDumpFlag;
@@ -18,61 +21,72 @@ public final class ArcBridge {
     private static volatile boolean addonLookupDone;
     private static volatile boolean addonLookupFailed;
     private static volatile Method mAddonCurrent;
-    private static volatile Method mAddonSetting;
+    private static volatile Field fAddonLoader;
+    private static volatile Method mLoaderSettings;
+    private static volatile Field fSettingsVisible;
+    private static volatile Method mHostLuaValue;
     private static volatile boolean addonLinked;
-    private static volatile long lastAddonPollMs;
+    private static volatile long nextAddonPollNs;
+    private static volatile int addonPollFailures;
     private static volatile long hitsBeforeView;
 
     private ArcBridge() {}
 
     /**
-     * Reads Viewpoint Addon settings directly from Viewpoint's SettingsHub in Java.
+     * Reads Viewpoint Addon settings from SettingsHub's volatile immutable snapshot (visible)
+     * rather than AddonSystem.setting(...) which reads the unsynchronized SettingsHub.open LinkedHashMap.
+     * Bytecode-verified against Viewpoint 0.1.7.2: SettingsHub publishes Map.copyOf(open) to volatile
+     * visible on open/close, HostSettings.entries is never mutated after declare(), and
+     * HostSettings.luaValue(key) reads volatile LiveSettings value fields.
      * Works in multiplayer (where client-only Lua is unloaded by the server), singleplayer, and menu.
      */
     public static void pollAddonSettings() {
         if (!ArcCompatibility.supported()) return;
-        long now = System.currentTimeMillis();
-        if (lastAddonPollMs != 0L && (now - lastAddonPollMs) < ADDON_POLL_MS) {
+        long now = System.nanoTime();
+        if (nextAddonPollNs != 0L && now - nextAddonPollNs < 0L) {
             return;
         }
-        lastAddonPollMs = now;
+        nextAddonPollNs = now + ADDON_POLL_NS;
         if (!ensureAddonMethods()) {
             return;
         }
         try {
-            Object sys = mAddonCurrent.invoke(null);
-            if (sys == null) {
+            Object host = resolveVisibleHost();
+            if (host == null) {
+                addonLinked = false;
                 return;
             }
-            Object enabledVal = mAddonSetting.invoke(sys, ADDON_ID, "enabled");
+            Object enabledVal = mHostLuaValue.invoke(host, "enabled");
             if (enabledVal == null) {
+                addonLinked = false;
                 return;
             }
             boolean enabled = asBool(enabledVal, ArcConfig.enabled);
-            boolean intelOnly = asBool(mAddonSetting.invoke(sys, ADDON_ID, "intelOnly"), ArcConfig.intelOnly);
-            boolean suppressWarning = asBool(mAddonSetting.invoke(sys, ADDON_ID, "suppressWarning"), ArcConfig.suppressWarning);
-            boolean corpseNpeFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "corpseNpeFix"), ArcConfig.corpseNpeFix);
-            boolean frameStreamSync = asBool(mAddonSetting.invoke(sys, ADDON_ID, "frameStreamSync"), ArcConfig.frameStreamSync);
-            double ringSizeMiB = asDouble(mAddonSetting.invoke(sys, ADDON_ID, "ringSizeMiB"), ArcConfig.ringSizeMiB);
-            boolean shadowBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "shadowBarriers"), ArcConfig.shadowBarriers);
-            boolean carLampBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "carLampBarriers"), ArcConfig.carLampBarriers);
-            boolean skyCloudBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "skyCloudBarriers"), ArcConfig.skyCloudBarriers);
-            boolean worldBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "worldBarriers"), ArcConfig.worldBarriers);
-            boolean postBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "postBarriers"), ArcConfig.postBarriers);
-            boolean computeBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "computeBarriers"), ArcConfig.computeBarriers);
-            boolean disableFrameBetween = asBool(mAddonSetting.invoke(sys, ADDON_ID, "disableFrameBetween"), ArcConfig.disableFrameBetween);
-            boolean epipolarFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "epipolarFix"), ArcConfig.epipolarFix);
-            boolean tessellationFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "tessellationFix"), ArcConfig.tessellationFix);
-            boolean modelSkinFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "modelSkinFix"), ArcConfig.modelSkinFix);
-            Object scopeObj = mAddonSetting.invoke(sys, ADDON_ID, "debugScope");
-            boolean debugLog = asBool(mAddonSetting.invoke(sys, ADDON_ID, "debugLog"), ArcConfig.debugLog);
+            boolean intelOnly = asBool(mHostLuaValue.invoke(host, "intelOnly"), ArcConfig.intelOnly);
+            boolean suppressWarning = asBool(mHostLuaValue.invoke(host, "suppressWarning"), ArcConfig.suppressWarning);
+            boolean corpseNpeFix = asBool(mHostLuaValue.invoke(host, "corpseNpeFix"), ArcConfig.corpseNpeFix);
+            boolean frameStreamSync = asBool(mHostLuaValue.invoke(host, "frameStreamSync"), ArcConfig.frameStreamSync);
+            double ringSizeMiB = asDouble(mHostLuaValue.invoke(host, "ringSizeMiB"), ArcConfig.ringSizeMiB);
+            boolean shadowBarriers = asBool(mHostLuaValue.invoke(host, "shadowBarriers"), ArcConfig.shadowBarriers);
+            boolean carLampBarriers = asBool(mHostLuaValue.invoke(host, "carLampBarriers"), ArcConfig.carLampBarriers);
+            boolean skyCloudBarriers = asBool(mHostLuaValue.invoke(host, "skyCloudBarriers"), ArcConfig.skyCloudBarriers);
+            boolean worldBarriers = asBool(mHostLuaValue.invoke(host, "worldBarriers"), ArcConfig.worldBarriers);
+            boolean postBarriers = asBool(mHostLuaValue.invoke(host, "postBarriers"), ArcConfig.postBarriers);
+            boolean computeBarriers = asBool(mHostLuaValue.invoke(host, "computeBarriers"), ArcConfig.computeBarriers);
+            boolean disableFrameBetween = asBool(mHostLuaValue.invoke(host, "disableFrameBetween"), ArcConfig.disableFrameBetween);
+            boolean epipolarFix = asBool(mHostLuaValue.invoke(host, "epipolarFix"), ArcConfig.epipolarFix);
+            boolean tessellationFix = asBool(mHostLuaValue.invoke(host, "tessellationFix"), ArcConfig.tessellationFix);
+            boolean modelSkinFix = asBool(mHostLuaValue.invoke(host, "modelSkinFix"), ArcConfig.modelSkinFix);
+            Object scopeObj = mHostLuaValue.invoke(host, "debugScope");
+            boolean debugLog = asBool(mHostLuaValue.invoke(host, "debugLog"), ArcConfig.debugLog);
             String debugScope = scopeObj != null ? scopeObj.toString() : ArcConfig.debugScope;
-            double debugIntervalSec = asDouble(mAddonSetting.invoke(sys, ADDON_ID, "debugIntervalSec"), ArcConfig.debugIntervalSec);
-            boolean dumpReport = asBool(mAddonSetting.invoke(sys, ADDON_ID, "dumpReport"), lastDumpFlag);
+            double debugIntervalSec = asDouble(mHostLuaValue.invoke(host, "debugIntervalSec"), ArcConfig.debugIntervalSec);
+            boolean dumpReport = asBool(mHostLuaValue.invoke(host, "dumpReport"), lastDumpFlag);
 
+            addonPollFailures = 0;
             if (!addonLinked) {
                 addonLinked = true;
-                System.out.println("[Viewpoint ArcB580] Linked to Viewpoint AddonSystem directly (live MP+SP sync active)");
+                System.out.println("[Viewpoint ArcB580] Linked to Viewpoint AddonSystem via SettingsHub.visible (live MP+SP sync active)");
             }
             setGeneral(enabled, intelOnly, suppressWarning, corpseNpeFix);
             setBarriers(frameStreamSync, ringSizeMiB, shadowBarriers, carLampBarriers,
@@ -82,12 +96,38 @@ public final class ArcBridge {
             setShaders(epipolarFix, tessellationFix, modelSkinFix);
             setDiagnostics(debugLog, debugScope, debugIntervalSec, dumpReport);
         } catch (Throwable t) {
+            addonLinked = false;
             if (isConcurrentModification(t)) {
                 return;
             }
-            addonLookupFailed = true;
-            System.out.println("[Viewpoint ArcB580] Direct AddonSystem sync disabled: " + t);
+            int failures = addonPollFailures;
+            addonPollFailures = Math.min(failures + 1, 6);
+            long backoff = Math.min(ADDON_RETRY_MAX_NS, ADDON_RETRY_MIN_NS << Math.min(failures, 5));
+            nextAddonPollNs = now + backoff;
+            if (failures == 0) {
+                System.out.println("[Viewpoint ArcB580] Direct AddonSystem sync error (retrying with backoff): " + t);
+            }
         }
+    }
+
+    private static Object resolveVisibleHost() throws Throwable {
+        Object sys = mAddonCurrent.invoke(null);
+        if (sys == null) {
+            return null;
+        }
+        Object loader = fAddonLoader.get(sys);
+        if (loader == null) {
+            return null;
+        }
+        Object hub = mLoaderSettings.invoke(loader);
+        if (hub == null) {
+            return null;
+        }
+        Object visible = fSettingsVisible.get(hub);
+        if (!(visible instanceof Map<?, ?> map)) {
+            return null;
+        }
+        return map.get(ADDON_ID);
     }
 
     private static boolean isConcurrentModification(Throwable t) {
@@ -99,20 +139,38 @@ public final class ArcBridge {
         return false;
     }
 
-    private static boolean ensureAddonMethods() {
+    static boolean ensureAddonMethods() {
         if (addonLookupDone) {
             return !addonLookupFailed;
         }
-        addonLookupDone = true;
-        try {
-            Class<?> sysCls = Class.forName("viewpoint.addons.AddonSystem");
-            mAddonCurrent = sysCls.getMethod("current");
-            mAddonSetting = sysCls.getMethod("setting", String.class, String.class);
-            return true;
-        } catch (Throwable t) {
-            addonLookupFailed = true;
-            System.out.println("[Viewpoint ArcB580] AddonSystem reflection unavailable: " + t);
-            return false;
+        synchronized (ArcBridge.class) {
+            if (addonLookupDone) {
+                return !addonLookupFailed;
+            }
+            try {
+                Class<?> sysCls = Class.forName("viewpoint.addons.AddonSystem");
+                Method current = sysCls.getMethod("current");
+                Field loader = sysCls.getDeclaredField("loader");
+                loader.setAccessible(true);
+                Method settings = loader.getType().getDeclaredMethod("settings");
+                settings.setAccessible(true);
+                Field visible = settings.getReturnType().getDeclaredField("visible");
+                visible.setAccessible(true);
+                Class<?> hostCls = Class.forName("viewpoint.addons.settings.HostSettings");
+                Method luaValue = hostCls.getMethod("luaValue", String.class);
+                mAddonCurrent = current;
+                fAddonLoader = loader;
+                mLoaderSettings = settings;
+                fSettingsVisible = visible;
+                mHostLuaValue = luaValue;
+                addonLookupDone = true;
+                return true;
+            } catch (Throwable t) {
+                addonLookupFailed = true;
+                addonLookupDone = true;
+                System.out.println("[Viewpoint ArcB580] AddonSystem visible snapshot reflection unavailable: " + t);
+                return false;
+            }
         }
     }
 
@@ -211,11 +269,17 @@ public final class ArcBridge {
                 FrameStreamSync.layoutKnown(), FrameStreamSync.layoutFailed(), "");
     }
 
+    static void resetHookBaseline() {
+        hitsBeforeView = ArcDiagnostics.count(ArcDiagnostics.P_WORLD_FINISH)
+                + ArcDiagnostics.count(ArcDiagnostics.P_FRAMESTREAM_PUT);
+    }
+
     static String status(ArcCompatibility.Status build, boolean in3D, ArcGpu.Adapter gpu,
                          boolean layoutKnown, boolean layoutFailed, String conflicts) {
         long hits = ArcDiagnostics.count(ArcDiagnostics.P_WORLD_FINISH) + ArcDiagnostics.count(ArcDiagnostics.P_FRAMESTREAM_PUT);
         if (build.supported && (!in3D || !ArcConfig.enabled || !ArcConfig.frameStreamSync)) hitsBeforeView = hits;
-        return status(build, in3D, gpu, layoutKnown, layoutFailed, conflicts, hits > hitsBeforeView, false);
+        return status(build, in3D, gpu, layoutKnown, layoutFailed, conflicts, hits > hitsBeforeView, false,
+                ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.frameStreamSync);
     }
 
     static boolean hookSeen(long[] hits) {
@@ -223,8 +287,16 @@ public final class ArcBridge {
     }
 
     static String reportStatus(boolean in3D, String conflicts, boolean hookSeen) {
-        return status(ArcCompatibility.status(), in3D, ArcGpu.detected(), FrameStreamSync.layoutKnown(),
-                FrameStreamSync.layoutFailed(), conflicts, hookSeen, true);
+        return reportStatus(ArcCompatibility.status(), in3D, ArcGpu.detected(), FrameStreamSync.layoutKnown(),
+                FrameStreamSync.layoutFailed(), conflicts, hookSeen,
+                ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.frameStreamSync);
+    }
+
+    static String reportStatus(ArcCompatibility.Status build, boolean in3D, ArcGpu.Adapter gpu,
+                               boolean layoutKnown, boolean layoutFailed, String conflicts, boolean hookSeen,
+                               boolean enabled, boolean intelOnly, boolean frameStreamSync) {
+        return status(build, in3D, gpu, layoutKnown, layoutFailed, conflicts, hookSeen, true,
+                enabled, intelOnly, frameStreamSync);
     }
 
     static String otherPatches(String conflicts) {
@@ -241,7 +313,7 @@ public final class ArcBridge {
 
     private static String status(ArcCompatibility.Status build, boolean in3D, ArcGpu.Adapter gpu,
                                  boolean layoutKnown, boolean layoutFailed, String conflicts, boolean hookSeen,
-                                 boolean includeConflicts) {
+                                 boolean includeConflicts, boolean enabled, boolean intelOnly, boolean frameStreamSync) {
         if (!build.supported) return switch (build) {
             case VIEWPOINT_MISSING -> "INACTIVE · Viewpoint not on classpath";
             case VIEWPOINT_UNAVAILABLE -> "INACTIVE · Viewpoint SHA unavailable";
@@ -249,11 +321,11 @@ public final class ArcBridge {
             case VERSION_UNAVAILABLE -> "INACTIVE · PZ version unavailable";
             default -> "INACTIVE · PZ version unsupported";
         };
-        if (!ArcConfig.enabled) return "INACTIVE · enabled=false";
+        if (!enabled) return "INACTIVE · enabled=false";
         if (layoutFailed) return "INACTIVE · FrameStream layout failed";
         if (includeConflicts && conflicts != null && !conflicts.isEmpty()) return "CONFLICT · " + conflicts;
-        if (ArcConfig.intelOnly && gpu != null && gpu.family() == ArcGpu.Family.OTHER) return "BYPASSED · intelOnly: non-Arc";
-        if (!ArcConfig.frameStreamSync) return "BYPASSED · FrameStream sync off";
+        if (intelOnly && gpu != null && gpu.family() == ArcGpu.Family.OTHER) return "BYPASSED (GL) · intelOnly: non-Arc";
+        if (!frameStreamSync) return "BYPASSED · FrameStream sync off";
         if (!in3D) return "WAITING 3D";
         if (gpu == null || gpu.family() == ArcGpu.Family.UNKNOWN) return "WAITING 3D · GPU probe";
         if (!layoutKnown) return "WAITING 3D · FrameStream layout";

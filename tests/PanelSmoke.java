@@ -129,6 +129,18 @@ public final class PanelSmoke {
         boolean prevView = viewpoint.core.View.enabled;
         long prevHitsBaseline = hitsBeforeView.getLong(null);
         try {
+            runtimeCurrent.set(null, ArcCompatibility.Status.VIEWPOINT_UNSUPPORTED);
+            var failingView = stub(viewpoint.platform.AddonsView.class, (self, method, params) -> {
+                throw new AssertionError("Patch_ArcFrameStatusRow touched AddonsView on unsupported Viewpoint: " + method.getName());
+            });
+            var statusItem = new viewpoint.platform.AddonsView.PageItem(
+                    viewpoint.platform.AddonsView.PageKind.VALUE, "Patch status", "");
+            if (Patch_ArcFrameStatusRow.tint(failingView, "intel-arc-fix", 0, statusItem)) {
+                throw new AssertionError("Patch_ArcFrameStatusRow tinted on unsupported Viewpoint SHA");
+            }
+            if (!ArcBridge.ensureAddonMethods()) {
+                throw new AssertionError("ArcBridge failed to resolve Viewpoint SettingsHub.visible snapshot reflection");
+            }
             runtimeCurrent.set(null, ArcCompatibility.Status.CANDIDATE_42_23_0172);
             adapterField.set(null, ArcGpu.identify("Intel", "Intel(R) Arc(TM) B580 Graphics"));
             probedField.setBoolean(null, true);

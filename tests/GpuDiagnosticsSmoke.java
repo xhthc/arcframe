@@ -16,7 +16,7 @@ public final class GpuDiagnosticsSmoke {
         }
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         Locale.setDefault(Locale.forLanguageTag("tr-TR"));
         models(ArcGpu.Family.A, "A310", "A310 LP", "A380", "A580", "A750", "A770",
                 "A350M", "A370M", "A530M", "A550M", "A570M", "A730M", "A770M",
@@ -87,6 +87,115 @@ public final class GpuDiagnosticsSmoke {
         check(GpuTelemetry.conflictNames(true).isEmpty(), "check runs even before the GPU probe");
         GpuTelemetry.conflictNames(false);
         check(GpuTelemetry.conflictNames(true) == null, "do not reuse a previous visit");
-        System.out.println("PASS: Arc families, adapter/PID isolation, busiest engine, unavailable and stale readings, peaks");
+        testPdhRecovery();
+        System.out.println("PASS: Arc families, adapter/PID isolation, busiest engine, unavailable and stale readings, peaks, PDH handle recovery");
+    }
+
+    private static void testPdhRecovery() throws Exception {
+        var probedField = ArcGpu.class.getDeclaredField("probed");
+        probedField.setAccessible(true);
+        var enabledField = GpuTelemetry.class.getDeclaredField("enabled");
+        enabledField.setAccessible(true);
+        var resetPendingField = GpuTelemetry.class.getDeclaredField("resetPending");
+        resetPendingField.setAccessible(true);
+        var requestedAtField = GpuTelemetry.class.getDeclaredField("requestedAt");
+        requestedAtField.setAccessible(true);
+        var latestField = GpuTelemetry.class.getDeclaredField("latest");
+        latestField.setAccessible(true);
+        var countersField = GpuTelemetry.class.getDeclaredField("counters");
+        countersField.setAccessible(true);
+        var retryField = GpuTelemetry.class.getDeclaredField("retryAfter");
+        retryField.setAccessible(true);
+        var failField = GpuTelemetry.class.getDeclaredField("consecutiveFailures");
+        failField.setAccessible(true);
+
+        boolean prevProbed = probedField.getBoolean(null);
+        boolean prevEnabled = enabledField.getBoolean(null);
+        boolean prevResetPending = resetPendingField.getBoolean(null);
+        long prevRequestedAt = requestedAtField.getLong(null);
+        Object prevLatest = latestField.get(null);
+        long prevRetryAfter = retryField.getLong(null);
+        int prevFailCount = failField.getInt(null);
+        String prevOs = System.getProperty("os.name");
+        var prevFactory = GpuTelemetry.samplerFactory;
+        int[] opens = {0}, closes = {0}, mode = {0};
+        try {
+            // Disable sampling and clear requestedAt before swapping samplerFactory so tick(false) cannot open WindowsGpu.
+            GpuTelemetry.setEnabled(false);
+            requestedAtField.setLong(null, 0L);
+            GpuTelemetry.tick(false);
+            GpuTelemetry.samplerFactory = () -> {
+                opens[0]++;
+                return new GpuTelemetry.Sampler() {
+                    boolean closed;
+                    @Override
+                    public boolean sample() {
+                        if (closed) throw new AssertionError("Called sample() on closed PDH handle");
+                        if (mode[0] == 0) {
+                            GpuTelemetry.publish(0x9c51, "PDH error 0x800007d5", -1, 12118, -1, -1, -1);
+                            return false;
+                        }
+                        if (mode[0] == 1) {
+                            throw new IllegalStateException("broken PDH handle");
+                        }
+                        GpuTelemetry.publish(0x9c51, "PDH / GL LUID 0x9c51", 4096, 12118, 2048, 35.0, 20.0);
+                        return true;
+                    }
+                    @Override
+                    public void close() {
+                        if (!closed) { closed = true; closes[0]++; }
+                    }
+                };
+            };
+            System.setProperty("os.name", "Windows 11");
+            probedField.setBoolean(null, true);
+            GpuTelemetry.setEnabled(true);
+
+            // 1. Failed PDH collection closes handle, nulls counters, and schedules backoff.
+            mode[0] = 0;
+            retryField.setLong(null, 0L);
+            failField.setInt(null, 0);
+            check(!GpuTelemetry.tick(true), "failed collect must not report warmup");
+            check(opens[0] == 1 && closes[0] == 1 && countersField.get(null) == null, "failed collect must close handle");
+            check(retryField.getLong(null) - System.nanoTime() > 0L, "failed collect must set backoff");
+            check("PDH error 0x800007d5".equals(GpuTelemetry.snapshot(System.nanoTime()).source()), "PDH error published");
+
+            // 2. Immediate retry during backoff must not open a new handle.
+            mode[0] = 2;
+            check(!GpuTelemetry.tick(true), "backoff must suppress immediate retry");
+            check(opens[0] == 1, "reopened during backoff");
+
+            // 3. After backoff expires, handle is recreated cleanly and succeeds.
+            retryField.setLong(null, System.nanoTime() - 1L);
+            check(GpuTelemetry.tick(true), "recreated handle should report first-tick warmup");
+            check(opens[0] == 2 && closes[0] == 1 && countersField.get(null) != null, "handle not recreated");
+            check(failField.getInt(null) == 0, "consecutiveFailures not reset after recovery");
+
+            // 4. Sampling exception closes broken handle, applies backoff, and recreates after backoff.
+            mode[0] = 1;
+            check(!GpuTelemetry.tick(true), "exception must not report warmup");
+            check(closes[0] == 2 && countersField.get(null) == null, "sampling exception leaked broken handle");
+            check(GpuTelemetry.snapshot(System.nanoTime()).source().equals("Counters unavailable: IllegalStateException"),
+                    "exception reason missing");
+            mode[0] = 2;
+            check(!GpuTelemetry.tick(true) && opens[0] == 2, "exception backoff not respected");
+            retryField.setLong(null, System.nanoTime() - 1L);
+            check(GpuTelemetry.tick(true) && opens[0] == 3 && countersField.get(null) != null,
+                    "handle not recreated after sampling exception");
+        } finally {
+            GpuTelemetry.setEnabled(false);
+            requestedAtField.setLong(null, 0L);
+            GpuTelemetry.tick(false);
+            GpuTelemetry.samplerFactory = prevFactory;
+            probedField.setBoolean(null, prevProbed);
+            if (prevOs != null) System.setProperty("os.name", prevOs);
+            else System.clearProperty("os.name");
+            enabledField.setBoolean(null, prevEnabled);
+            resetPendingField.setBoolean(null, prevResetPending);
+            requestedAtField.setLong(null, prevRequestedAt);
+            latestField.set(null, prevLatest);
+            retryField.setLong(null, prevRetryAfter);
+            failField.setInt(null, prevFailCount);
+        }
     }
 }

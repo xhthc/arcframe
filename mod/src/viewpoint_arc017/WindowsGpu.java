@@ -11,7 +11,7 @@ import com.sun.jna.win32.W32APIOptions;
 import java.lang.reflect.Method;
 
 /** PZ already ships JNA. No external tools, overlay or GL calls on the worker. */
-final class WindowsGpu {
+final class WindowsGpu implements GpuTelemetry.Sampler {
     interface Counters extends Pdh {
         int PdhGetFormattedCounterArrayW(HANDLE counter, int format, IntByReference bytes, IntByReference count, Pointer data);
     }
@@ -23,6 +23,7 @@ final class WindowsGpu {
     private final String source;
     private final HANDLE query, cardMemory, gameMemory, engines;
     private boolean primed;
+    private boolean closed;
 
     WindowsGpu() throws ReflectiveOperationException {
         if (Native.POINTER_SIZE != 8) throw new UnsupportedOperationException("64-bit Windows required");
@@ -81,18 +82,20 @@ final class WindowsGpu {
         return null;
     }
 
-    void sample() {
+    @Override
+    public boolean sample() {
         int status = pdh.PdhCollectQueryData(query);
         if (status != 0) {
             primed = false;
             GpuTelemetry.publish(luid, "PDH error 0x" + Integer.toHexString(status), -1, total, -1, -1, -1);
-            return;
+            return false;
         }
         var usage = new GpuTelemetry.Engines(luid, pid);
         if (primed && engines != null) readEngines(usage);
         GpuTelemetry.publish(luid, source + (primed ? "" : " (sampling)"), memory(cardMemory), total, memory(gameMemory),
                 usage.card(), usage.game());
         primed = true;
+        return true;
     }
 
     private long memory(HANDLE counter) {
@@ -124,7 +127,12 @@ final class WindowsGpu {
         }
     }
 
-    void close() {
-        pdh.PdhCloseQuery(query);
+    @Override
+    public void close() {
+        if (closed) return;
+        closed = true;
+        if (query != null) {
+            try { pdh.PdhCloseQuery(query); } catch (RuntimeException | LinkageError ignored) {}
+        }
     }
 }
