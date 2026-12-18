@@ -41,6 +41,8 @@ public final class FrameStreamSync {
         return !layoutFailed && bufferField != null;
     }
 
+    static boolean layoutFailed() { return layoutFailed; }
+
     public static boolean layoutOk() {
         return !layoutFailed && (bufferField != null || ensureLayout());
     }
@@ -116,12 +118,17 @@ public final class FrameStreamSync {
                 usedBytes = frameBytesField.getLong(null);
                 long sz = sizeField.getLong(null);
                 ArcDiagnostics.recordRingUsage(usedBytes, sz);
-            } catch (Throwable ignored) {}
+            } catch (Throwable e) {
+                if (!layoutFailed) System.out.println("[ArcFrame] FrameStream layout read failed: " + e);
+                layoutFailed = true;
+            }
         }
         if (fences[fenceCursor] != 0L) {
             GL32.glDeleteSync(fences[fenceCursor]);
         }
+        long start = Capture.captureArmed ? System.nanoTime() : 0;
         fences[fenceCursor] = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (start != 0) Capture.fence(System.nanoTime() - start);
         fenceBytes[fenceCursor] = Math.max(1L, usedBytes);
         fenceCursor = (fenceCursor + 1) % FENCE_RING;
     }
@@ -188,6 +195,7 @@ public final class FrameStreamSync {
         long t0 = System.nanoTime();
         try {
             int status = GL32.glClientWaitSync(target, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, WAIT_TIMEOUT_NS);
+            if (Capture.captureArmed) Capture.waitTime(System.nanoTime() - t0);
             ArcDiagnostics.waitStatus(status);
             if (status == GL32.GL_TIMEOUT_EXPIRED || status == GL32.GL_WAIT_FAILED) {
                 ArcDiagnostics.beforeFinishFallback();

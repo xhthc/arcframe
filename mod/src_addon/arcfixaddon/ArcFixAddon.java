@@ -3,22 +3,29 @@ package arcfixaddon;
 import viewpoint.api.Addon;
 import viewpoint.api.AddonContext;
 import viewpoint.api.SettingsPage;
+import viewpoint_arc017.ArcBridge;
+import viewpoint_arc017.ArcConfig;
 
 public final class ArcFixAddon implements Addon {
+    // Viewpoint polls these suppliers on the main thread, including after a multiplayer Lua reset.
+    private static SettingsPage tab(SettingsPage page, String title, String section) {
+        return page.tab(title).section(section).value("Patch status", ArcBridge::statusLine);
+    }
+
     @Override
     public void enable(AddonContext context) {
         try {
-            SettingsPage page = context.settings().page();
-            page.tab("General")
-                .section("Activation")
+            var settings = context.settings();
+            SettingsPage page = settings.page();
+            tab(page, "General", "Activation")
                 .setting("enabled")
+                .setting("showStatusToast")
                 .setting("intelOnly")
                 .setting("suppressWarning")
                 .setting("corpseNpeFix")
                 .setting("arcSafe");
 
-            page.tab("Barriers & Sync")
-                .section("Ring Buffer")
+            tab(page, "Barriers & Sync", "Ring Buffer")
                 .setting("frameStreamSync")
                 .setting("ringSizeMiB")
                 .setting("disableFrameBetween")
@@ -31,20 +38,56 @@ public final class ArcFixAddon implements Addon {
                 .setting("postBarriers")
                 .setting("computeBarriers");
 
-            page.tab("Shaders")
-                .section("GLSL Fixes (applied on shader load / pack switch)")
+            tab(page, "Shaders", "GLSL Fixes (applied on shader load / pack switch)")
                 .setting("epipolarFix")
                 .setting("tessellationFix")
                 .setting("modelSkinFix");
 
-            page.tab("Diagnostics")
-                .section("Debug Telemetry & Bug Reports")
+            tab(page, "Diagnostics", "Debug Telemetry & Bug Reports")
                 .setting("debugLog")
                 .setting("debugScope")
-                .setting("debugIntervalSec")
-                .setting("dumpReport");
+                .setting("debugIntervalSec");
+            // HostPage publishes every unused schema key under Other settings.
+            try {
+                page.button("Capture & export report", ArcBridge::dumpNow);
+            } catch (NoSuchMethodError legacy) {
+                page.setting("dumpReport");
+                settings.onChange("dumpReport", () -> {
+                    if (settings.toggle("dumpReport")) ArcBridge.dumpNow();
+                });
+            }
+            page.value("Report", ArcBridge::reportResult);
+
+            tab(page, "GPU", "OpenGL adapter")
+                .value("Renderer", () -> ArcBridge.gpuValue("renderer"))
+                .value("Intel Arc series", () -> ArcBridge.gpuValue("family"))
+                .value("GL / driver", () -> ArcBridge.gpuValue("driver"))
+                .value("Other patches", () -> ArcBridge.gpuValue("conflicts"))
+                .setting("fullGpuTelemetry")
+                .section("Dedicated VRAM")
+                .value("Used / total", () -> ArcBridge.gpuValue("vram"))
+                .value("This game", () -> ArcBridge.gpuValue("gameVram"))
+                .section("GPU load (busiest engine)")
+                .value("All processes", () -> ArcBridge.gpuValue("load"))
+                .value("This game", () -> ArcBridge.gpuValue("gameLoad"))
+                .section("Sampling")
+                .value("Source", () -> ArcBridge.gpuValue("source"))
+                .value("Sampled peaks", () -> ArcBridge.gpuValue("peaks"));
+
+            Runnable sync = () -> ArcConfig.setDisplay(settings.toggle("showStatusToast"), settings.toggle("fullGpuTelemetry"));
+            settings.onChange("showStatusToast", sync);
+            settings.onChange("fullGpuTelemetry", sync);
+            sync.run();
+            ArcBridge.setReportListener(true);
         } catch (Throwable t) {
-            System.out.println("[Viewpoint ArcB580] Addon settings page layout failed: " + t);
+            System.out.println("[ArcFrame] Addon settings page layout failed");
+            throw t;
         }
+    }
+
+    @Override
+    public void disable() {
+        ArcBridge.setReportListener(false);
+        ArcConfig.setDisplay(false, false);
     }
 }

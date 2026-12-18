@@ -11,6 +11,7 @@ public final class ArcBridge {
 
     private static volatile boolean diagnosticsInitialized;
     private static volatile boolean lastDumpFlag;
+    private static volatile boolean panelHandlesReports;
 
     private static volatile boolean addonLookupDone;
     private static volatile boolean addonLookupFailed;
@@ -18,8 +19,7 @@ public final class ArcBridge {
     private static volatile Method mAddonSetting;
     private static volatile boolean addonLinked;
     private static volatile long lastAddonPollMs;
-
-
+    private static volatile long hitsBeforeView;
 
     private ArcBridge() {}
 
@@ -153,7 +153,7 @@ public final class ArcBridge {
         ArcConfig.modelSkinFix = modelSkinFix;
     }
 
-    public static void setDiagnostics(boolean debugLog, String debugScope, double debugIntervalSec, boolean dumpReport) {
+    public static synchronized void setDiagnostics(boolean debugLog, String debugScope, double debugIntervalSec, boolean dumpReport) {
         boolean firstSync = !diagnosticsInitialized;
         diagnosticsInitialized = true;
         boolean prevDebug = ArcConfig.debugLog;
@@ -168,19 +168,70 @@ public final class ArcBridge {
         if (debugLog && (!prevDebug || !ArcConfig.debugScope.equals(prevScope))) {
             ArcDiagnostics.logScopedSummary();
         }
-        if (dumpReport && !lastDumpFlag) {
+        if (!panelHandlesReports && dumpReport && !lastDumpFlag) {
             ArcDiagnostics.dumpReportToFile();
         }
         lastDumpFlag = dumpReport;
     }
 
-    public static String dumpNow() {
-        return ArcDiagnostics.dumpReportToFile();
+    // Keep polling as a fallback only when there is no Viewpoint change listener.
+    public static void setReportListener(boolean registered) {
+        panelHandlesReports = registered;
     }
 
-    public static String statusLine() {
-        return ArcGpu.renderer() + " | active=" + ArcConfig.glActive() + " | v" + ArcDiagnostics.VERSION;
+    public static String dumpNow() {
+        return Capture.request("panel");
     }
+
+    public static String reportResult() { return Capture.status; }
+
+    // Called on the main thread. Never initiate a GL probe or a layout lookup here.
+    public static String statusLine() {
+        boolean in3D = ArcCompatibility.supported() && viewpoint.core.View.enabled;
+        return status(ArcCompatibility.status(), in3D, ArcGpu.detected(),
+                FrameStreamSync.layoutKnown(), FrameStreamSync.layoutFailed(), GpuTelemetry.conflictNames(in3D));
+    }
+
+    static String status(ArcCompatibility.Status build, boolean in3D, ArcGpu.Adapter gpu,
+                         boolean layoutKnown, boolean layoutFailed, String conflicts) {
+        long hits = ArcDiagnostics.count(ArcDiagnostics.P_WORLD_FINISH) + ArcDiagnostics.count(ArcDiagnostics.P_FRAMESTREAM_PUT);
+        if (build.supported && (!in3D || !ArcConfig.enabled || !ArcConfig.frameStreamSync)) hitsBeforeView = hits;
+        return status(build, in3D, gpu, layoutKnown, layoutFailed, conflicts, hits > hitsBeforeView);
+    }
+
+    static boolean hookSeen(long[] hits) {
+        return hits[ArcDiagnostics.P_WORLD_FINISH] + hits[ArcDiagnostics.P_FRAMESTREAM_PUT] > hitsBeforeView;
+    }
+
+    static String reportStatus(boolean in3D, String conflicts, boolean hookSeen) {
+        return status(ArcCompatibility.status(), in3D, ArcGpu.detected(), FrameStreamSync.layoutKnown(),
+                FrameStreamSync.layoutFailed(), conflicts, hookSeen);
+    }
+
+    private static String status(ArcCompatibility.Status build, boolean in3D, ArcGpu.Adapter gpu,
+                                 boolean layoutKnown, boolean layoutFailed, String conflicts, boolean hookSeen) {
+        if (!build.supported) return switch (build) {
+            case VIEWPOINT_MISSING -> "INACTIVE · Viewpoint not on classpath";
+            case VIEWPOINT_UNAVAILABLE -> "INACTIVE · Viewpoint SHA unavailable";
+            case VIEWPOINT_UNSUPPORTED -> "INACTIVE · Viewpoint SHA mismatch";
+            case VERSION_UNAVAILABLE -> "INACTIVE · PZ version unavailable";
+            default -> "INACTIVE · PZ version unsupported";
+        };
+        if (!ArcConfig.enabled) return "INACTIVE · enabled=false";
+        if (layoutFailed) return "INACTIVE · FrameStream layout failed";
+        if (conflicts != null && !conflicts.isEmpty()) return "CONFLICT · " + conflicts;
+        if (ArcConfig.intelOnly && gpu != null && gpu.family() == ArcGpu.Family.OTHER) return "BYPASSED · intelOnly: non-Arc";
+        if (!ArcConfig.frameStreamSync) return "BYPASSED · FrameStream sync off";
+        if (!in3D) return "WAITING 3D";
+        if (gpu == null || gpu.family() == ArcGpu.Family.UNKNOWN) return "WAITING 3D · GPU probe";
+        if (!layoutKnown) return "WAITING 3D · FrameStream layout";
+        if (!hookSeen) return "WAITING 3D · no hook yet";
+        if (conflicts == null) return "WAITING 3D · checking patches";
+        if (gpu.family() == ArcGpu.Family.ARC || gpu.family() == ArcGpu.Family.OTHER) return "ACTIVE · " + gpu.statusLabel();
+        return "ACTIVE · OK · " + gpu.statusLabel();
+    }
+
+    public static String gpuValue(String key) { return GpuTelemetry.value(key); }
 
     public static String compatibilityStatus() {
         return ArcCompatibility.description();

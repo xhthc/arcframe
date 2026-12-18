@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.lwjgl.opengl.GL32;
 
 public final class ArcDiagnostics {
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.1.0-dev";
 
     // Patch telemetry IDs
     public static final int P_SHADER_EPIPOLAR = 0;
@@ -73,7 +73,7 @@ public final class ArcDiagnostics {
     public static final int P_BAKED_POSES_SKINNED = 54;
     public static final int COUNT = 55;
 
-    private static final String[] NAMES = {
+    static final String[] NAMES = {
         "shaders:epipolar", "shaders:model_skin", "shaders:vertex_guard", "shaders:tess_ctrl", "shaders:tess_eval",
         "framestream:grow", "framestream:put", "framestream:write", "framestream:wrap_wait", "framestream:world_finish",
         "shadows:shadow_pass", "shadows:cascade_copy", "shadows:spot_shadows", "shadows:lamp_shadows",
@@ -98,8 +98,7 @@ public final class ArcDiagnostics {
     private static volatile long lastLogMs;
     private static final AtomicBoolean STARTED = new AtomicBoolean();
     private static final AtomicBoolean SUMMARY_PENDING = new AtomicBoolean();
-    private static final AtomicBoolean DUMP_PENDING = new AtomicBoolean();
-    private static final ScheduledThreadPoolExecutor IO = new ScheduledThreadPoolExecutor(1, task -> {
+    static final ScheduledThreadPoolExecutor IO = new ScheduledThreadPoolExecutor(1, task -> {
         Thread thread = new Thread(task, "Viewpoint-Arc-diagnostics");
         thread.setDaemon(true);
         return thread;
@@ -118,7 +117,7 @@ public final class ArcDiagnostics {
     private static volatile long waitsNoFence;
     private static volatile String lastWait = "none";
 
-    private static final FrameIntervals INTERVALS = new FrameIntervals();
+    static final FrameIntervals INTERVALS = new FrameIntervals();
     private static volatile long frameCount;
     private static volatile long longGapCount;
     private static volatile long lastFrameNs;
@@ -138,10 +137,16 @@ public final class ArcDiagnostics {
         if (!STARTED.compareAndSet(false, true)) return;
         IO.execute(() -> {
             ArcBuildInfo.collect();
-            System.out.println("[Viewpoint ArcB580] build=" + VERSION + " patchSha256=" + ArcBuildInfo.patchSha
+            System.out.println("[ArcFrame] build=" + VERSION + " patchSha256=" + ArcBuildInfo.patchSha
                     + " viewpointSha256=" + ArcBuildInfo.viewpointSha);
+            GpuTelemetry.checkConflicts();
         });
         IO.scheduleWithFixedDelay(() -> {
+            boolean warmingUp = GpuTelemetry.tick(ArcConfig.debugLog);
+            if (warmingUp) {
+                lastLogMs = 0;
+                return;
+            }
             if (!ArcConfig.debugLog) return;
             long now = System.currentTimeMillis();
             if (now - lastLogMs >= (long) ArcConfig.debugIntervalSec * 1000L) {
@@ -175,6 +180,7 @@ public final class ArcDiagnostics {
     }
 
     public static void waitStatus(int status) {
+        if (Capture.captureArmed) Capture.waitResult(status);
         if (status == GL32.GL_ALREADY_SIGNALED || status == GL32.GL_CONDITION_SATISFIED) {
             waitsReady++;
             lastWait = "ready";
@@ -198,7 +204,8 @@ public final class ArcDiagnostics {
     }
 
     private static boolean glActiveSnapshot() {
-        return ArcConfig.isEnabled() && (!ArcConfig.intelOnly || (ArcGpu.isProbed() && ArcGpu.isIntelArc()));
+        var gpu = ArcGpu.detected();
+        return ArcConfig.isEnabled() && (!ArcConfig.intelOnly || (gpu != null && gpu.family().isArc()));
     }
 
     private static String waitSummary() {
@@ -225,6 +232,12 @@ public final class ArcDiagnostics {
         return (id >= 0 && id < COUNT) ? HITS.get(id) : 0L;
     }
 
+    static long[] snapshotHits() {
+        long[] hits = new long[COUNT];
+        for (int i = 0; i < COUNT; i++) hits[i] = HITS.get(i);
+        return hits;
+    }
+
     public static void recordWrapWait(long elapsedNs) {
         wrapCount++;
         lastWrapWaitNs = elapsedNs;
@@ -233,6 +246,11 @@ public final class ArcDiagnostics {
         if (elapsedNs > maxWrapWaitNs) {
             maxWrapWaitNs = elapsedNs;
         }
+    }
+
+    static long[] streamCounters(long wraps) {
+        return new long[]{wraps, waitsStarted, waitsException, waitsNoFence,
+                finishAttempts, finishReturns, totalWrapWaitNs};
     }
 
     public static void recordRingUsage(long frameBytes, long ringSize) {
@@ -249,8 +267,10 @@ public final class ArcDiagnostics {
             return;
         }
         selfCheckLogged = true;
-        IO.execute(() -> System.out.println("[Viewpoint ArcB580] Self-check v" + VERSION
+        IO.execute(() -> System.out.println("[ArcFrame] Self-check v" + VERSION
                 + ": active=" + glActiveSnapshot()
+                + " | GPU=" + ArcGpu.renderer() + " | family=" + ArcGpu.family()
+                + " | other patches=" + GpuTelemetry.checkConflicts()
                 + " | ring=" + ArcConfig.ringSizeMiB + "MiB (3-fence)"
                 + " | FrameStream=" + (frameStreamOk ? "OK" : "FAIL")
                 + " | AddonSync=" + (ArcBridge.addonSyncOk() ? "OK" : "WAIT")
@@ -313,8 +333,10 @@ public final class ArcDiagnostics {
     private static void printSummary() {
         String scope = ArcConfig.debugScope;
         StringBuilder sb = new StringBuilder();
-        sb.append("[Viewpoint ArcB580][DEBUG] v").append(VERSION)
+        sb.append("[ArcFrame][DEBUG] v").append(VERSION)
           .append(" active=").append(glActiveSnapshot())
+          .append(" GPU=[").append(ArcGpu.renderer()).append(" | ").append(ArcGpu.family()).append(" | ")
+          .append(GpuTelemetry.snapshot(System.nanoTime()).summary()).append(']')
           .append(" scope=").append(scope)
           .append(" phase=").append(phaseSummary())
           .append(" progress=").append(progressSummary())
@@ -340,37 +362,86 @@ public final class ArcDiagnostics {
     }
 
     public static String dumpReportToFile() {
-        if (!DUMP_PENDING.compareAndSet(false, true)) return "Report already queued";
-        IO.execute(() -> {
-            try { writeReport(); }
-            finally { DUMP_PENDING.set(false); }
-        });
-        return "Report queued; see console for the result";
+        return Capture.request("poll");
     }
 
-    private static void writeReport() {
+    // Inspect only the cached Java state. ImGui.getCurrentContext() overwrites the shared wrapper.
+    private static String imGuiState() {
+        if (ArcCompatibility.status() != ArcCompatibility.Status.CANDIDATE_42_23_0172) return "unavailable (unchecked ABI)";
         try {
+            Class<?> type = Class.forName("viewpoint.platform.ImGuiFrame", false, Main.class.getClassLoader());
+            var failed = type.getDeclaredField("failed");
+            var context = type.getDeclaredField("context");
+            failed.setAccessible(true);
+            context.setAccessible(true);
+            Object saved = context.get(null);
+            String state = saved == null ? "no saved context" : "saved pointer "
+                    + (saved.getClass().getField("ptr").getLong(saved) == 0 ? "zero" : "nonzero");
+            return "failed=" + failed.getBoolean(null) + "; " + state + "; native context unverified";
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return "unavailable";
+        }
+    }
+
+    private static void writeGpuReport(PrintWriter w, Capture request, long now, GpuTelemetry.Snapshot sample) {
+        var gpu = ArcGpu.detected();
+        String conflicts = GpuTelemetry.scanConflicts();
+        w.println("[GPU / Driver]");
+        w.println("GL_VENDOR: " + safe(ArcGpu.vendor()));
+        w.println("GL_RENDERER: " + safe(ArcGpu.renderer()));
+        w.println("GL_VERSION: " + safe(ArcGpu.glVersion()));
+        w.println("Driver build: " + ArcBuildInfo.driverBuild(ArcGpu.glVersion()));
+        w.println("Model: " + (gpu == null || gpu.model().isEmpty() ? "unknown" : gpu.model()));
+        w.println("Series: " + (gpu == null ? "unknown" : gpu.family().label));
+        w.println("ArcFrame: " + ArcBridge.reportStatus(request.in3D, conflicts, request.hookSeen));
+        w.println("ArcFrame hits (session): world_finish=" + request.hits[P_WORLD_FINISH] + "; framestream:put=" + request.hits[P_FRAMESTREAM_PUT]);
+        if (conflicts == null) w.println("Other patches on classpath: check unavailable");
+        else if (conflicts.isEmpty()) w.println("Other patches on classpath: None detected (ArcPatch, StreamFix, ArsOpenGLFix only; other patches may be present)");
+        else {
+            w.println("Other patches on classpath (class resources only; hook execution unverified):");
+            if (conflicts.contains("ArcPatch")) w.println("  ArcPatch: viewpoint_arcpatch.Main");
+            if (conflicts.contains("StreamFix")) w.println("  StreamFix: arc_a750_stream.Main");
+            if (conflicts.contains("ArsOpenGLFix")) w.println("  ArsOpenGLFix: ars.opengl.fix.OpenGLFix");
+        }
+        GpuTelemetry.writeReport(w, now, sample);
+        w.println();
+    }
+
+    static void writeReport(Capture request, String result, String reason, FrameSnapshot frame) {
+        String stage = "prepare";
+        Path temp = null;
+        String message;
+        try {
+            if (!STARTED.get()) ArcBuildInfo.collect();
             Path dir = Path.of(System.getProperty("user.home"), "Zomboid");
-            Path out = Files.createTempFile(dir, "viewpoint-arc-report-", ".txt");
-            try (PrintWriter w = new PrintWriter(Files.newBufferedWriter(out, StandardCharsets.UTF_8))) {
-            w.println("=== Viewpoint Intel Arc B580 Fix & Diagnostics Report ===");
+            temp = Files.createTempFile(dir, "viewpoint-arc-report-", ".tmp");
+            Path out = temp.resolveSibling(temp.getFileName().toString().replace(".tmp", ".txt"));
+            stage = "write";
+            var text = new java.io.StringWriter();
+            try (PrintWriter w = new PrintWriter(text)) {
+            w.println("=== ArcFrame GPU Diagnostics Report ===");
             w.println("Mod Version: " + VERSION);
             w.println("Compatibility: " + ArcBridge.compatibilityStatus());
+            w.println("Load order: " + ArcCompatibility.loadOrder());
+            w.println("Viewpoint ImGui (Java snapshot): " + imGuiState());
             w.println("Patch JAR SHA-256: " + ArcBuildInfo.patchSha);
             w.println("Viewpoint JAR SHA-256: " + ArcBuildInfo.viewpointSha);
             w.println("Timestamp:   " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
-            w.println("OS / Java:   " + System.getProperty("os.name") + " / Java " + System.getProperty("java.version"));
+            w.println("OS / Java:   " + safe(System.getProperty("os.name")) + " / Java " + Runtime.version().feature());
             w.println();
+            long now = System.nanoTime();
+            var sample = GpuTelemetry.snapshot(now);
+            writeGpuReport(w, request, now, sample);
+            request.print(w, result, reason, frame);
+            GpuTelemetry.memoryReport(w, now, sample, frame == null ? "unavailable (no frame)" : frame.compression);
             w.println("[GPU]");
             w.println("Probed:          " + ArcGpu.isProbed());
-            w.println("Vendor:          " + ArcGpu.vendor());
-            w.println("Renderer:        " + ArcGpu.renderer());
-            w.println("OpenGL Version:  " + ArcGpu.glVersion());
-            w.println("Texture Units:   frag=" + ArcGpu.maxFragUnits() + ", combined=" + ArcGpu.maxCombinedUnits());
-            w.println("Driver build:    " + ArcBuildInfo.driverBuild(ArcGpu.glVersion()));
-            w.println("Intel Arc Match: " + (ArcGpu.isProbed() && ArcGpu.isIntelArc()));
-            w.println("GL Sync Active:  " + glActiveSnapshot());
-            w.println("GL errors:       not polled by this addon");
+            w.println("Capabilities:    " + ArcGpu.limits());
+            w.println("Texture Units:   " + (ArcGpu.maxFragUnits() < 0 ? "N/A" : "frag=" + ArcGpu.maxFragUnits() + ", combined=" + ArcGpu.maxCombinedUnits()));
+            w.println("Intel Arc Match: " + (ArcGpu.isProbed() ? ArcGpu.detected().family().isArc() : "N/A"));
+            w.println("GL Sync Active:  " + glActiveSnapshot() + " (configuration gate only)");
+            w.println("GL errors: no continuous polling; manual probes consume error flags (cannot restore)");
+            w.println("Capacity: DXGI. Peaks cover sampled periods only. N/A means no valid counter.");
             w.println();
             w.println("[Telemetry]");
             w.println("Frames Observed: " + frameCount);
@@ -399,18 +470,37 @@ public final class ArcDiagnostics {
                     + ", disableFrameBetween=" + ArcConfig.disableFrameBetween + ", ArcSafe=" + ArcConfig.arcSafe());
             w.println("shaders: epipolarFix=" + ArcConfig.epipolarFix + ", tessellationFix=" + ArcConfig.tessellationFix
                     + ", modelSkinFix=" + ArcConfig.modelSkinFix);
-            w.println("debugLog=" + ArcConfig.debugLog + ", debugScope=" + ArcConfig.debugScope
+            String scope = ArcConfig.debugScope;
+            if (!scope.matches("all|framestream|shadows|lamps|sky|world|post|compute|shaders|corpse")) scope = "unknown";
+            w.println("debugLog=" + ArcConfig.debugLog + ", debugScope=" + scope
                     + ", debugIntervalSec=" + ArcConfig.debugIntervalSec);
             w.println();
             w.println("[Per-Patch Hit Counters]");
             for (int i = 0; i < COUNT; i++) {
-                if (NAMES[i] != null) w.printf("  %-28s : %d%n", NAMES[i], HITS.get(i));
+                if (NAMES[i] != null) w.printf("  %-28s : %d%n", NAMES[i], request.hits[i]);
             }
-                if (w.checkError()) throw new java.io.IOException("failed while writing report");
             }
-            System.out.println("[Viewpoint ArcB580] Diagnostic report saved to: " + out);
-        } catch (Exception e) {
-            System.out.println("[Viewpoint ArcB580] Failed to write diagnostic report: " + e);
+            byte[] data = text.toString().getBytes(StandardCharsets.UTF_8);
+            Files.write(temp, data);
+            stage = "verify";
+            if (data.length == 0 || !java.util.Arrays.equals(data, Files.readAllBytes(temp))) throw new java.io.IOException();
+            stage = "publish";
+            Files.move(temp, out); // sibling, no replace (even in the event of a name collision)
+            temp = null;
+            message = "saved capture=" + result + " file=Zomboid/" + out.getFileName();
+        } catch (Throwable failure) {
+            String code = failure instanceof java.nio.file.AccessDeniedException || failure instanceof SecurityException ? "access_denied"
+                    : failure instanceof java.nio.file.NoSuchFileException ? "missing_directory"
+                    : failure instanceof java.nio.file.FileAlreadyExistsException ? "name_collision"
+                    : failure instanceof java.io.IOException ? "io_error" : "report_unavailable";
+            message = "failed stage=" + stage + " reason=" + code;
+        } finally {
+            if (temp != null) try { Files.deleteIfExists(temp); } catch (Exception ignored) {}
         }
+        request.published(message);
+    }
+
+    static String safe(String value) {
+        return value != null && value.length() <= 120 && value.matches("[a-zA-Z0-9 .()+,_-]+") ? value : "unavailable";
     }
 }

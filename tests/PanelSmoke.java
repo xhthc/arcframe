@@ -1,0 +1,203 @@
+package viewpoint_arc017;
+
+import arcfixaddon.ArcFixAddon;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import viewpoint.api.AddonContext;
+import viewpoint.api.AddonSettings;
+import viewpoint.api.SettingsPage;
+
+/** API doubles and a real HostPage. No game, Lua VM, render context or native counters. */
+public final class PanelSmoke {
+    private static <T> T stub(Class<T> type, InvocationHandler handler) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path exports = Files.createDirectory(Path.of(System.getProperty("user.home"), "Zomboid"));
+        List<Supplier<?>> rows = new ArrayList<>();
+        List<Runnable> buttons = new ArrayList<>();
+        List<Supplier<?>> reports = new ArrayList<>();
+        SettingsPage page = stub(SettingsPage.class, (self, method, params) -> {
+            if (method.getName().equals("button")) {
+                if (!params[0].equals("Capture & export report")) throw new AssertionError(params[0]);
+                buttons.add((Runnable) params[1]);
+            }
+            if (method.getName().equals("value")) (params[0].equals("Report") ? reports : rows).add((Supplier<?>) params[1]);
+            return self;
+        });
+        var options = new HashMap<String, Boolean>();
+        options.put("showStatusToast", true);
+        var listeners = new HashMap<String, Runnable>();
+        AddonSettings settings = stub(AddonSettings.class, (self, method, params) -> switch (method.getName()) {
+            case "page" -> page;
+            case "toggle" -> options.getOrDefault(params[0], false);
+            case "onChange" -> { listeners.put((String) params[0], (Runnable) params[1]); yield null; }
+            default -> throw new AssertionError(method);
+        });
+        var addon = new ArcFixAddon();
+        var context = stub(AddonContext.class, (self, method, params) -> settings);
+        var executor = ArcDiagnostics.class.getDeclaredField("IO");
+        executor.setAccessible(true);
+        var io = (ExecutorService) executor.get(null);
+        int saved = 0;
+        for (boolean old : new boolean[]{true, false}) {
+            rows.clear(); buttons.clear(); reports.clear();
+            options.put("dumpReport", old);
+            addon.enable(context);
+            if (buttons.size() != 1 || reports.size() != 1 || listeners.containsKey("dumpReport"))
+                throw new AssertionError("Expected one button and one live status, no toggle listener");
+            ArcBridge.setDiagnostics(false, "all", 15, old);
+            check(io, exports, saved);
+            for (int click = 0; click < 2; click++) {
+                buttons.getFirst().run();
+                ArcBridge.setDiagnostics(false, "all", 15, false);
+                ArcBridge.setDiagnostics(false, "all", 15, true);
+                check(io, exports, ++saved);
+                String result = reports.getFirst().get().toString();
+                if (!result.contains("id=" + saved + " saved") || !result.contains("Zomboid/viewpoint-arc-report-")) throw new AssertionError(result);
+            }
+            if (old) addon.disable();
+        }
+        if (rows.size() != 15) throw new AssertionError("Expected 5 status and 10 GPU rows: " + rows.size());
+        if (!ArcConfig.showStatusToast) throw new AssertionError("Toast not initialized");
+
+        String home = System.getProperty("user.home");
+        System.setProperty("user.home", exports.resolve("missing").toString());
+        buttons.getFirst().run();
+        check(io, exports, saved);
+        if (!reports.getFirst().get().toString().contains("failed stage=")) throw new AssertionError("Missing I/O status");
+        System.setProperty("user.home", home);
+        buttons.getFirst().run();
+        check(io, exports, saved + 1);
+
+        GpuTelemetry.checkConflicts();
+        ArcConfig.debugLog = true;
+        GpuTelemetry.tick(true);
+        expect("None detected", rows.get(8));
+        expect("Off", rows.get(9));
+        options.put("fullGpuTelemetry", true);
+        listeners.get("fullGpuTelemetry").run();
+        GpuTelemetry.publish(1, "PDH", 8143, 12118, 6043, 48.9, 48.2);
+        for (int i = 0; i < 5; i++) expect(ArcBridge.statusLine(), rows.get(i));
+        String[] keys = {"renderer", "family", "driver", "conflicts", "vram", "gameVram", "load", "gameLoad", "source", "peaks"};
+        for (int i = 0; i < keys.length; i++) expect(ArcBridge.gpuValue(keys[i]), rows.get(i + 5));
+        expect("6043 MiB", rows.get(10));
+        GpuTelemetry.publish(1, "PDH", 8500, 12118, 6200, 62, 53);
+        expect("6200 MiB", rows.get(10));
+        expect("53.0%", rows.get(12));
+        options.put("showStatusToast", false);
+        listeners.get("showStatusToast").run();
+        if (ArcConfig.showStatusToast) throw new AssertionError("Toast did not turn off");
+        expect("53.0%", rows.get(12));
+        options.put("fullGpuTelemetry", false);
+        listeners.get("fullGpuTelemetry").run();
+        expect("Off", rows.get(10));
+        options.put("fullGpuTelemetry", true);
+        listeners.get("fullGpuTelemetry").run();
+        // Even a quick off/on between two worker ticks must discard the previous sample and peaks.
+        expect("N/A", rows.get(10));
+        GpuTelemetry.tick(true);
+        GpuTelemetry.publish(1, "PDH", 3000, 12118, 2000, 21, 12);
+        expect("3000 MiB card, 2000 MiB game, 21.0%", rows.get(14));
+        addon.disable();
+        GpuTelemetry.tick(true);
+        expect("Off", rows.get(12));
+        // Validate the real schema -> HostPage publication, queued dispatch and value refresh.
+        var schema = viewpoint.addons.settings.SettingsSchema.parse(Files.readString(Path.of(args[0])));
+        var names = schema.defs().stream().map(def -> def.name()).toList();
+        if (names.contains("dumpReport")) throw new AssertionError("legacy command in current schema");
+        var type = Class.forName("viewpoint.addons.settings.HostPage");
+        var ctor = type.getDeclaredConstructors()[0];
+        ctor.setAccessible(true);
+        var host = (viewpoint.addons.settings.HostPage)ctor.newInstance("addon.intel_arc_fix.", names, (Runnable)() -> {},
+                (java.util.function.Consumer<Runnable>)Runnable::run);
+        AddonSettings live = stub(AddonSettings.class, (self, method, params) -> switch (method.getName()) {
+            case "page" -> host;
+            case "toggle" -> false;
+            case "onChange" -> null;
+            default -> throw new AssertionError(method);
+        });
+        addon.enable(stub(AddonContext.class, (self, method, params) -> live));
+        int button = -1, result = -1, tabs = 0;
+        for (int i=0; i<host.layout().size(); i++) {
+            var item = host.layout().get(i);
+            switch (item.kind().name()) {
+                case "TAB" -> tabs++;
+                case "BUTTON" -> { if (button>=0 || !item.text().equals("Capture & export report")) throw new AssertionError(item); button = i; }
+                case "VALUE" -> { if (item.text().equals("Report")) result = i; }
+            }
+        }
+        if (tabs != 5 || button<0 || result<0) throw new AssertionError(host.layout());
+        var frame = type.getDeclaredMethod("frame",long.class);
+        frame.setAccessible(true);
+        long now = System.nanoTime();
+        host.open();
+        frame.invoke(host,now);
+        check(io,exports,saved+1);
+        host.press(button);
+        host.press(button); // Viewpoint coalesces same-frame clicks.
+        frame.invoke(host,now+200_000_000L);
+        check(io,exports,saved+2);
+        // HostPage refreshes at most every 100 ms and only within one second of open().
+        for (int i=3;i<=8 && !host.value(result).contains("saved");i++) {
+            host.open();
+            frame.invoke(host,now+i*100_000_000L);
+        }
+        if (!host.value(result).contains("saved")) throw new AssertionError(host.value(result));
+        addon.disable();
+        System.out.println("PASS: HostPage layout, press, frame dispatch, duplicate suppression and result");
+        var legacy = viewpoint.addons.settings.SettingsSchema.parse(Files.readString(Path.of(args[1])));
+        List<String> commands = new ArrayList<>();
+        SettingsPage oldPage = stub(SettingsPage.class,(self,method,params) -> {
+            if (method.getName().equals("button")) throw new NoSuchMethodError();
+            if (method.getName().equals("setting")) {
+                if (legacy.find((String)params[0])==null) throw new AssertionError(params[0]);
+                if (params[0].equals("dumpReport")) commands.add((String)params[0]);
+            }
+            return self;
+        });
+        options.put("dumpReport",true);
+        AddonSettings oldSettings = stub(AddonSettings.class,(self,method,params) -> switch(method.getName()) {
+            case "page" -> oldPage;
+            case "onChange" -> { listeners.put((String)params[0],(Runnable)params[1]); yield null; }
+            case "toggle" -> options.getOrDefault(params[0],false);
+            default -> throw new AssertionError(method);
+        });
+        addon.enable(stub(AddonContext.class,(self,method,params) -> oldSettings));
+        if (commands.size()!=1) throw new AssertionError(commands);
+        check(io,exports,saved+2);
+        for (boolean flag : new boolean[]{false,true}) {
+            options.put("dumpReport",flag);
+            listeners.get("dumpReport").run();
+            ArcBridge.setDiagnostics(false,"all",15,flag);
+        }
+        check(io,exports,saved+3);
+        addon.disable();
+        System.out.println("PASS: legacy schema, saved ON and rising edge without duplicate polling");
+        System.out.println("PASS: five status rows and ten live GPU readings without client Lua");
+    }
+
+    private static void check(ExecutorService io, Path exports, int count) throws Exception {
+        io.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        try (var files = Files.list(exports)) {
+            var list = files.toList();
+            if (list.size() != count) throw new AssertionError(list);
+            for (Path file : list) if (!file.toString().endsWith(".txt") || !Files.readString(file).contains("capture=skipped"))
+                throw new AssertionError("Missing or truncated report");
+        }
+    }
+
+    private static void expect(String expected, Supplier<?> row) {
+        Object value = row.get();
+        if (!expected.equals(value)) throw new AssertionError(expected + " != " + value);
+    }
+}

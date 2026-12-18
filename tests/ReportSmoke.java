@@ -1,0 +1,122 @@
+package viewpoint_arc017;
+
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/** Exercise the real asynchronous UTF-8 export in a disposable home, with no GL, native ImGui or PDH. */
+public final class ReportSmoke {
+    private static Field field(Class<?> type, String key) throws Exception {
+        var f = type.getDeclaredField(key);
+        f.setAccessible(true);
+        return f;
+    }
+
+    private static void expect(String text, String... values) {
+        for (String value : values) if (!text.contains(value)) throw new AssertionError("Missing: " + value);
+    }
+
+    private static String export(Path dir, String name) throws Exception {
+        String scope = name.equals("error") ? "C:\\Users\\TestUser\\Zomboid\\Saves" : "all";
+        ArcBridge.setDiagnostics(false, scope, 15, false);
+        ArcBridge.setDiagnostics(false, scope, 15, true);
+        if (Capture.captureArmed) Capture.pending.expire(System.nanoTime() + 2_100_000_000L);
+        var io = (ExecutorService) field(ArcDiagnostics.class, "IO").get(null);
+        io.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        try (var files = Files.newDirectoryStream(dir, "viewpoint-arc-report-*.txt")) {
+            var iterator = files.iterator();
+            if (!iterator.hasNext()) throw new AssertionError("No export: " + name);
+            Path file = iterator.next();
+            if (iterator.hasNext()) throw new AssertionError("Duplicate export: " + name);
+            String text = Files.readString(Files.move(file, dir.resolve(name + ".txt")));
+            expect(text, "[GPU / Driver]", "[GPU]", "[Telemetry]", "[Active Settings]", "[Per-Patch Hit Counters]", "Load order:");
+            expect(text, "[One-Frame Capture]", "[Viewpoint Runtime]", "[Shadow Cascade FBOs]", "[Vehicles / SSBO / MDI]", "[Surface / G-buffer]");
+            if (text.contains(System.getProperty("user.home")) || text.contains("TestUser") || text.contains("123456789") || text.contains("987654321"))
+                throw new AssertionError("Private data in report");
+            return text;
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path home = Path.of(System.getProperty("user.home"));
+        if (!home.getFileName().toString().startsWith("work-")) throw new AssertionError("Run via scripts/build.ps1 in a disposable home");
+        Path dir = Files.createDirectories(home.resolve("Zomboid"));
+        if (args.length > 0) {
+            expect(export(dir, "inactive"), "ArcFrame: INACTIVE · " + args[0], "Telemetry: disabled");
+            System.out.println("PASS: export without startup worker, " + args[0]);
+            return;
+        }
+        Main.main(args);
+        String b580 = "Intel(R) Arc(TM) B580 Graphics";
+        field(ArcGpu.class, "vendor").set(null, "Intel");
+        field(ArcGpu.class, "renderer").set(null, b580);
+        field(ArcGpu.class, "glVersion").set(null, "4.6.0 - Build 32.0.101.9261");
+        field(ArcGpu.class, "adapter").set(null, ArcGpu.identify("Intel", b580));
+        field(ArcGpu.class, "probed").setBoolean(null, true);
+        field(FrameStreamSync.class, "bufferField").set(null, field(ArcGpu.class, "maxFragUnits"));
+        ArcDiagnostics.onFrameEnd();
+        ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
+        GpuTelemetry.setEnabled(true);
+        String source = "PDH / GL LUID 0x9c51";
+        GpuTelemetry.publish(0x9c51, source, 8143, 12118, 6043, 62, 53);
+        GpuTelemetry.publish(0x9c51, source, 7300, 12118, 5100, 48.9, 41.5);
+        var sample = GpuTelemetry.snapshot(System.nanoTime());
+        String fresh = export(dir, "fresh");
+        expect(fresh, "GL_VENDOR: Intel", "GL_RENDERER: " + b580, "GL_VERSION: 4.6.0 - Build 32.0.101.9261",
+                "Model: B580", "Series: B-series (Battlemage)", "ArcFrame: ACTIVE · OK · B580 · Battlemage",
+                "None detected", "other patches may be present", "Source / LUID: " + source, "Sample age:",
+                "card 7300 / 12118 MiB; game 5100 MiB", "card 48.9%; game 41.5%", sample.peaks(), "Peak window:",
+                "saved pointer nonzero", "native context unverified");
+        if (field(GpuTelemetry.class, "latest").get(null) != sample || field(GpuTelemetry.class, "requestedAt").getLong(null) != 0)
+            throw new AssertionError("Export triggered sampling");
+        field(GpuTelemetry.class,"latest").set(null,new GpuTelemetry.Snapshot(System.nanoTime()-4_000_000_000L,source,
+                sample.vram(),sample.gameVram(),sample.load(),sample.gameLoad(),sample.peaks(),sample.peakStart(),true,7300,12118,5100));
+        String stale=export(dir,"stale");
+        expect(stale,"[Memory Diagnostics]","N/A (Stale sample)");
+        if (stale.contains("7300 /")) throw new AssertionError("stale memory");
+        Class.forName("viewpoint.platform.ImGuiFrame").getMethod("afterApproval").invoke(null);
+        field(GpuTelemetry.class, "latest").set(null, GpuTelemetry.Snapshot.empty("Counters unavailable: IllegalStateException"));
+        String unavailable = export(dir, "unavailable");
+        expect(unavailable, "Telemetry: unavailable (Counters unavailable: IllegalStateException)", "saved pointer zero");
+        GpuTelemetry.publish(0x9c51, "PDH error 0x42", -1, 12118, -1, -1, -1);
+        expect(export(dir, "error"), "Telemetry: unavailable (PDH error 0x42)");
+        GpuTelemetry.publish(0xabcd, "PDH / DXGI name, LUID 0xabcd", 512, -1, -1, 0, -1);
+        expect(export(dir, "partial"), "LUID 0xabcd", "card 512 / N/A MiB; game N/A", "card 0.0%; game N/A",
+                "Sampled peaks: 512 MiB card, N/A game, 0.0% card load");
+        GpuTelemetry.setEnabled(false);
+        ArcConfig.enabled = false;
+        String off = export(dir, "off");
+        expect(off, "Telemetry: disabled", "ArcFrame: INACTIVE · enabled=false");
+        ArcConfig.enabled = true;
+        for (String code : new String[]{"A750", "A770"}) {
+            String name = "Intel(R) Arc(TM) " + code + " Graphics";
+            field(ArcGpu.class, "renderer").set(null, name);
+            field(ArcGpu.class, "adapter").set(null, ArcGpu.identify("Intel", name));
+            expect(export(dir, code), "Model: " + code, "Series: A-series (Alchemist)", "Telemetry: disabled");
+        }
+        GpuTelemetry.setEnabled(true);
+        field(ArcGpu.class, "renderer").set(null, "Intel Arc Graphics");
+        field(ArcGpu.class, "adapter").set(null, ArcGpu.identify("Intel", "Intel Arc Graphics"));
+        String waiting = export(dir, "waiting");
+        expect(waiting, "Model: unknown", "Series: Arc (series unknown)", "Telemetry: waiting");
+        for (String text : new String[]{unavailable, off, waiting}) {
+            if (text.contains("7300 /") || text.contains("48.9%") || text.contains("Sampled peaks:")) throw new AssertionError("Old data");
+        }
+        String[] classes = {"viewpoint_arcpatch.Main", "arc_a750_stream.Main", "ars.opengl.fix.OpenGLFix"};
+        for (int mask=1; mask<8; mask++) {
+            for (int i=0;i<3;i++) {
+                Path resource = home.resolve(classes[i].replace('.','/') + ".class");
+                Files.createDirectories(resource.getParent());
+                Files.deleteIfExists(resource);
+                if ((mask & (1<<i)) != 0) Files.createFile(resource);
+            }
+            String conflict = export(dir, "markers-" + mask);
+            expect(conflict, "ArcFrame: CONFLICT", "hook execution unverified");
+            for (int i=0;i<3;i++) if (conflict.contains(classes[i]) != ((mask & (1<<i))!=0)) throw new AssertionError(mask);
+            if (conflict.contains("active hook")) throw new AssertionError("Unverified hook");
+        }
+        System.out.println("PASS: cached B580 report, unknown model, disabled, unavailable, partial, missing context and classpath evidence");
+    }
+}

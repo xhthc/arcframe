@@ -34,19 +34,55 @@ function Run([string]$Executable, [string[]]$Arguments) {
 
 $hookSources = @(Get-ChildItem (Join-Path $src 'src') -Filter '*.java' -File -Recurse | Sort-Object FullName | ForEach-Object FullName)
 $addonSources = @(Get-ChildItem (Join-Path $src 'src_addon') -Filter '*.java' -File -Recurse | Sort-Object FullName | ForEach-Object FullName)
+if ((Select-String -LiteralPath $addonSources -Pattern '@(viewpoint\.api\.lua\.)?LuaExport\b' -Quiet) -and
+    (Get-Content -LiteralPath (Join-Path $addonDir 'addon.properties')) -cnotcontains 'permissions=lua') {
+    throw 'Lua exports require permissions=lua in addon.properties.'
+}
 Run javac (@('--release','21','-encoding','UTF-8','-cp',$cp,'-d',$hookClasses) + $hookSources)
-Run javac (@('--release','21','-encoding','UTF-8','-cp',$cp,'-d',$addonClasses) + $addonSources)
+Run javac (@('--release','21','-encoding','UTF-8','-cp',($deps[2] + [IO.Path]::PathSeparator + $hookClasses),'-d',$addonClasses) + $addonSources)
 # Preserve the ZIP entry timestamps of the two JARs used in the B580 run.
 Run jar @('--create','--file',$hookJar,'--date=2026-12-17T18:13:30Z','--manifest',(Join-Path $PSScriptRoot 'hooks.mf'),'-C',$hookClasses,'.')
 Run jar @('--create','--file',$addonJar,'--date=2026-12-16T04:41:10Z','--manifest',(Join-Path $PSScriptRoot 'addon.mf'),'-C',$addonClasses,'.')
-Run javac @('--release','21','-encoding','UTF-8','-cp',$hookJar,'-d',$testClasses,(Join-Path $root 'tests/FrameIntervalsSmoke.java'),(Join-Path $root 'tests/CompatibilitySmoke.java'))
+$panelCp = @($hookJar, $addonJar, $deps[2]) -join [IO.Path]::PathSeparator
+$testSources = @(Get-ChildItem (Join-Path $root 'tests') -Filter '*Smoke.java' -File | Sort-Object FullName | ForEach-Object FullName)
+$abiCp = @($testClasses,$hookJar,$addonJar,$cp) -join [IO.Path]::PathSeparator
+Run javac (@('--release','21','-encoding','UTF-8','-cp',$abiCp,'-d',$testClasses) + $testSources)
 Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.FrameIntervalsSmoke')
 Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.CompatibilitySmoke')
+Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.GpuDiagnosticsSmoke')
+Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.PatchStatusSmoke')
+$panelHome = New-Item -ItemType Directory -Path (Join-Path $work 'panel-home')
+# A host without SettingsPage.button needs a declared toggle. Current HostPage auto-publishes
+# every declared key, so keep this compatibility schema outside the 0.1.7.2 package.
+$schema = Join-Path $addonDir 'settings.properties'
+$legacy = Join-Path (New-Item -ItemType Directory -Force -Path (Join-Path $root 'build/legacy')) 'settings.properties'
+[IO.File]::WriteAllText($legacy, [IO.File]::ReadAllText($schema) + @'
+
+dumpReport.type=toggle
+dumpReport.label=Queue a new viewpoint-arc-report-*.txt (toggle ON to dump)
+dumpReport.default=false
+dumpReport.apply=live
+dumpReport.lua=true
+'@)
+Run java @("-Duser.home=$($panelHome.FullName)",'-cp',($testClasses + [IO.Path]::PathSeparator + $panelCp),'viewpoint_arc017.PanelSmoke',$schema,$legacy)
+Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.StatusToastSmoke')
+$fixtures = Join-Path $work 'fixtures'
+Run javac (@('--release','21','-encoding','UTF-8','-d',$fixtures) + @(Get-ChildItem (Join-Path $root 'tests/fixtures') -Filter '*.java' -File | ForEach-Object FullName))
+Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.LoadOrderSmoke',$fixtures,$deps[2])
+$reportCp = @($fixtures, $testClasses, $hookJar, $work) -join [IO.Path]::PathSeparator
+Run java @("-Duser.home=$work",'-cp',$reportCp,'viewpoint_arc017.ReportSmoke','Viewpoint not on classpath')
+Run java @("-Duser.home=$work",'-cp',($reportCp + [IO.Path]::PathSeparator + $deps[2]),'viewpoint_arc017.ReportSmoke')
+$capture = Join-Path $work 'capture'
+Run javac (@('--release','21','-encoding','UTF-8','-cp',(@($fixtures,$hookJar) -join [IO.Path]::PathSeparator),'-d',$capture) + @(Get-ChildItem (Join-Path $root 'tests/capture') -Filter '*.java' -File | ForEach-Object FullName))
+Run java @("-Duser.home=$capture",'-cp',(@($capture,$fixtures,$hookJar,$deps[2]) -join [IO.Path]::PathSeparator),'viewpoint_arc017.OneFrameCaptureSmoke')
+$abiJar = Join-Path $work 'abi-test.jar'
+Run jar @('--create','--file',$abiJar,'--manifest',(Join-Path $root 'tests/abi.mf'),'-C',$testClasses,'.')
+Run java @("-Duser.home=$work","-javaagent:$abiJar",'-cp',(@($testClasses,$hookJar,$cp) -join [IO.Path]::PathSeparator),'viewpoint_arc017.HookAbiSmoke',$addonJar)
 
 foreach ($path in @("$version/icon.png","$version/poster.png",'common/icon.png','common/poster.png',"$version/media/viewpoint/addons/intel-arc-fix/icon.png")) {
     $asset = if ($path.EndsWith('/poster.png')) { 'assets/poster.png' } else { 'assets/logo.png' }
     Copy-Item -LiteralPath (Join-Path $root $asset) -Destination (Join-Path $mod $path)
 }
-$zip = Join-Path $root 'build/ArcFrame-42.23.0-preview.zip'
+$zip = Join-Path $root 'build/ArcFrame-1.1.0-dev-42.23.0.zip'
 Compress-Archive -LiteralPath $mod -DestinationPath $zip -Force
 Get-FileHash -LiteralPath $zip

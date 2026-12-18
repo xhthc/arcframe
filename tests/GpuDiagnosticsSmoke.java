@@ -1,0 +1,92 @@
+package viewpoint_arc017;
+
+import java.util.Locale;
+
+public final class GpuDiagnosticsSmoke {
+    private static void check(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+
+    private static void models(ArcGpu.Family family, String... names) {
+        for (String name : names) {
+            var gpu = ArcGpu.identify("INTEL", "Intel(R) Arc(TM) " + name + " Graphics");
+            check(gpu.family() == family && gpu.model().equals(name), name + ": " + gpu);
+            check(gpu.label().equals(name + " · " + family.label) && gpu.statusLabel().startsWith(name + " · "), "label: " + name);
+            check(gpu.family().isArc(), name + " bypassed intelOnly");
+        }
+    }
+
+    public static void main(String[] args) {
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        models(ArcGpu.Family.A, "A310", "A310 LP", "A380", "A580", "A750", "A770",
+                "A350M", "A370M", "A530M", "A550M", "A570M", "A730M", "A770M",
+                "A310E", "A350E", "A370E", "A380E", "A580E", "A750E", "A760A",
+                "Pro A30M", "Pro A40", "Pro A50", "Pro A60", "Pro A60M");
+        models(ArcGpu.Family.B, "B570", "B580", "Pro B50", "Pro B60", "Pro B65", "Pro B65 Super", "Pro B70");
+        models(ArcGpu.Family.XE_LPG_PLUS, "130T", "140T");
+        models(ArcGpu.Family.XE2, "130V", "140V");
+        models(ArcGpu.Family.XE3, "B370", "B390", "Pro B370", "Pro B390");
+        check(ArcGpu.identify("Intel", "Intel® Arc™ a770 8GB").model().equals("A770"), "8 GB");
+        check(ArcGpu.identify("Intel", "Intel(R) Arc(TM) A770 16GB").model().equals("A770"), "16 GB");
+        check(ArcGpu.identify("Intel", "Arc Graphics 140V").family() == ArcGpu.Family.XE2, "model after Graphics");
+        check(ArcGpu.identify("Intel", "Arc Alchemist").family() == ArcGpu.Family.A, "Alchemist");
+        check(ArcGpu.identify("Intel", "Arc Battlemage").family() == ArcGpu.Family.B, "Battlemage");
+        check(ArcGpu.identify("Intel", "Arc Pro A40M").family() == ArcGpu.Family.A, "legacy Pro A40M string");
+        for (String name : new String[]{"Arc Graphics", "Arc A780", "Arc B999", "Arc A7700", "Arc XB580", "Arc B580 A750", "Arc A380 A750", "Arc A750 Battlemage"}) {
+            var gpu = ArcGpu.identify("Intel", name);
+            check(gpu.family() == ArcGpu.Family.ARC && gpu.model().isEmpty(), name);
+        }
+        check(ArcGpu.identify("NVIDIA", "Intel Arc A750").family() == ArcGpu.Family.OTHER, "vendor gate");
+        check(ArcGpu.identify("Intel", "UHD Graphics").family() == ArcGpu.Family.OTHER, "UHD");
+        check(ArcGpu.identify("Intel", "Graphics Architecture A750").family() == ArcGpu.Family.OTHER, "require the Arc brand");
+        check(ArcGpu.identify(null, null).family() == ArcGpu.Family.UNKNOWN, "no context");
+        check(ArcGpu.Family.ARC.isArc() && !ArcGpu.Family.UNKNOWN.isArc() && !ArcGpu.Family.OTHER.isArc(), "intelOnly");
+        check(!ArcGpu.isAlchemist() && !ArcGpu.isBattlemage(), "no probe on worker");
+
+        long luid = 0x8000000112345678L;
+        String adapter = "luid_0x80000001_0x12345678_phys_0";
+        String first = "pid_42_" + adapter + "_eng_0_engtype_3D";
+        var engines = new GpuTelemetry.Engines(luid, 42);
+        engines.add("pid_42_luid_0x00000000_0x12345678_phys_0_eng_0_engtype_3D", 99);
+        engines.add(first, Double.NaN);
+        engines.add(first, -1);
+        check(engines.card() < 0 && engines.game() < 0, "missing counters are not idle");
+        engines.add("pid_420_" + adapter + "_eng_0_engtype_3D", 35);
+        check(engines.game() < 0, "PID must match exactly");
+        engines.add(first, 20);
+        engines.add("pid_42_" + adapter + "_eng_1_engtype_Copy", 45);
+        check(engines.card() == 55 && engines.game() == 45, "sum by engine, then choose busiest");
+        engines.add(first + "#1", 30);
+        check(engines.card() == 85 && engines.game() == 50, "multiple instances of the same game engine");
+        engines.add("pid_72_" + adapter + "_eng_1_engtype_Copy", 70);
+        check(engines.card() == 100, "bounded percentage");
+        var idle = new GpuTelemetry.Engines(0x9c51, 42);
+        idle.add("pid_42_luid_0x00000000_0x00009c51_phys_0_eng_0_engtype_3D", 0);
+        check(idle.card() == 0 && idle.game() == 0, "idle GPU, lower-case LUID");
+        check(GpuTelemetry.percent(-1).equals("N/A") && GpuTelemetry.percent(2.5).equals("2.5%"), "percent formatting");
+        check(GpuTelemetry.memory(0, 8192).equals("0 / 8192 MiB"), "idle dedicated VRAM");
+        check(GpuTelemetry.memory(-1, 8192).equals("N/A / 8192 MiB"), "unknown usage");
+        check(GpuTelemetry.memory(-1, -1).equals("N/A"), "unknown capacity");
+        GpuTelemetry.setEnabled(true);
+        GpuTelemetry.publish(luid, "PDH", 5100, 8192, 3900, 42, 17);
+        check(GpuTelemetry.value("gameVram").equals("3900 MiB"), "game memory in UI");
+        check(GpuTelemetry.value("vram").equals("5100 / 8192 MiB"), "card memory in UI");
+        check(GpuTelemetry.value("load").equals("42.0%") && GpuTelemetry.value("gameLoad").equals("17.0%"), "separate load");
+        GpuTelemetry.publish(luid, "PDH", 4700, 8192, -1, 21, -1);
+        var current = GpuTelemetry.snapshot(System.nanoTime());
+        check(current.gameVram().equals("N/A") && current.gameLoad().equals("N/A"), "no reuse of missing readings");
+        check(current.peaks().contains("5100 MiB") && current.peaks().contains("42.0%"), "peaks survive subsequent samples");
+        check(GpuTelemetry.snapshot(current.at() + 4_000_000_000L).load().equals("N/A"), "stale reading");
+        var stale = new java.io.StringWriter();
+        GpuTelemetry.writeReport(new java.io.PrintWriter(stale), current.at() + 3_000_000_001L);
+        check(stale.toString().strip().equals("Telemetry: unavailable (Stale sample)"), "stale export: " + stale);
+        check(GpuTelemetry.checkConflicts().equals("None detected"), "clean test classpath");
+        check(GpuTelemetry.conflictNames(false).isEmpty(), "menu check");
+        check(GpuTelemetry.conflictNames(true) == null, "entry requires a fresh check");
+        GpuTelemetry.tick(false);
+        check(GpuTelemetry.conflictNames(true).isEmpty(), "check runs even before the GPU probe");
+        GpuTelemetry.conflictNames(false);
+        check(GpuTelemetry.conflictNames(true) == null, "do not reuse a previous visit");
+        System.out.println("PASS: Arc families, adapter/PID isolation, busiest engine, unavailable and stale readings, peaks");
+    }
+}

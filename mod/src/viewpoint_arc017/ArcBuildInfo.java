@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 final class ArcBuildInfo {
     private static final Pattern WINDOWS_BUILD = Pattern.compile("\\b[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+\\b");
     static final String UNKNOWN = "unavailable";
+    static final String MISSING = "viewpoint.Main not on classpath";
     static volatile String patchSha = UNKNOWN;
     static volatile String viewpointSha = UNKNOWN;
 
@@ -21,24 +22,18 @@ final class ArcBuildInfo {
     // Called on the diagnostics worker, not on the render thread.
     static void collect() {
         patchSha = shaOf(Main.class);
-        viewpointSha = ViewpointJar.SHA;
+        if (ArcCompatibility.status() == ArcCompatibility.Status.BASELINE_42_22) viewpointHash();
     }
 
     static String viewpointHash() {
-        return ViewpointJar.SHA;
-    }
-
-    private static final class ViewpointJar {
-        static final String SHA = hash();
-
-        private static String hash() {
-            try {
-                Class<?> upstream = Class.forName("viewpoint.Main", false, Main.class.getClassLoader());
-                return shaOf(upstream);
-            } catch (ClassNotFoundException | LinkageError ignored) {
-                return UNKNOWN;
-            }
+        try {
+            viewpointSha = shaOf(Class.forName("viewpoint.Main", false, Main.class.getClassLoader()));
+        } catch (ClassNotFoundException missing) {
+            viewpointSha = MISSING;
+        } catch (RuntimeException | LinkageError unavailable) {
+            viewpointSha = UNKNOWN;
         }
+        return viewpointSha;
     }
 
     private static String shaOf(Class<?> type) {

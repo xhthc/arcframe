@@ -7,6 +7,9 @@ public final class Patch_ArcSafeFrameGeneration {
     @Patch.OnEnter(skipOn = true)
     public static boolean enter() {
         // False is the skipped boolean method's default return. No native FG is opened.
-        return ArcConfig.arcSafe();
+        boolean armed = Capture.captureArmed;
+        boolean skipped = ArcConfig.arcSafe();
+        if (armed && skipped) Capture.post(true);
+        return skipped;
     }
 }

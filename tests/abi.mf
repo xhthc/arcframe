@@ -1,0 +1,2 @@
+Premain-Class: viewpoint_arc017.HookAbiSmoke
+Can-Redefine-Classes: true

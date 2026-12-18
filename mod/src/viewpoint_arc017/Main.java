@@ -1,7 +1,15 @@
 package viewpoint_arc017;
 
 public final class Main {
+    public static void onViewpointStartup() {
+        if (ArcCompatibility.retryMissing()) main(null);
+    }
+
     public static void main(String[] args) {
+        if (ArcCompatibility.status() == ArcCompatibility.Status.VIEWPOINT_MISSING) {
+            System.out.println("[ArcFrame] inactive: viewpoint.Main not on classpath; deferring SHA check until Viewpoint starts");
+            return;
+        }
         if (!ArcCompatibility.supported()) {
             System.out.println("[Viewpoint ArcB580] " + ArcBridge.compatibilityStatus());
             return;

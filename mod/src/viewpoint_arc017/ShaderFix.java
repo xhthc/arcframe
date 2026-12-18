@@ -62,11 +62,41 @@ public final class ShaderFix {
 
     private ShaderFix() {}
 
+    private static final String[] TARGETS = {"epipolar.glsl", "model skinning", "model.vert guard", "shadow.vert guard",
+            "mesh.vert guard", "upscale_inputs.frag", "tessellation control", "tessellation evaluation"};
+    private static final String[] last = new String[TARGETS.length];
+    private static final boolean[] warned = new boolean[TARGETS.length];
+
+    private static synchronized void observed(int id, boolean enabled, boolean applied, boolean present) {
+        last[id] = !enabled ? "DISABLED" : applied ? "APPLIED" : present ? "ALREADY PRESENT" : "PATTERN MISMATCH";
+        if (enabled && !applied && !present && !warned[id]) {
+            warned[id] = true;
+            ArcDiagnostics.IO.execute(() -> System.out.println("[ArcFrame] shader pattern mismatch (session): " + TARGETS[id]));
+        }
+    }
+
+    static synchronized String[] snapshot() {
+        String[] result = last.clone();
+        for (int i=0;i<result.length;i++) if (result[i]==null) {
+            boolean enabled = i==0 ? ArcConfig.epipolarFix : i>=6 ? ArcConfig.tessellationFix : ArcConfig.modelSkinFix;
+            result[i] = enabled && ArcConfig.isEnabled() ? "NOT SEEN" : "DISABLED";
+        }
+        return result;
+    }
+
+    static void report(java.io.PrintWriter w, String[] states) {
+        w.println("\n[Shader Patch Verification]");
+        if (states==null) { w.println("unavailable (snapshot failed)"); return; }
+        w.println("Last source observation per target, session only; may predate pack switch. APPLIED verifies text replacement only.");
+        for (int i=0;i<TARGETS.length;i++) w.println(TARGETS[i] + "=" + states[i]);
+    }
+
     public static String patchShader(String path, String source) {
         if (!ArcConfig.isEnabled() || source == null || source.isEmpty()) {
             return source;
         }
         String out = source;
+        boolean epipolarChanged = false, upscaleChanged = false;
 
         if (ArcConfig.epipolarFix && ((path != null && path.contains("epipolar.glsl"))
                 || (out.contains("epiPlace") && out.contains("int sample")))) {
@@ -74,6 +104,7 @@ public final class ShaderFix {
             fixed = EPI_USE.matcher(fixed).replaceAll("float(sampleIndex)");
             if (!fixed.equals(out)) {
                 out = fixed;
+                epipolarChanged = true;
                 ArcDiagnostics.hit(ArcDiagnostics.P_SHADER_EPIPOLAR);
                 if (!loggedEpipolar) {
                     loggedEpipolar = true;
@@ -123,6 +154,7 @@ public final class ShaderFix {
             String fixed = out.replace(UPSCALE_OLD, UPSCALE_NEW);
             if (!fixed.equals(out)) {
                 out = fixed;
+                upscaleChanged = true;
                 ArcDiagnostics.hit(ArcDiagnostics.P_SHADER_UPSCALE_GUARD);
                 if (!loggedUpscaleGuard) {
                     loggedUpscaleGuard = true;
@@ -131,11 +163,22 @@ public final class ShaderFix {
             }
         }
 
+        String file = path == null ? "" : path.substring(Math.max(path.lastIndexOf('/'),path.lastIndexOf('\\'))+1);
+        if (file.equals("epipolar.glsl") || source.contains("epiPlace") && source.contains("int sample"))
+            observed(0,ArcConfig.epipolarFix,epipolarChanged,source.contains("int sampleIndex"));
+        if (file.equals("model.vert") || source.contains("void skin(int palette, out vec4 r0, out vec4 r1, out vec4 r2)") && source.contains("uPalettes[at]"))
+            observed(1,ArcConfig.modelSkinFix,!source.contains(SKIN_NEW) && out.contains(SKIN_NEW),source.contains(SKIN_NEW));
+        int guard = switch (file) { case "model.vert" -> 2; case "shadow.vert" -> 3; case "mesh.vert" -> 4; default -> -1; };
+        if (guard>=0) observed(guard,ArcConfig.modelSkinFix,!source.contains(VERTEX_GUARD) && out.contains(VERTEX_GUARD),source.contains("isnan(gl_Position.x)"));
+        if (file.equals("upscale_inputs.frag")) observed(5,ArcConfig.modelSkinFix,upscaleChanged,source.contains("isnan(fragDepth)"));
         return out;
     }
 
     public static String patchTessellation(String source, int patchId) {
+        int target = patchId==ArcDiagnostics.P_TESS_CTRL ? 6 : 7;
         if (!ArcConfig.isEnabled() || !ArcConfig.tessellationFix || source == null || !source.contains("#version 330")) {
+            if (source != null && !source.isBlank()) observed(target, ArcConfig.isEnabled() && ArcConfig.tessellationFix,
+                    false,source.contains("#version 400 core"));
             return source;
         }
         String out = TESS_EXT.matcher(source).replaceAll("");
@@ -147,6 +190,7 @@ public final class ShaderFix {
                 System.out.println("[Viewpoint ArcB580] Upgraded Iris tessellation shader to #version 400 core for Intel Arc");
             }
         }
+        observed(target,true,!out.equals(source),false);
         return out;
     }
 }

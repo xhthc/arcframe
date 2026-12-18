@@ -34,6 +34,7 @@ public final class ArcConfig {
     public static volatile boolean modelSkinFix = true;
 
     public static volatile boolean debugLog = false;
+    static boolean showStatusToast;
     public static volatile String debugScope = "all";
     public static volatile int debugIntervalSec = 15;
 
@@ -42,6 +43,12 @@ public final class ArcConfig {
     }
 
     private ArcConfig() {}
+
+    // Viewpoint owns these live options. Keep them off until the add-on is enabled.
+    public static void setDisplay(boolean toast, boolean telemetry) {
+        showStatusToast = toast;
+        GpuTelemetry.setEnabled(telemetry);
+    }
 
     public static boolean arcSafe() {
         return safeAtBoot && ArcCompatibility.supported();

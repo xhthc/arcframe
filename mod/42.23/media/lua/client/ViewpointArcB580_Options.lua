@@ -83,6 +83,7 @@ end
 if Events then
     if Events.OnGameBoot then Events.OnGameBoot.Add(syncToJava) end
     if Events.OnMainMenuEnter then Events.OnMainMenuEnter.Add(syncToJava) end
+    if Events.OnFETick then Events.OnFETick.Add(onTick) end
     if Events.OnTickEvenPaused then
         Events.OnTickEvenPaused.Add(onTick)
     elseif Events.OnTick then
