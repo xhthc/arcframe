@@ -6,12 +6,9 @@
 
 ArcFrame is an unofficial Intel Arc compatibility patch for [Project Viewpoint](https://steamcommunity.com/sharedfiles/filedetails/?id=3809306528), the 3D renderer for Project Zomboid. It fixes shader compilation errors and adds OpenGL synchronization.
 
-| Download | When to use it |
-|---|---|
-| [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) or [stable 1.0.0 ZIP](https://github.com/xhthc/arcframe/releases/tag/v1.0.0-pz42.23.0-vp0.1.7.2) | Regular play on Project Zomboid 42.23.0. Enable only one copy. |
-| [1.1.0-dev diagnostics preview](https://github.com/xhthc/arcframe/releases/tag/v1.1.0-dev-pz42.23.0-vp0.1.7.2) | Check patch status, view GPU readings or [capture a frame](#capture-a-frame) for a bug report. |
+[Stable release 1.1.0](https://github.com/xhthc/arcframe/releases/tag/v1.1.0-pz42.23.0-vp0.1.7.2) adds GPU diagnostics and [one-frame capture](#capture-a-frame) for testing on Intel Arc cards.
 
-**Arc A750 and A770:** I haven't worked on rendering fixes for either card. This preview includes no fixes for missing vehicle bodies, walls, floors or ceilings. A report from a clean setup will help narrow down where the geometry disappears.
+**Alchemist (A750/A770):** 1.1.0 includes no rendering fixes for these cards yet. Missing car bodies, walls, floors and ceilings remain open. We need clean 1.1.0 reports with other rendering patches disabled.
 
 [Installation](#installation) · [Changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md) · [Roadmap](#roadmap) · [Report a bug](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
 
@@ -23,7 +20,7 @@ ArcFrame [checks the SHA-256 of `Viewpoint.jar`](mod/src/viewpoint_arc017/ArcCom
 
 | GPU | Status | What we know |
 |---|---|---|
-| B580 (Battlemage) | Tested in game | 3D worked in single-player and multiplayer on Windows driver `32.0.101.9261`. An earlier `1.1.0-dev` build exported 2D and 3D reports, including G-buffer samples, unit 41, three cascade FBOs and vehicle buffer bindings. The latest two reporting fixes passed offline tests. |
+| B580 (Battlemage) | Tested in game | 3D worked in single-player and multiplayer on Windows driver `32.0.101.9261`. An earlier preview exported 2D and 3D reports, including G-buffer samples, unit 41, three cascade FBOs and vehicle buffer bindings. |
 | B570 (Battlemage) | Untested | ArcFrame recognizes the model. We still need an in-game report. |
 | A750 (Alchemist) | Awaiting a clean report | Players reported missing vehicle bodies, walls, floors and ceilings. The logs for drivers `9175` and `9261` also showed a local copy of ArcPatch. |
 | A770 (Alchemist) | Awaiting a clean report | Players reported nearby surfaces disappearing with shadows on. We have no original log or frame capture yet. |
@@ -33,25 +30,25 @@ On the B580, both the standard Steam launch and **Alternate Launch** reached Vie
 
 > **Disable other rendering patches before starting the game.** Remove Viewpoint ArcPatch (`3822444851`), Arc A750 Stream Fix (`3851236258`) and ArsOpenGLFix (`3816745766`) from the active mod list.
 >
-> In B580 tests with Viewpoint `0.1.7.2`, the `CascadeLayer.copyTo` hook in ArcPatch `1.0.0` caused sun shadows to flicker on walls and floors. Stream Fix rotated 256 MiB buffers every few seconds and the process's committed memory grew. ArcFrame `1.1.0-dev` warns when it finds these classes. It doesn't disable any patch.
+> In B580 tests with Viewpoint `0.1.7.2`, the `CascadeLayer.copyTo` hook in ArcPatch `1.0.0` caused sun shadows to flicker on walls and floors. Stream Fix rotated 256 MiB buffers every few seconds and the process's committed memory grew. ArcFrame `1.1.0` warns when it finds these classes. It doesn't disable any patch.
 
 ## Installation
 
 1. Install [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853) and [Project Viewpoint](https://steamcommunity.com/sharedfiles/filedetails/?id=3809306528).
-2. Choose the Workshop copy or install a release ZIP as described below. For the diagnostics preview, disable the Workshop copy and use `ArcFrame-1.1.0-dev-42.23.0.zip`. The ZIP includes both JARs, settings and mod metadata. The separate JARs are for verification.
+2. Install [ArcFrame-1.1.0-42.23.0.zip](https://github.com/xhthc/arcframe/releases/download/v1.1.0-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.0-42.23.0.zip) or use the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) copy when available. Enable only one copy. The ZIP includes both JARs, settings and mod metadata. The separate JARs are for verification.
 3. Enable **ZombieBuddy → Project Viewpoint → ArcFrame** in that order. Restart the game and review the ZombieBuddy and Viewpoint prompts. Viewpoint may show `Amber` because the add-on calls the companion Java patch.
 
 For a manual install, close the game and move any older local `Viewpoint_ArcB580_017` folder out of `%USERPROFILE%\Zomboid\mods`. Extract the ZIP into that `mods` folder or run [scripts/install.ps1](scripts/install.ps1) from the repository root:
 
 ```powershell
-powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFrame-1.1.0-dev-42.23.0.zip"
+powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFrame-1.1.0-42.23.0.zip"
 ```
 
 Use `-WhatIf` to preview the destination or `-Sha256 <hash>` with the ZIP hash from `SHA256SUMS.txt`. The installer won't overwrite an existing local copy. The folder and mod ID stay `Viewpoint_ArcB580_017` for existing profiles and saves.
 
-## Diagnostics in 1.1.0-dev
+## Diagnostics in 1.1.0
 
-Open **Viewpoint → Settings → Advanced → Addons → ArcFrame**. Early `1.0.0` packages called this page **Intel Arc Fix & Diagnostics**.
+Open **Viewpoint → Settings → Advanced → Addons → ArcFrame**. **Diagnostics → Build SHA** shows `1.1.0` and the first 12 digits of the loaded patch JAR's SHA-256.
 
 ### Capture a frame
 
@@ -59,11 +56,11 @@ Open **Viewpoint → Settings → Advanced → Addons → ArcFrame**. Early `1.0
 2. Click **Diagnostics → Capture & export report** once. You can leave debug logging and full GPU telemetry off.
 3. Wait for `saved` in **Report**. Open the named `viewpoint-arc-report-*.txt` file in `%USERPROFILE%\Zomboid`.
 
-In 3D, ArcFrame samples the next world frame. `complete` means the requested measurements were collected. A complete report can still show a rendering error. `partial` lists the first missing measurement. In 2D you get a basic report.
+In 3D, ArcFrame samples the next world frame. `complete` means the requested measurements were collected. A complete report can still show a rendering error. For `partial`, see **Capture Completeness** for all recorded reasons. In 2D you get a basic report.
 
-For walls and floors, the TXT summarizes depth and albedo at up to nine points after `SurfacePass.gbuffer`. It also shows the first nonzero wall or floor binding on unit 41 (`uFloorPages`) and the depth attachments of three shadow framebuffers.
+For walls and floors, the TXT summarizes depth and albedo at up to nine points after `SurfacePass.gbuffer`. It records the first nonzero binding on unit 41 (`uFloorPages`) separately for walls and floors, plus the depth attachments of three shadow framebuffers.
 
-For vehicles, the report shows how many models passed each selection step and checks up to four indirect commands from the first run. It records SSBO 8/9, `GL_DRAW_INDIRECT_BUFFER` and vertex binding 6 before the expected draw. These checks can't tell which pixels the GPU ultimately displayed.
+For vehicles, the report shows how many models passed each selection step. ArcFrame checks up to 16 indirect commands across up to eight runs on the CPU. It records SSBO 8/9, `GL_DRAW_INDIRECT_BUFFER` and vertex binding 6 before the expected draw. These checks can't tell which pixels the GPU ultimately displayed.
 
 Manual capture reads GL error flags and can briefly stall the frame. Use the CPU intervals **before** capture for timing comparisons. The capture hooks add no diagnostic GL calls to ordinary frames. ArcFrame checks cascade framebuffers when Viewpoint creates or resizes them.
 
@@ -79,14 +76,13 @@ Use the [bug report form](https://github.com/xhthc/arcframe/issues/new?template=
 
 ### GPU and patch status
 
-**Patch status** appears on every tab and for four seconds on entering 3D. You can turn off the notification in **General**.
+Every tab shows **Patch status** and **Other patches**. A `WARNING` in **Other patches** means ArcFrame found a known class on the classpath. It can't tell whether that patch ran. You can turn off the four-second 3D entry notification in **General**.
 
 | Status | Meaning |
 |---|---|
-| `ACTIVE · OK` | ArcFrame recognized the Arc family, verified the FrameStream layout, observed a hook and found none of the three known patches. |
+| `ACTIVE · OK` | ArcFrame recognized the Arc family, verified the FrameStream layout and observed a hook. |
 | `WAITING 3D` | The patch is waiting for 3D or a check named in the status line. |
 | `BYPASSED` | The `intelOnly` filter applies or FrameStream sync is off. |
-| `CONFLICT` | A known class is on the classpath. This doesn't tell us whether its hooks ran. |
 | `INACTIVE` | The status line names the failed check or disabled setting. |
 
 The **GPU** tab shows the OpenGL renderer, Arc family, driver and known conflicts. **Enable full GPU telemetry** defaults to off. On Windows it shows dedicated VRAM, busiest-engine load and sampled peaks for the adapter and the game. `N/A` means the reading is unavailable. Export uses cached readings.
@@ -117,17 +113,7 @@ If the driver reports only `Intel Arc Graphics`, the status stays yellow: `ACTIV
 
 ## Roadmap
 
-`1.0.0` is the stable release. `1.1.0-dev` adds the diagnostics above. It also fixes false `partial` reports for free `FloorSlices` slots and freezes patch counters so the next frame can't change them during export.
-
-### Before 1.1.0
-
-- [ ] Prevent a second `glFinish` if the first call throws. Report GL wait failures separately from FrameStream layout errors.
-- [ ] Check the wall and floor bindings on unit 41 separately.
-- [ ] Check CPU commands across several vehicle runs, with a fixed limit and no extra GL calls.
-- [ ] Show the loaded patch JAR's short SHA-256 on the Diagnostics tab.
-- [ ] On B580, test active sun shadows (`sunStrength > 0.02`, `frameSun=true`) and the panel after a multiplayer Lua reset.
-
-### 1.1.x and 1.2.0
+On B580, we still need to check active sun shadows (`sunStrength > 0.02`, `frameSun=true`) and the panel after a multiplayer Lua reset.
 
 For `1.1.x`, the first step is to collect A750 and A770 captures without other rendering patches. For missing vehicle bodies on A750, we'll check the draw commands and buffer bindings. For walls and floors on either card, we'll compare the texture arrays, G-buffer and shadow cascades with sun shadows on and off. We haven't selected a workaround.
 
@@ -146,6 +132,6 @@ powershell -NoProfile -File .\scripts\build.ps1 `
   -ViewpointJar "C:\path\to\Viewpoint.jar"
 ```
 
-The script builds both JARs from [mod/](mod/), runs the [offline Java tests](tests/README.md) and writes `build/ArcFrame-1.1.0-dev-42.23.0.zip`. Run `lua tests/SettingsSyncSmoke.lua` separately with Lua 5.1.
+The script builds both JARs from [mod/](mod/), runs the [offline Java tests](tests/README.md) and writes `build/ArcFrame-1.1.0-42.23.0.zip`. Run `lua tests/SettingsSyncSmoke.lua` separately with Lua 5.1.
 
 ArcFrame is a community project. It has no affiliation with Intel, The Indie Stone, Project Viewpoint or ZombieBuddy.

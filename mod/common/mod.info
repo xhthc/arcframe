@@ -1,6 +1,6 @@
 name=ArcFrame - Intel Arc Fix for Viewpoint
 id=Viewpoint_ArcB580_017
-description=ArcFrame 1.1.0-dev diagnostics preview for Project Zomboid 42.23.0 and Project Viewpoint 0.1.7.2. No A750 or A770 rendering fixes in this build.
+description=ArcFrame 1.1.0 adds Intel Arc GPU diagnostics and one-frame TXT export for Project Zomboid 42.23.0 and Project Viewpoint 0.1.7.2. No A750 or A770 rendering fixes yet.
 description=
 description=- Fixes epipolar.glsl compilation ('sample' keyword), Iris tessellation (#version 400 core), FrameStream SSBO/indirect sync + wrap fence, and Intel Arc GPU barriers across shadows, car lamps, sky/clouds, and terrain.
 description=- Preserves native Viewpoint 0.1.7 shadows & 192 texture units (replaces outdated 0.1.6.1 Arc patches).

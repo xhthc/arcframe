@@ -1,17 +1,20 @@
-## ArcFrame 1.1.0-dev (diagnostics preview)
+## ArcFrame 1.1.0
 
 Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4
 
-I haven't worked on rendering fixes for the Intel Arc A750 or A770. This build includes no fixes for missing vehicle bodies, walls, floors or ceilings on those cards.
+1.1.0 adds GPU diagnostics and one-frame capture for testing on Intel Arc cards. It includes no rendering fixes for Alchemist (A750/A770) yet. Missing car bodies, walls, floors and ceilings remain open pending clean 1.1.0 reports without other rendering patches.
 
-- Diagnostics → Capture & export report saves one TXT and shows the filename or the reason it failed. In 3D it records one frame: the G-buffer, shadow cascade attachments, vehicle commands and buffer bindings, CPU timings and FrameStream waits. In 2D it saves a basic report. A capture can briefly stall the frame and consumes GL error flags.
+- Diagnostics → Capture & export report saves one TXT and shows the filename or the reason it failed. In 3D it records one frame, including CPU timings and FrameStream waits. In 2D it saves a basic report. A capture can briefly stall the frame and consumes GL error flags.
+- Surface checks sample the G-buffer, inspect three shadow cascade FBOs and record wall and floor bindings separately on texture unit 41. Vehicle checks record buffer bindings and validate up to 16 indirect commands across up to eight runs on the CPU.
 - Free slots in FloorSlices now count as free. They no longer trigger a false `partial` report. The header, pass counts and per-patch counters use the same snapshot, even if another frame starts before the file is written.
 - Each tab shows patch status. A four-second notification appears on entering 3D. Turn it off in General. The panel reads the Java patch directly, so it can work without the client Lua script.
-- The GPU tab identifies Arc models and generations. Optional Windows telemetry shows dedicated VRAM, busiest-engine load and peaks for the adapter and the game. It defaults to off. Export uses cached readings.
+- The GPU tab identifies the Intel Arc model and series. Optional Windows PDH telemetry shows dedicated VRAM, busiest-engine load and peaks for the adapter and the game. It defaults to off. Export uses cached readings.
+- Diagnostics → Build SHA shows the version and the first 12 digits of the loaded patch JAR's SHA-256.
+- FrameStreamSync attempts the `glFinish` fallback only once per failed wait, even if it throws. AddonSync reads settings as a group. A `ConcurrentModificationException` leaves the previous settings intact until the next sync.
 - ArcFrame warns when it finds ArcPatch, StreamFix or ArsOpenGLFix on the classpath. The warning doesn't disable any patch.
 - If ZombieBuddy loads ArcFrame first, ArcFrame retries the Viewpoint SHA-256 check at Viewpoint startup. Missing classes, unreadable hashes and mismatches have separate status messages.
 
-An earlier 1.1.0-dev build exported 2D and 3D reports on B580 (Windows driver 32.0.101.9261). The FloorSlices and counter fixes passed offline tests. Active sun shadows and the panel after a multiplayer Lua reset still need in-game checks.
+An earlier preview exported 2D and 3D reports on B580 (Windows driver 32.0.101.9261). Active sun shadows and the panel after a multiplayer Lua reset still need in-game checks.
 
 ## 2026-12-17 — Project Zomboid 42.23.0 preview
 
