@@ -413,6 +413,18 @@ public final class PatchStatusSmoke {
         expect("WAITING 3D · no hook yet", ArcBridge.status(supported, true, B, true, false, ""));
         ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
         expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
+        int savedFailures = ArcConfig.failedGroups();
+        Field baseline = field(ArcBridge.class, "hitsBeforeView");
+        long savedBaseline = baseline.getLong(null);
+        try {
+            ArcConfig.disableGroup(ArcConfig.GRP_WORLD, new IllegalStateException("glMemoryBarrier"));
+            expect("DEGRADED · world barriers failed", ArcBridge.status(supported, true, B, true, false, ""));
+            ArcConfig.disableGroup(ArcConfig.GRP_FRAMESTREAM, new IllegalStateException("glFenceSync"));
+            expect("INACTIVE · FrameStream failed", ArcBridge.status(supported, true, B, true, false, ""));
+        } finally {
+            field(ArcConfig.class, "failedGroups").setInt(null, savedFailures);
+            baseline.setLong(null, savedBaseline);
+        }
         ArcConfig.frameStreamSync = false;
         expect("BYPASSED · FrameStream sync off", ArcBridge.status(supported, true, B, true, false, "StreamFix"));
         testBuildSha();

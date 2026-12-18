@@ -5,6 +5,7 @@ import java.lang.reflect.Method;
 import java.util.ConcurrentModificationException;
 import java.util.Locale;
 import java.util.Map;
+import java.util.StringJoiner;
 import me.zed_0xff.zombie_buddy.Exposer;
 
 @Exposer.LuaClass(name = "ArcB580Bridge")
@@ -277,9 +278,10 @@ public final class ArcBridge {
     static String status(ArcCompatibility.Status build, boolean in3D, ArcGpu.Adapter gpu,
                          boolean layoutKnown, boolean layoutFailed, String conflicts) {
         long hits = ArcDiagnostics.count(ArcDiagnostics.P_WORLD_FINISH) + ArcDiagnostics.count(ArcDiagnostics.P_FRAMESTREAM_PUT);
-        if (build.supported && (!in3D || !ArcConfig.enabled || !ArcConfig.frameStreamSync)) hitsBeforeView = hits;
+        if (build.supported && (!in3D || !ArcConfig.enabled || !ArcConfig.frameStreamSync
+                || ArcConfig.groupFailed(ArcConfig.GRP_FRAMESTREAM))) hitsBeforeView = hits;
         return status(build, in3D, gpu, layoutKnown, layoutFailed, conflicts, hits > hitsBeforeView, false,
-                ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.frameStreamSync);
+                ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.frameStreamSync, ArcConfig.failedGroups());
     }
 
     static boolean hookSeen(long[] hits) {
@@ -289,14 +291,27 @@ public final class ArcBridge {
     static String reportStatus(boolean in3D, String conflicts, boolean hookSeen) {
         return reportStatus(ArcCompatibility.status(), in3D, ArcGpu.detected(), FrameStreamSync.layoutKnown(),
                 FrameStreamSync.layoutFailed(), conflicts, hookSeen,
-                ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.frameStreamSync);
+                ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.frameStreamSync, ArcConfig.failedGroups());
     }
 
     static String reportStatus(ArcCompatibility.Status build, boolean in3D, ArcGpu.Adapter gpu,
                                boolean layoutKnown, boolean layoutFailed, String conflicts, boolean hookSeen,
-                               boolean enabled, boolean intelOnly, boolean frameStreamSync) {
+                               boolean enabled, boolean intelOnly, boolean frameStreamSync, int failedGroups) {
         return status(build, in3D, gpu, layoutKnown, layoutFailed, conflicts, hookSeen, true,
-                enabled, intelOnly, frameStreamSync);
+                enabled, intelOnly, frameStreamSync, failedGroups);
+    }
+
+    static String failedGroupNames(int mask) {
+        if (mask == 0) return "none";
+        var names = new StringJoiner(", ");
+        if ((mask & (1 << ArcConfig.GRP_FRAMESTREAM)) != 0) names.add("FrameStream");
+        if ((mask & (1 << ArcConfig.GRP_SHADOWS)) != 0) names.add("shadows");
+        if ((mask & (1 << ArcConfig.GRP_LAMPS)) != 0) names.add("lamps");
+        if ((mask & (1 << ArcConfig.GRP_SKY)) != 0) names.add("sky");
+        if ((mask & (1 << ArcConfig.GRP_WORLD)) != 0) names.add("world");
+        if ((mask & (1 << ArcConfig.GRP_POST)) != 0) names.add("post");
+        if ((mask & (1 << ArcConfig.GRP_COMPUTE)) != 0) names.add("compute");
+        return names.toString();
     }
 
     static String otherPatches(String conflicts) {
@@ -313,7 +328,8 @@ public final class ArcBridge {
 
     private static String status(ArcCompatibility.Status build, boolean in3D, ArcGpu.Adapter gpu,
                                  boolean layoutKnown, boolean layoutFailed, String conflicts, boolean hookSeen,
-                                 boolean includeConflicts, boolean enabled, boolean intelOnly, boolean frameStreamSync) {
+                                 boolean includeConflicts, boolean enabled, boolean intelOnly, boolean frameStreamSync,
+                                 int failedGroups) {
         if (!build.supported) return switch (build) {
             case VIEWPOINT_MISSING -> "INACTIVE · Viewpoint not on classpath";
             case VIEWPOINT_UNAVAILABLE -> "INACTIVE · Viewpoint SHA unavailable";
@@ -323,6 +339,8 @@ public final class ArcBridge {
         };
         if (!enabled) return "INACTIVE · enabled=false";
         if (layoutFailed) return "INACTIVE · FrameStream layout failed";
+        if ((failedGroups & (1 << ArcConfig.GRP_FRAMESTREAM)) != 0) return "INACTIVE · FrameStream failed";
+        if (failedGroups != 0) return "DEGRADED · " + failedGroupNames(failedGroups) + " barriers failed";
         if (includeConflicts && conflicts != null && !conflicts.isEmpty()) return "CONFLICT · " + conflicts;
         if (intelOnly && gpu != null && gpu.family() == ArcGpu.Family.OTHER) return "BYPASSED (GL) · intelOnly: non-Arc";
         if (!frameStreamSync) return "BYPASSED · FrameStream sync off";

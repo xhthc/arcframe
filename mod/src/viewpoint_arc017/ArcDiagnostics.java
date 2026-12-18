@@ -246,7 +246,7 @@ public final class ArcDiagnostics {
             int maxFragUnits, int maxCombinedUnits,
             boolean layoutKnown, boolean layoutFailed, boolean addonSyncOk,
             boolean enabled, boolean intelOnly, boolean suppressWarning, boolean corpseNpeFix,
-            boolean frameStreamSync, int ringSizeMiB,
+            boolean frameStreamSync, int ringSizeMiB, int failedGroups,
             boolean shadowBarriers, boolean carLampBarriers, boolean skyCloudBarriers,
             boolean worldBarriers, boolean postBarriers, boolean computeBarriers,
             boolean disableFrameBetween, boolean arcSafe,
@@ -273,7 +273,7 @@ public final class ArcDiagnostics {
                     vendor, renderer, glVersion, limits, maxFragUnits, maxCombinedUnits,
                     FrameStreamSync.layoutKnown(), FrameStreamSync.layoutFailed(), ArcBridge.addonSyncOk(),
                     ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.suppressWarning, ArcConfig.corpseNpeFix,
-                    ArcConfig.frameStreamSync, ArcConfig.ringSizeMiB,
+                    ArcConfig.frameStreamSync, ArcConfig.ringSizeMiB, ArcConfig.failedGroups(),
                     ArcConfig.shadowBarriers, ArcConfig.carLampBarriers, ArcConfig.skyCloudBarriers,
                     ArcConfig.worldBarriers, ArcConfig.postBarriers, ArcConfig.computeBarriers,
                     ArcConfig.disableFrameBetween, ArcConfig.arcSafe(),
@@ -282,8 +282,9 @@ public final class ArcDiagnostics {
                     completedWaits, totalWait, maxWait, waits);
         }
 
-        boolean glActive() {
-            return enabled && build.supported && (!intelOnly || (gpu != null && gpu.family().isArc()));
+        boolean frameStreamActive() {
+            return enabled && build.supported && (!intelOnly || (gpu != null && gpu.family().isArc()))
+                    && frameStreamSync && !layoutFailed && (failedGroups & (1 << ArcConfig.GRP_FRAMESTREAM)) == 0;
         }
 
         String compatibilityDescription() {
@@ -461,7 +462,8 @@ public final class ArcDiagnostics {
         w.println("Model: " + (gpu == null || gpu.model().isEmpty() ? "unknown" : gpu.model()));
         w.println("Series: " + (gpu == null ? "unknown" : gpu.family().label));
         w.println("ArcFrame: " + ArcBridge.reportStatus(state.build, request.in3D, state.gpu, state.layoutKnown,
-                state.layoutFailed, conflicts, request.hookSeen, state.enabled, state.intelOnly, state.frameStreamSync));
+                state.layoutFailed, conflicts, request.hookSeen, state.enabled, state.intelOnly, state.frameStreamSync,
+                state.failedGroups));
         w.println("ArcFrame hits (session): world_finish=" + request.hits[P_WORLD_FINISH] + "; framestream:put=" + request.hits[P_FRAMESTREAM_PUT]);
         if (conflicts == null) w.println("Other patches on classpath: check unavailable");
         else if (conflicts.isEmpty()) w.println("Other patches on classpath: None detected (ArcPatch, StreamFix, ArsOpenGLFix only; other patches may be present)");
@@ -508,7 +510,8 @@ public final class ArcDiagnostics {
             w.println("Capabilities:    " + state.limits);
             w.println("Texture Units:   " + (state.maxFragUnits < 0 ? "N/A" : "frag=" + state.maxFragUnits + ", combined=" + state.maxCombinedUnits));
             w.println("Intel Arc Match: " + (state.probed && state.gpu != null ? state.gpu.family().isArc() : "N/A"));
-            w.println("GL Sync Active:  " + state.glActive() + " (configuration gate only)");
+            w.println("GL Sync Active:  " + state.frameStreamActive() + " (FrameStream gate only)");
+            w.println("Failed GL groups (session): " + ArcBridge.failedGroupNames(state.failedGroups));
             w.println("GL errors: no continuous polling; manual probes consume error flags (cannot restore)");
             w.println("Capacity: DXGI. Peaks cover sampled periods only. N/A means no valid counter.");
             w.println();

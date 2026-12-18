@@ -91,6 +91,7 @@ public final class ReportSmoke {
         Field fLastWait = field(ArcDiagnostics.class, "lastWait");
         boolean prevEnabled = ArcConfig.enabled;
         boolean prevFrameStreamSync = ArcConfig.frameStreamSync;
+        int prevFailedGroups = ArcConfig.failedGroups();
         int prevRingSizeMiB = ArcConfig.ringSizeMiB;
         boolean prevShadowBarriers = ArcConfig.shadowBarriers;
         String prevDebugScope = ArcConfig.debugScope;
@@ -126,6 +127,7 @@ public final class ReportSmoke {
                 ArcBridge.setDiagnostics(false, "all", 15, true);
                 if (Capture.captureArmed) Capture.pending.expire(System.nanoTime() + 2_100_000_000L);
                 // Mutate settings, wrap waits, and GPU metadata while IO is still blocked before writeReport executes.
+                ArcConfig.disableGroup(ArcConfig.GRP_WORLD, new IllegalStateException("glMemoryBarrier"));
                 ArcConfig.enabled = false;
                 ArcConfig.frameStreamSync = false;
                 ArcConfig.ringSizeMiB = 64;
@@ -187,7 +189,13 @@ public final class ReportSmoke {
                 if (it.hasNext()) throw new AssertionError("Duplicate export: unprobed-frozen");
                 unprobedFrozen = Files.readString(Files.move(file, dir.resolve("unprobed-frozen.txt")));
             }
+            expect(export(dir, "failed-world"), "ArcFrame: DEGRADED · world barriers failed",
+                    "Failed GL groups (session): world");
+            ArcConfig.disableGroup(ArcConfig.GRP_FRAMESTREAM, new IllegalStateException("glFenceSync"));
+            expect(export(dir, "failed-stream"), "ArcFrame: INACTIVE · FrameStream failed",
+                    "Failed GL groups (session): FrameStream, world", "GL Sync Active:  false", "frameStreamSync=true");
         } finally {
+            field(ArcConfig.class, "failedGroups").setInt(null, prevFailedGroups);
             ArcConfig.enabled = prevEnabled;
             ArcConfig.frameStreamSync = prevFrameStreamSync;
             ArcConfig.ringSizeMiB = prevRingSizeMiB;
@@ -210,6 +218,7 @@ public final class ReportSmoke {
             fLastWait.set(null, prevLastWait);
         }
         expect(frozen, "ArcFrame: ACTIVE · OK · B580 · Battlemage", "GL Sync Active:  true",
+                "Failed GL groups (session): none",
                 "GL_VENDOR: Intel", "GL_RENDERER: " + b580, "GL_VERSION: 4.6.0 - Build 32.0.101.9261",
                 "Driver build: 32.0.101.9261", "Capabilities:    arrayLayers=2048 ssboBindings=64 MDI=true copyImage=true",
                 "Texture Units:   frag=32, combined=192",
