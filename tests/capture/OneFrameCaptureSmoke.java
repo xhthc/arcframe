@@ -122,7 +122,8 @@ public class OneFrameCaptureSmoke {
         check(reads==18 && frame.instances.position()==2 && frame.commands.position()==10 && java.util.Collections.frequency(calls,"fence")==1);
         for (int i=8;i<=9;i++) for (int p=0x90D3; p<=0x90D5; p++)
             check(java.util.Collections.frequency(calls, (p==0x90D3 ? "i:" : "l:")+p+":"+i)==1);
-        check(calls.stream().noneMatch(s -> s.contains(":"+0x90D6+":")));
+        // Two page queries, six SSBO queries and four vertex binding queries, with no extras.
+        check(calls.stream().filter(s -> s.startsWith("i:") || s.startsWith("l:")).count()==12);
         check(java.util.Collections.frequency(calls,"get:"+0x8F43)==1 && java.util.Collections.frequency(calls,"i:"+0x8F4F+":6")==1);
         reset();
         id=begin(); FrameStreamSync.beforeReserve(32,4); finish(id);
@@ -304,9 +305,25 @@ public class OneFrameCaptureSmoke {
     static void floorPages() throws Exception {
         record Slices(java.util.List<int[]> arrays) {}
         record Ceilings(Slices[] groups) {}
-        record Floors(Ceilings ceilings) {}
-        var floors = new Floors(new Ceilings(new Slices[]{null, new Slices(lowArrays)}));
+        record Floors(Ceilings ceilings, Slices detail) {}
+        record Meshes(Floors floors) {}
+        var floors = new Floors(new Ceilings(new Slices[]{null, new Slices(lowArrays)}),
+                new Slices(java.util.List.of(new int[]{111,1,33})));
         check(SurfaceProbe.ceiling(floors,21) && !SurfaceProbe.ceiling(floors,23));
+        var meshes = new Meshes(floors);
+        for (boolean withFloor : new boolean[]{false,true}) {
+            reset();
+            long id=begin(); Capture.event(2,frame,0);
+            var probe=Capture.active().surface;
+            probe.bind(false,21,meshes);
+            check(!calls.contains("i:"+0x8C1D+":41"));
+            if (withFloor) probe.bind(false,111,meshes);
+            Capture.event(-2,null,0); finish(id);
+            report("pages-ceiling-"+withFloor, withFloor ? "floorBind.nonzero=1 zero=0" : "floorBind.unavailable (no call observed)",
+                    withFloor ? "uFloorPages floor requested ID=111 unit=41 actual=111 match=true inFloorSlices=true" :
+                    "uFloorPages floor unavailable (no nonzero bind observed)");
+            check(java.util.Collections.frequency(calls,"i:"+0x8C1D+":41") == (withFloor ? 1 : 0));
+        }
         // The recording driver always returns 111. Change live ownership after pass entry.
         int[] walls = (int[])FrameFields.get("render.Meshes","wallArrays");
         var detail = FrameFields.get(FrameFields.get("render.Meshes","floors"),"detail");
@@ -314,25 +331,26 @@ public class OneFrameCaptureSmoke {
         for (String mismatch : new String[]{"wall","floor","wall-array","floor-array","query"}) {
             reset();
             long id=begin(); Capture.event(2,frame,0);
-            boolean wall = mismatch.equals("wall"), floor = mismatch.equals("floor");
+            boolean wall = mismatch.equals("wall"), floor = mismatch.equals("floor"), query = mismatch.equals("query");
             boolean wallLive = !mismatch.equals("wall-array"), floorLive = !mismatch.equals("floor-array");
             walls[0] = wallLive ? 111 : 113;
             page[0] = floorLive ? 111 : 12;
             page[2] = 111; // unit 136 must not count as a page on unit 41
             Capture.event(10,null,0);
             Capture.event(10,null,floor ? 21 : 111);
-            if (mismatch.equals("query")) error=0x502;
+            if (query) error=0x502;
             Capture.event(11,null,wall ? 112 : 111);
             Capture.event(10,null,23); Capture.event(11,null,112);
             walls[0]=111; page[0]=12; page[2]=14;
             Capture.event(-2,null,0); finish(id);
-            report("pages-"+mismatch, "stateRestored=true", "wallBind.nonzero=2 zero=0 floorBind.nonzero=2 zero=1",
+            String text=report("pages-"+mismatch, "stateRestored=true", "wallBind.nonzero=2 zero=0 floorBind.nonzero=2 zero=1",
                     "uFloorPages floor requested ID="+(floor ? 21 : 111)+" unit=41 actual=111 match="+!floor+" inFloorSlices="+floorLive,
-                    mismatch.equals("query") ? "uFloorPages wall requested ID=111 unit=41 actual=unavailable (bind/query error 0x502)" :
+                    query ? "uFloorPages wall requested ID=111 unit=41 actual=unavailable (bind/query error 0x502)" :
                     "uFloorPages wall requested ID="+(wall ? 112 : 111)+" unit=41 actual=111 match="+!wall+" inWallArrays="+wallLive);
+            if (query) check(text.contains("capture=partial") && text.contains("reason=array binding query"));
             check(java.util.Collections.frequency(calls,"i:"+0x8C1D+":41")==2);
         }
-        System.out.println("PASS: independent first wall/floor unit 41, live page IDs, zero/repeat binds and query failure");
+        System.out.println("PASS: ceiling skip, independent first wall/floor unit 41, live page IDs, zero/repeat binds and query failure");
     }
 
     static void surfaces() throws Exception {
@@ -416,6 +434,7 @@ public class OneFrameCaptureSmoke {
         var out = new java.io.StringWriter(); probe.print(new java.io.PrintWriter(out));
         String text = out.toString();
         for (String value : expected) if (!text.contains(value)) throw new AssertionError("missing "+value+" in "+text);
+        if (text.contains("cmd0=") && text.contains("unavailable (invalid run layout or command bounds)")) throw new AssertionError(text);
         check(c.position()==cp && v.position()==vp && calls.size()==before && !text.contains("cmd4="));
     }
 
@@ -456,6 +475,26 @@ public class OneFrameCaptureSmoke {
         int[] layout={0,1,0,0,1,1,1,1,1,1};
         var batch=new Batch(2,layout,c,v,new Object[]{mesh,mesh},new int[]{-1,0},1);
         cpu(batch,"checkedRuns=2 checkedCommands=2 truncated=false runErrors=0 commandErrors=0 meshChecked=2", "examined=3 invalid=0");
+        for (int runs : new int[]{0,-1})
+            cpu(new Batch(runs,layout,c,v,null,null,0),"runValid=false sampled=0", "unavailable (invalid run layout or command bounds)",
+                    "checkedRuns=0 checkedCommands=0 truncated=false runErrors=1", "firstBadRun=0");
+        cpu(new Batch(1,new int[]{0,3,0,0,1},c,v,null,null,0),"runValid=false sampled=0", "checkedRuns=1 checkedCommands=0",
+                "command samples unavailable (invalid run layout or command bounds)", "firstBadRun=0");
+        layout[3]=1;
+        cpu(batch,"runValid=false sampled=2", "checkedRuns=2 checkedCommands=2 truncated=false runErrors=1 commandErrors=0",
+                "firstBadRun=0", "cmd0=[9,1,12,-4,0]");
+        layout[3]=0;
+        layout[2]=1;
+        cpu(batch,"firstBadCommand=0 run=0 reason=representative draw");
+        layout[2]=0;
+        c.put(6,0);
+        cpu(batch,"firstBadCommand=1 run=1 reason=instanceCount=0");
+        c.put(6,2);
+        batch.held[1]=null;
+        cpu(batch,"firstBadCommand=1 run=1 reason=held");
+        batch.held[1]=new Held(9,12,-4,1,new int[0],new int[]{21});
+        cpu(batch,"firstBadCommand=1 run=1 reason=LOD");
+        batch.held[1]=mesh;
         String[] fields={"count","instanceCount","firstIndex","baseVertex","baseInstance"};
         for (int i=0; i<fields.length; i++) {
             int old=c.get(5+i);
@@ -473,7 +512,7 @@ public class OneFrameCaptureSmoke {
         cpu(new Batch(Integer.MAX_VALUE,layout,c,v,null,null,0),"checkedRuns=0 checkedCommands=0 truncated=true runErrors=1");
         c.position(9);
         cpu(batch,"checkedRuns=0 checkedCommands=0 truncated=false runErrors=1");
-        System.out.println("PASS: second run layout, LOD, five command fields, packed record/slot, malformed prefixes");
+        System.out.println("PASS: invalid runs, bounded samples, held/LOD, representative draw, command fields, packed record/slot, malformed prefixes");
     }
 
     static void commands() throws Exception {

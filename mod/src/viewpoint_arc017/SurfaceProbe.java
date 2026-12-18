@@ -110,12 +110,15 @@ final class SurfaceProbe {
         return "false";
     }
 
-    void bind(boolean isWall, int id) {
-        if (isWall) { if (id == 0) wallZero++; else wall++; }
-        else { if (id == 0) floorZero++; else floor++; }
-        if (id == 0 || frame.glStopped || (isWall ? wallBinding : floorBinding) != NO_BIND) return;
-        Object live = get("render.Meshes",isWall ? "wallArrays" : "floors");
+    void bind(boolean isWall, int id) { bind(isWall,id,"render.Meshes"); }
+
+    void bind(boolean isWall, int id, Object meshes) {
+        if (id == 0) { if (isWall) wallZero++; else floorZero++; return; }
+        Object live = isWall ? null : get(meshes,"floors");
         if (!isWall && ceiling(live,id)) return;
+        if (isWall) wall++; else floor++;
+        if (frame.glStopped || (isWall ? wallBinding : floorBinding) != NO_BIND) return;
+        if (isWall) live = get(meshes,"wallArrays");
         String request = "requested ID=" + id + " unit=41 actual=";
         String binding = request + "unavailable (indexed texture query)";
         try {

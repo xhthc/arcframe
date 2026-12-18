@@ -281,7 +281,7 @@ final class VehicleProbe {
         if (cpuSeen) {
             w.println("runs=" + runs + " commands=" + commands + " instances=" + instances + " firstRun.first=" + first + " count=" + count
                     + " slots=" + slots + " runValid=" + runValid + " sampled=" + sampled + " omitted=" + Math.max(0,commands-sampled));
-            if (!runValid) w.println("unavailable (invalid run layout or command bounds)");
+            if (!runValid && sampled==0) w.println("command samples unavailable (invalid run layout or command bounds)");
             w.println("CPU checkedRuns=" + checkedRuns + " checkedCommands=" + checkedCommands + " truncated=" + truncated
                     + " runErrors=" + runErrors + " commandErrors=" + commandErrors + " meshChecked=" + meshChecked
                     + (truncated ? " limits(runs/commands/instancesPerCommand)="+RUN_LIMIT+"/"+COMMAND_LIMIT+"/"+INSTANCES_PER_COMMAND : "")
