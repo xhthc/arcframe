@@ -8,7 +8,7 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 
 **English** · [Русский](README.ru.md)
 
-[Release 1.1.1](https://github.com/xhthc/arcframe/releases/tag/v1.1.1-pz42.23.0-vp0.1.7.2) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Download ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.1-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.1-42.23.0.zip) · [What It Fixes](#what-arcframe-fixes-and-improves) · [Installation](#installation) · [Diagnostics](#diagnostics) · [Roadmap](#roadmap) · [Changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md) · [Report a bug](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
+[Release 1.1.1](https://github.com/xhthc/arcframe/releases/tag/v1.1.1-pz42.23.0-vp0.1.7.2) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Download ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.1-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.1-42.23.0.zip) · [What It Fixes](#what-arcframe-fixes-and-improves) · [Installation](#installation) · [Diagnostics](#diagnostics) · [Alchemist Notes](docs/ALCHEMIST_INVESTIGATION.md) · [Roadmap](#roadmap) · [Changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md) · [Report a bug](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
 
 </div>
 
@@ -17,6 +17,8 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 > The whole PC can freeze about 10 seconds into 3D, near the first `FrameStream` ring wrap on A750.
 > Walls, floors and ceilings can disappear with `igxehpgicd64.dll`. Car bodies remain unverified.
 > **If your PC froze, needed a hard reboot or lost video output, do not repeat the test.**
+>
+> [Alchemist investigation: ruled-out causes and active hypotheses](docs/ALCHEMIST_INVESTIGATION.md).
 
 ## Compatibility and GPU status
 
@@ -61,12 +63,12 @@ If GPU synchronization fails, 3D stays on. Reports identify the failed group and
 <details>
 <summary>Manual installation &amp; PowerShell installer</summary>
 
-Close the game. Move the old `Viewpoint_ArcB580_017` folder out of `%USERPROFILE%\Zomboid\mods`. The folder name and Mod ID stay the same for existing profiles and saves. Extract the release ZIP into `mods`. Both JARs are included.
+Close the game. In your Zomboid user directory, move the old `Viewpoint_ArcB580_017` folder out of `mods`. The folder name and Mod ID stay the same for existing profiles and saves. Extract the release ZIP into `mods`. Both JARs are included.
 
-Alternatively, run [scripts/install.ps1](scripts/install.ps1) from the repository root:
+Alternatively, put the ZIP in the repository root and run [scripts/install.ps1](scripts/install.ps1) there:
 
 ```powershell
-powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFrame-1.1.1-42.23.0.zip"
+powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.1-42.23.0.zip
 ```
 
 Add `-WhatIf` to preview the destination or `-Sha256 <hash>` to check the ZIP against its entry in `SHA256SUMS.txt`. The installer refuses to overwrite an existing copy.
@@ -79,7 +81,7 @@ Add `-WhatIf` to preview the destination or `-Sha256 <hash>` to check the ZIP ag
 
 1. Open **Viewpoint → Settings → Advanced → Addons → ArcFrame → Diagnostics**. Check for `Other patches: None detected` and `Build SHA: 1.1.1 · ae9fa1c5cbed`.
 2. With the problem visible in 3D, keep the camera still and rendering unpaused. Click **Capture & export report** once. Wait for `saved` in **Report**.
-3. Attach `viewpoint-arc-report-*.txt` from `%USERPROFILE%\Zomboid` and a screenshot from the same angle to a [GitHub bug report](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml). Include your GPU, driver, versions and game mode. Remove personal details before posting.
+3. Attach `viewpoint-arc-report-*.txt` from your Zomboid user directory and a screenshot from the same angle to a [GitHub bug report](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml). Include your GPU, driver, versions and game mode. Remove personal details before posting.
 
 If a car body is missing, say whether you can see the wheels and glass. If export fails, include the **Report** message, the time you clicked and the matching `[ArcFrame][Report]` lines from `DebugLog.txt`.
 
@@ -144,7 +146,7 @@ If the driver reports only `Intel Arc Graphics`, the status stays yellow: `ACTIV
 
 ### v1.2.x · Research
 
-**A750 / A770 (Alchemist, `igxehpgicd64.dll`).** Any workaround will apply only to Alchemist and leave B580 unchanged.
+**[A750 / A770](docs/ALCHEMIST_INVESTIGATION.md) (Alchemist, `igxehpgicd64.dll`).** Any workaround will apply only to Alchemist and leave B580 unchanged.
 
 - Find and fix the full-PC freeze near the first `FrameStream` wrap (`wraps=1`, about 10 seconds) without Stream Fix's memory growth. The cause is unknown.
 - Trace why `SurfacePass.gbuffer` samples are mostly empty before lighting and restore missing walls, floors and ceilings. Changing sun shadows didn't resolve the A750 issue.
@@ -165,13 +167,13 @@ Support newer Project Zomboid 42.x and Project Viewpoint builds after offline SH
 - `ArcFixAddon.jar` contains the [settings panel](mod/src_addon/arcfixaddon/ArcFixAddon.java). Viewpoint's allowlist limits it to `viewpoint.api.*`, approved JDK symbols and the companion JAR's `ArcBridge` and `ArcConfig`.
 - The [compatibility check](mod/src/viewpoint_arc017/ArcCompatibility.java) accepts the previously verified 0.1.7.1 JAR too. One-frame capture requires 0.1.7.2 with SHA-256 `5094c574ec906308dfdad8fbba67c63ba7dbbb2364f1647093fa43772082c485`.
 
-Use JDK 25 targeting Java 21, Lua 5.1 and your own client JARs. Run in a fresh copy of the repository:
+Use JDK 25 targeting Java 21 and Lua 5.1. In a fresh copy of the repository, set the three PowerShell variables to your client JAR paths and run:
 
 ```powershell
 powershell -NoProfile -File .\scripts\build.ps1 `
-  -GameJar "C:\path\to\projectzomboid.jar" `
-  -ZombieBuddyJar "C:\path\to\ZombieBuddy.jar" `
-  -ViewpointJar "C:\path\to\Viewpoint.jar"
+  -GameJar $gameJar `
+  -ZombieBuddyJar $zombieBuddyJar `
+  -ViewpointJar $viewpointJar
 lua tests/SettingsSyncSmoke.lua
 ```
 

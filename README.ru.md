@@ -8,7 +8,7 @@ ArcFrame — неофициальный патч для видеокарт Intel
 
 [English](README.md) · **Русский**
 
-[Релиз 1.1.1](https://github.com/xhthc/arcframe/releases/tag/v1.1.1-pz42.23.0-vp0.1.7.2) · [Мастерская Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Скачать ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.1-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.1-42.23.0.zip) · [Что исправляет](#что-исправляет-и-улучшает-arcframe) · [Установка](#установка) · [Диагностика](#диагностика) · [Планы](#планы-разработки) · [История изменений](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md) · [Сообщить об ошибке](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
+[Релиз 1.1.1](https://github.com/xhthc/arcframe/releases/tag/v1.1.1-pz42.23.0-vp0.1.7.2) · [Мастерская Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Скачать ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.1-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.1-42.23.0.zip) · [Что исправляет](#что-исправляет-и-улучшает-arcframe) · [Установка](#установка) · [Диагностика](#диагностика) · [Заметки по Alchemist](docs/ALCHEMIST_INVESTIGATION.ru.md) · [Планы](#планы-разработки) · [История изменений](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md) · [Сообщить об ошибке](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
 
 </div>
 
@@ -17,6 +17,8 @@ ArcFrame — неофициальный патч для видеокарт Intel
 > Примерно через 10 секунд в 3D может зависнуть весь ПК. На A750 это происходит около первого возврата `FrameStream` к началу буфера.
 > С `igxehpgicd64.dll` могут пропадать стены, пол и потолок. Отрисовку кузовов пока не проверили.
 > **Если ПК завис, потребовалась принудительная перезагрузка или пропал видеосигнал, не повторяйте тест.**
+>
+> [Исследование Alchemist: исключённые причины и рабочие гипотезы](docs/ALCHEMIST_INVESTIGATION.ru.md).
 
 ## Совместимость и видеокарты
 
@@ -61,12 +63,12 @@ ArcFrame — неофициальный патч для видеокарт Intel
 <details>
 <summary>Установка вручную и через PowerShell</summary>
 
-Закройте игру. Перенесите старую папку `Viewpoint_ArcB580_017` за пределы `%USERPROFILE%\Zomboid\mods`. Имя папки и Mod ID остались прежними для совместимости с профилями и сохранениями. Распакуйте ZIP из релиза в `mods`. Оба JAR уже в архиве.
+Закройте игру. В папке пользователя Zomboid перенесите старую папку `Viewpoint_ArcB580_017` за пределы `mods`. Имя папки и Mod ID остались прежними для совместимости с профилями и сохранениями. Распакуйте ZIP из релиза в `mods`. Оба JAR уже в архиве.
 
-Можно воспользоваться [scripts/install.ps1](scripts/install.ps1) из корня репозитория:
+Можно положить ZIP в корень репозитория и оттуда запустить [scripts/install.ps1](scripts/install.ps1):
 
 ```powershell
-powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFrame-1.1.1-42.23.0.zip"
+powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.1-42.23.0.zip
 ```
 
 Добавьте `-WhatIf`, чтобы посмотреть путь установки, или `-Sha256 <хеш>`, чтобы сверить ZIP со значением из `SHA256SUMS.txt`. Установщик не перезаписывает существующую копию.
@@ -79,7 +81,7 @@ powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFram
 
 1. Откройте **Viewpoint → Settings → Advanced → Addons → ArcFrame → Diagnostics**. Проверьте строки `Other patches: None detected` и `Build SHA: 1.1.1 · ae9fa1c5cbed`.
 2. Когда дефект виден в 3D, оставьте камеру на месте и не ставьте рендер на паузу. Один раз нажмите **Capture & export report**. Дождитесь `saved` в строке **Report**.
-3. Приложите `viewpoint-arc-report-*.txt` из `%USERPROFILE%\Zomboid` и скриншот с того же ракурса к [сообщению об ошибке на GitHub](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml). Укажите видеокарту, драйвер, версии игры и модов, режим игры. Перед публикацией уберите личные данные.
+3. Приложите `viewpoint-arc-report-*.txt` из папки пользователя Zomboid и скриншот с того же ракурса к [сообщению об ошибке на GitHub](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml). Укажите видеокарту, драйвер, версии игры и модов, режим игры. Перед публикацией уберите личные данные.
 
 Если пропал кузов, укажите, видны ли колёса и стёкла. Если экспорт не удался, приложите текст строки **Report**, время нажатия и соответствующие строки `[ArcFrame][Report]` из `DebugLog.txt`.
 
@@ -144,7 +146,7 @@ powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFram
 
 ### v1.2.x · Исследования
 
-**A750 / A770 (Alchemist, `igxehpgicd64.dll`).** Исправления затронут только Alchemist. На B580 рендер останется прежним.
+**[A750 / A770](docs/ALCHEMIST_INVESTIGATION.ru.md) (Alchemist, `igxehpgicd64.dll`).** Исправления затронут только Alchemist. На B580 рендер останется прежним.
 
 - Выяснить, почему весь ПК зависает около первого возврата `FrameStream` к началу буфера (`wraps=1`, примерно 10 секунд). Устранить зависание без роста расхода памяти, который наблюдали со Stream Fix.
 - Выяснить, почему большинство проб `SurfacePass.gbuffer` пусты до расчёта освещения, и вернуть стены, пол и потолок. Переключение солнечных теней на A750 не помогло.
@@ -165,13 +167,13 @@ powershell -NoProfile -File .\scripts\install.ps1 -ZipPath "C:\Downloads\ArcFram
 - `ArcFixAddon.jar` содержит [панель настроек](mod/src_addon/arcfixaddon/ArcFixAddon.java). Viewpoint разрешает аддону использовать `viewpoint.api.*`, проверенные элементы JDK и только два класса основного JAR: `ArcBridge` и `ArcConfig`.
 - [Проверку совместимости](mod/src/viewpoint_arc017/ArcCompatibility.java) проходит и ранее проверенный JAR 0.1.7.1. Для захвата кадра нужен 0.1.7.2 с SHA-256 `5094c574ec906308dfdad8fbba67c63ba7dbbb2364f1647093fa43772082c485`.
 
-Нужны JDK 25 с целевой версией Java 21, Lua 5.1 и ваши клиентские JAR. Запустите команды в свежей копии репозитория:
+Нужны JDK 25 с целевой версией Java 21 и Lua 5.1. В свежей копии репозитория задайте в трёх переменных PowerShell пути к вашим клиентским JAR и выполните команды:
 
 ```powershell
 powershell -NoProfile -File .\scripts\build.ps1 `
-  -GameJar "C:\path\to\projectzomboid.jar" `
-  -ZombieBuddyJar "C:\path\to\ZombieBuddy.jar" `
-  -ViewpointJar "C:\path\to\Viewpoint.jar"
+  -GameJar $gameJar `
+  -ZombieBuddyJar $zombieBuddyJar `
+  -ViewpointJar $viewpointJar
 lua tests/SettingsSyncSmoke.lua
 ```
 
