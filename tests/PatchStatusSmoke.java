@@ -21,7 +21,9 @@ public final class PatchStatusSmoke {
     }
 
     public static Object fakeSetting(String addonId, String key) {
-        if (fakePollMode == 1) throw new ConcurrentModificationException("simulated SettingsHub race");
+        if (fakePollMode == 1 && "ringSizeMiB".equals(key)) {
+            throw new ConcurrentModificationException("simulated mid-poll SettingsHub race");
+        }
         if (fakePollMode == 2) throw new IllegalStateException("simulated permanent ABI failure");
         return switch (key) {
             case "enabled", "intelOnly", "corpseNpeFix", "frameStreamSync", "shadowBarriers",
@@ -63,6 +65,8 @@ public final class PatchStatusSmoke {
         Field lastPoll = field(ArcBridge.class, "lastAddonPollMs");
         Field mCurrent = field(ArcBridge.class, "mAddonCurrent");
         Field mSetting = field(ArcBridge.class, "mAddonSetting");
+        Field diagInit = field(ArcBridge.class, "diagnosticsInitialized");
+        Field lastDump = field(ArcBridge.class, "lastDumpFlag");
 
         Object prevStatus = runtimeCurrent.get(null);
         boolean prevDone = lookupDone.getBoolean(null);
@@ -71,7 +75,28 @@ public final class PatchStatusSmoke {
         long prevPoll = lastPoll.getLong(null);
         Object prevCurrent = mCurrent.get(null);
         Object prevSetting = mSetting.get(null);
+        boolean prevDiagInit = diagInit.getBoolean(null);
+        boolean prevLastDump = lastDump.getBoolean(null);
+        int prevFakePollMode = fakePollMode;
+        boolean prevEnabled = ArcConfig.enabled;
+        boolean prevIntelOnly = ArcConfig.intelOnly;
+        boolean prevSuppressWarning = ArcConfig.suppressWarning;
+        boolean prevCorpseNpeFix = ArcConfig.corpseNpeFix;
+        boolean prevFrameStreamSync = ArcConfig.frameStreamSync;
         int prevRing = ArcConfig.ringSizeMiB;
+        boolean prevShadowBarriers = ArcConfig.shadowBarriers;
+        boolean prevCarLampBarriers = ArcConfig.carLampBarriers;
+        boolean prevSkyCloudBarriers = ArcConfig.skyCloudBarriers;
+        boolean prevWorldBarriers = ArcConfig.worldBarriers;
+        boolean prevPostBarriers = ArcConfig.postBarriers;
+        boolean prevComputeBarriers = ArcConfig.computeBarriers;
+        boolean prevDisableFrameBetween = ArcConfig.disableFrameBetween;
+        boolean prevEpipolarFix = ArcConfig.epipolarFix;
+        boolean prevTessellationFix = ArcConfig.tessellationFix;
+        boolean prevModelSkinFix = ArcConfig.modelSkinFix;
+        boolean prevDebugLog = ArcConfig.debugLog;
+        String prevDebugScope = ArcConfig.debugScope;
+        int prevDebugIntervalSec = ArcConfig.debugIntervalSec;
         try {
             runtimeCurrent.set(null, CANDIDATE_42_23_0172);
             lookupDone.setBoolean(null, true);
@@ -80,17 +105,27 @@ public final class PatchStatusSmoke {
             mCurrent.set(null, PatchStatusSmoke.class.getMethod("fakeCurrent"));
             mSetting.set(null, PatchStatusSmoke.class.getMethod("fakeSetting", String.class, String.class));
 
-            // 1. Transient ConcurrentModificationException (wrapped in InvocationTargetException) must not disable sync.
+            // 1. Mid-poll ConcurrentModificationException on ringSizeMiB must leave earlier settings and addonLinked untouched.
+            ArcConfig.enabled = false;
+            ArcConfig.suppressWarning = true;
+            ArcConfig.frameStreamSync = false;
+            ArcConfig.ringSizeMiB = 256;
             fakePollMode = 1;
             lastPoll.setLong(null, 0L);
             ArcBridge.pollAddonSettings();
             if (lookupFailed.getBoolean(null)) throw new AssertionError("CME permanently disabled Direct AddonSystem sync");
+            if (ArcBridge.addonSyncOk()) throw new AssertionError("CME must not mark addonLinked=true");
+            if (ArcConfig.enabled || !ArcConfig.suppressWarning || ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 256) {
+                throw new AssertionError("Mid-poll CME partially mutated ArcConfig");
+            }
 
-            // 2. Subsequent poll succeeds once the race passes.
+            // 2. Subsequent poll succeeds once the race passes and applies all settings atomically.
             fakePollMode = 0;
             lastPoll.setLong(null, 0L);
             ArcBridge.pollAddonSettings();
-            if (lookupFailed.getBoolean(null) || !ArcBridge.addonSyncOk() || ArcConfig.ringSizeMiB != 320) {
+            if (lookupFailed.getBoolean(null) || !ArcBridge.addonSyncOk()
+                    || !ArcConfig.enabled || ArcConfig.suppressWarning
+                    || !ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 320) {
                 throw new AssertionError("Direct AddonSystem sync failed to recover after CME");
             }
 
@@ -107,7 +142,28 @@ public final class PatchStatusSmoke {
             lastPoll.setLong(null, prevPoll);
             mCurrent.set(null, prevCurrent);
             mSetting.set(null, prevSetting);
+            diagInit.setBoolean(null, prevDiagInit);
+            lastDump.setBoolean(null, prevLastDump);
+            fakePollMode = prevFakePollMode;
+            ArcConfig.enabled = prevEnabled;
+            ArcConfig.intelOnly = prevIntelOnly;
+            ArcConfig.suppressWarning = prevSuppressWarning;
+            ArcConfig.corpseNpeFix = prevCorpseNpeFix;
+            ArcConfig.frameStreamSync = prevFrameStreamSync;
             ArcConfig.ringSizeMiB = prevRing;
+            ArcConfig.shadowBarriers = prevShadowBarriers;
+            ArcConfig.carLampBarriers = prevCarLampBarriers;
+            ArcConfig.skyCloudBarriers = prevSkyCloudBarriers;
+            ArcConfig.worldBarriers = prevWorldBarriers;
+            ArcConfig.postBarriers = prevPostBarriers;
+            ArcConfig.computeBarriers = prevComputeBarriers;
+            ArcConfig.disableFrameBetween = prevDisableFrameBetween;
+            ArcConfig.epipolarFix = prevEpipolarFix;
+            ArcConfig.tessellationFix = prevTessellationFix;
+            ArcConfig.modelSkinFix = prevModelSkinFix;
+            ArcConfig.debugLog = prevDebugLog;
+            ArcConfig.debugScope = prevDebugScope;
+            ArcConfig.debugIntervalSec = prevDebugIntervalSec;
         }
     }
 

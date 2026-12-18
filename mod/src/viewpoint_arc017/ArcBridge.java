@@ -48,35 +48,39 @@ public final class ArcBridge {
             if (enabledVal == null) {
                 return;
             }
+            boolean enabled = asBool(enabledVal, ArcConfig.enabled);
+            boolean intelOnly = asBool(mAddonSetting.invoke(sys, ADDON_ID, "intelOnly"), ArcConfig.intelOnly);
+            boolean suppressWarning = asBool(mAddonSetting.invoke(sys, ADDON_ID, "suppressWarning"), ArcConfig.suppressWarning);
+            boolean corpseNpeFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "corpseNpeFix"), ArcConfig.corpseNpeFix);
+            boolean frameStreamSync = asBool(mAddonSetting.invoke(sys, ADDON_ID, "frameStreamSync"), ArcConfig.frameStreamSync);
+            double ringSizeMiB = asDouble(mAddonSetting.invoke(sys, ADDON_ID, "ringSizeMiB"), ArcConfig.ringSizeMiB);
+            boolean shadowBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "shadowBarriers"), ArcConfig.shadowBarriers);
+            boolean carLampBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "carLampBarriers"), ArcConfig.carLampBarriers);
+            boolean skyCloudBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "skyCloudBarriers"), ArcConfig.skyCloudBarriers);
+            boolean worldBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "worldBarriers"), ArcConfig.worldBarriers);
+            boolean postBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "postBarriers"), ArcConfig.postBarriers);
+            boolean computeBarriers = asBool(mAddonSetting.invoke(sys, ADDON_ID, "computeBarriers"), ArcConfig.computeBarriers);
+            boolean disableFrameBetween = asBool(mAddonSetting.invoke(sys, ADDON_ID, "disableFrameBetween"), ArcConfig.disableFrameBetween);
+            boolean epipolarFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "epipolarFix"), ArcConfig.epipolarFix);
+            boolean tessellationFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "tessellationFix"), ArcConfig.tessellationFix);
+            boolean modelSkinFix = asBool(mAddonSetting.invoke(sys, ADDON_ID, "modelSkinFix"), ArcConfig.modelSkinFix);
+            Object scopeObj = mAddonSetting.invoke(sys, ADDON_ID, "debugScope");
+            boolean debugLog = asBool(mAddonSetting.invoke(sys, ADDON_ID, "debugLog"), ArcConfig.debugLog);
+            String debugScope = scopeObj != null ? scopeObj.toString() : ArcConfig.debugScope;
+            double debugIntervalSec = asDouble(mAddonSetting.invoke(sys, ADDON_ID, "debugIntervalSec"), ArcConfig.debugIntervalSec);
+            boolean dumpReport = asBool(mAddonSetting.invoke(sys, ADDON_ID, "dumpReport"), lastDumpFlag);
+
             if (!addonLinked) {
                 addonLinked = true;
                 System.out.println("[Viewpoint ArcB580] Linked to Viewpoint AddonSystem directly (live MP+SP sync active)");
             }
-            setGeneral(
-                    asBool(enabledVal, ArcConfig.enabled),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "intelOnly"), ArcConfig.intelOnly),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "suppressWarning"), ArcConfig.suppressWarning),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "corpseNpeFix"), ArcConfig.corpseNpeFix));
-            setBarriers(
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "frameStreamSync"), ArcConfig.frameStreamSync),
-                    asDouble(mAddonSetting.invoke(sys, ADDON_ID, "ringSizeMiB"), ArcConfig.ringSizeMiB),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "shadowBarriers"), ArcConfig.shadowBarriers),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "carLampBarriers"), ArcConfig.carLampBarriers),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "skyCloudBarriers"), ArcConfig.skyCloudBarriers),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "worldBarriers"), ArcConfig.worldBarriers),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "postBarriers"), ArcConfig.postBarriers));
-            setComputeBarriers(asBool(mAddonSetting.invoke(sys, ADDON_ID, "computeBarriers"), ArcConfig.computeBarriers));
-            setDisableFrameBetween(asBool(mAddonSetting.invoke(sys, ADDON_ID, "disableFrameBetween"), ArcConfig.disableFrameBetween));
-            setShaders(
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "epipolarFix"), ArcConfig.epipolarFix),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "tessellationFix"), ArcConfig.tessellationFix),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "modelSkinFix"), ArcConfig.modelSkinFix));
-            Object scopeObj = mAddonSetting.invoke(sys, ADDON_ID, "debugScope");
-            setDiagnostics(
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "debugLog"), ArcConfig.debugLog),
-                    scopeObj != null ? scopeObj.toString() : ArcConfig.debugScope,
-                    asDouble(mAddonSetting.invoke(sys, ADDON_ID, "debugIntervalSec"), ArcConfig.debugIntervalSec),
-                    asBool(mAddonSetting.invoke(sys, ADDON_ID, "dumpReport"), lastDumpFlag));
+            setGeneral(enabled, intelOnly, suppressWarning, corpseNpeFix);
+            setBarriers(frameStreamSync, ringSizeMiB, shadowBarriers, carLampBarriers,
+                    skyCloudBarriers, worldBarriers, postBarriers);
+            setComputeBarriers(computeBarriers);
+            setDisableFrameBetween(disableFrameBetween);
+            setShaders(epipolarFix, tessellationFix, modelSkinFix);
+            setDiagnostics(debugLog, debugScope, debugIntervalSec, dumpReport);
         } catch (Throwable t) {
             if (isConcurrentModification(t)) {
                 return;

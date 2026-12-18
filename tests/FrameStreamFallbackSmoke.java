@@ -134,6 +134,17 @@ public final class FrameStreamFallbackSmoke {
         if (!condition) throw new AssertionError(message);
     }
 
+    private static void checkWaitInvariants(long expectedCompleted, Field waitsStarted, Field wrapCount, Field waitStartedNs)
+            throws Exception {
+        long started = waitsStarted.getLong(null);
+        long completed = wrapCount.getLong(null);
+        long pendingNs = waitStartedNs.getLong(null);
+        check(pendingNs == 0L, "waitStartedNs must be cleared in finally, got " + pendingNs);
+        check(started == expectedCompleted, "expected waitsStarted=" + expectedCompleted + ", got " + started);
+        check(completed == expectedCompleted, "expected wrapCount(waitsCompleted)=" + expectedCompleted + ", got " + completed);
+        check(started == completed, "waitsStarted=" + started + " != wrapCount=" + completed);
+    }
+
     public static void main(String[] args) throws Exception {
         Path tmp = Files.createTempDirectory("arcframe-fs-fallback-");
         try {
@@ -170,18 +181,18 @@ public final class FrameStreamFallbackSmoke {
                     Method beforeReserve = sync.getMethod("beforeReserve", long.class, int.class);
                     Method layoutFailed = sync.getDeclaredMethod("layoutFailed");
                     Method layoutOk = sync.getMethod("layoutOk");
-                    Method waitFailed = null;
-                    try {
-                        waitFailed = sync.getDeclaredMethod("waitFailed");
-                        waitFailed.setAccessible(true);
-                    } catch (NoSuchMethodException ignored) {}
+                    Method waitFailed = sync.getDeclaredMethod("waitFailed");
                     layoutFailed.setAccessible(true);
+                    waitFailed.setAccessible(true);
 
                     Field waitCalls = gl32.getField("waitCalls");
                     Field waitResult = gl32.getField("waitResult");
                     Field waitThrows = gl32.getField("waitThrows");
                     Field finishCalls = gl11.getField("finishCalls");
                     Field finishThrows = gl11.getField("finishThrows");
+                    Field waitsStarted = field(arcDiag, "waitsStarted");
+                    Field wrapCount = field(arcDiag, "wrapCount");
+                    Field waitStartedNs = field(arcDiag, "waitStartedNs");
                     Field waitsException = field(arcDiag, "waitsException");
                     Field finishAttempts = field(arcDiag, "finishAttempts");
                     Field finishReturns = field(arcDiag, "finishReturns");
@@ -196,7 +207,8 @@ public final class FrameStreamFallbackSmoke {
                     check(waitCalls.getInt(null) == 1, "expected 1 client wait on wrap");
                     check(finishCalls.getInt(null) == 0, "unexpected glFinish on ready fence");
                     check(!(boolean) layoutFailed.invoke(null), "layoutFailed must stay false on ready wait");
-                    if (waitFailed != null) check(!(boolean) waitFailed.invoke(null), "waitFailed must stay false on ready wait");
+                    check(!(boolean) waitFailed.invoke(null), "waitFailed must stay false on ready wait");
+                    checkWaitInvariants(1L, waitsStarted, wrapCount, waitStartedNs);
 
                     // 2. Normal timeout fallback: exactly 1 glFinish, layoutFailed=false, waitFailed=false.
                     waitCalls.setInt(null, 0);
@@ -207,21 +219,38 @@ public final class FrameStreamFallbackSmoke {
                     check(finishCalls.getInt(null) == 1, "expected 1 glFinish on timeout");
                     check(finishAttempts.getLong(null) == 1L && finishReturns.getLong(null) == 1L, "finish counters mismatch");
                     check(!(boolean) layoutFailed.invoke(null), "layoutFailed must stay false on timeout fallback");
-                    if (waitFailed != null) check(!(boolean) waitFailed.invoke(null), "waitFailed must stay false on timeout fallback");
+                    check(!(boolean) waitFailed.invoke(null), "waitFailed must stay false on timeout fallback");
+                    checkWaitInvariants(2L, waitsStarted, wrapCount, waitStartedNs);
 
-                    // 3. glClientWaitSync throws: NO glFinish in catch, layoutFailed stays false, waitFailed=true.
+                    // 3a. glClientWaitSync throws and fallback glFinish succeeds: exactly 1 glFinish, layoutFailed=false.
+                    waitCalls.setInt(null, 0);
+                    finishCalls.setInt(null, 0);
+                    waitThrows.setBoolean(null, true);
+                    finishThrows.setBoolean(null, false);
+                    beforeReserve.invoke(null, 64L, 4);
+                    check(waitCalls.getInt(null) == 1, "expected 1 failing wait call");
+                    check(finishCalls.getInt(null) == 1, "expected exactly 1 fallback glFinish after wait exception");
+                    check(finishAttempts.getLong(null) == 2L && finishReturns.getLong(null) == 2L, "fallback finish counters mismatch");
+                    check(waitsException.getLong(null) == 1L, "expected waitsException=1");
+                    check(!(boolean) layoutFailed.invoke(null), "wait exception must not set layoutFailed");
+                    check((boolean) layoutOk.invoke(null), "layoutOk must stay true after wait exception");
+                    check((boolean) waitFailed.invoke(null), "waitFailed must record wait exception");
+                    checkWaitInvariants(3L, waitsStarted, wrapCount, waitStartedNs);
+
+                    // 3b. glClientWaitSync throws and fallback glFinish also throws: at most 1 glFinish, layoutFailed=false.
                     waitCalls.setInt(null, 0);
                     finishCalls.setInt(null, 0);
                     waitThrows.setBoolean(null, true);
                     finishThrows.setBoolean(null, true);
                     beforeReserve.invoke(null, 64L, 4);
                     check(waitCalls.getInt(null) == 1, "expected 1 failing wait call");
-                    check(finishCalls.getInt(null) == 0, "catch block must not invoke glFinish after wait exception");
-                    check(finishAttempts.getLong(null) == 1L, "catch block must not record finish fallback attempt");
-                    check(waitsException.getLong(null) == 1L, "expected waitsException=1");
-                    check(!(boolean) layoutFailed.invoke(null), "wait exception must not set layoutFailed");
-                    check((boolean) layoutOk.invoke(null), "layoutOk must stay true after wait exception");
-                    if (waitFailed != null) check((boolean) waitFailed.invoke(null), "waitFailed should record wait exception");
+                    check(finishCalls.getInt(null) == 1, "expected at most 1 glFinish when both wait and finish throw");
+                    check(finishAttempts.getLong(null) == 3L && finishReturns.getLong(null) == 2L, "failed fallback finish counters mismatch");
+                    check(waitsException.getLong(null) == 3L, "expected waitsException=3");
+                    check(!(boolean) layoutFailed.invoke(null), "wait+finish exceptions must not set layoutFailed");
+                    check((boolean) layoutOk.invoke(null), "layoutOk must stay true after wait+finish exceptions");
+                    check((boolean) waitFailed.invoke(null), "waitFailed must stay true after wait+finish exceptions");
+                    checkWaitInvariants(4L, waitsStarted, wrapCount, waitStartedNs);
 
                     // 4. Timeout followed by glFinish throwing: NO second glFinish in catch, layoutFailed stays false.
                     waitCalls.setInt(null, 0);
@@ -232,10 +261,12 @@ public final class FrameStreamFallbackSmoke {
                     beforeReserve.invoke(null, 64L, 4);
                     check(waitCalls.getInt(null) == 1, "expected 1 client wait before glFinish failure");
                     check(finishCalls.getInt(null) == 1, "catch block must not invoke a second glFinish");
-                    check(finishAttempts.getLong(null) == 2L && finishReturns.getLong(null) == 1L, "finish attempt/return mismatch");
-                    check(waitsException.getLong(null) == 2L, "expected waitsException=2");
+                    check(finishAttempts.getLong(null) == 4L && finishReturns.getLong(null) == 2L, "finish attempt/return mismatch");
+                    check(waitsException.getLong(null) == 4L, "expected waitsException=4");
                     check(!(boolean) layoutFailed.invoke(null), "glFinish exception must not set layoutFailed");
                     check((boolean) layoutOk.invoke(null), "layoutOk must stay true after glFinish exception");
+                    check((boolean) waitFailed.invoke(null), "waitFailed must stay true after glFinish exception");
+                    checkWaitInvariants(5L, waitsStarted, wrapCount, waitStartedNs);
 
                     // 5. Subsequent wrap still runs normally (FrameStreamSync was not disabled).
                     waitCalls.setInt(null, 0);
@@ -245,12 +276,14 @@ public final class FrameStreamFallbackSmoke {
                     beforeReserve.invoke(null, 64L, 4);
                     check(waitCalls.getInt(null) == 1 && finishCalls.getInt(null) == 0, "subsequent wrap should recover");
                     check(!(boolean) layoutFailed.invoke(null), "layoutFailed must remain false after recovery");
+                    checkWaitInvariants(6L, waitsStarted, wrapCount, waitStartedNs);
 
                     // 6. Genuine reflection/layout error still sets layoutFailed=true.
                     field(sync, "bufferField").set(null, arcConfig.getDeclaredField("debugScope"));
                     beforeReserve.invoke(null, 64L, 4);
                     check((boolean) layoutFailed.invoke(null), "reflection error must still set layoutFailed");
                     check(!(boolean) layoutOk.invoke(null), "layoutOk must become false after reflection error");
+                    checkWaitInvariants(6L, waitsStarted, wrapCount, waitStartedNs);
                 } finally {
                     ((ExecutorService) field(arcDiag, "IO").get(null)).close();
                 }

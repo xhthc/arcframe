@@ -201,18 +201,28 @@ public final class FrameStreamSync {
         }
         ArcDiagnostics.beginWrapWait();
         long t0 = System.nanoTime();
+        boolean needFinishFallback = false;
         try {
-            int status = GL32.glClientWaitSync(target, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, WAIT_TIMEOUT_NS);
-            if (Capture.captureArmed) Capture.waitTime(System.nanoTime() - t0);
-            ArcDiagnostics.waitStatus(status);
-            if (status == GL32.GL_TIMEOUT_EXPIRED || status == GL32.GL_WAIT_FAILED) {
-                ArcDiagnostics.beforeFinishFallback();
-                GL11.glFinish();
-                ArcDiagnostics.finishFallbackReturned();
+            try {
+                int status = GL32.glClientWaitSync(target, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, WAIT_TIMEOUT_NS);
+                if (Capture.captureArmed) Capture.waitTime(System.nanoTime() - t0);
+                ArcDiagnostics.waitStatus(status);
+                needFinishFallback = (status == GL32.GL_TIMEOUT_EXPIRED || status == GL32.GL_WAIT_FAILED);
+            } catch (Throwable t) {
+                waitFailed = true;
+                ArcDiagnostics.waitException();
+                needFinishFallback = true;
             }
-        } catch (Throwable t) {
-            waitFailed = true;
-            ArcDiagnostics.waitException();
+            if (needFinishFallback) {
+                try {
+                    ArcDiagnostics.beforeFinishFallback();
+                    GL11.glFinish();
+                    ArcDiagnostics.finishFallbackReturned();
+                } catch (Throwable t) {
+                    waitFailed = true;
+                    ArcDiagnostics.waitException();
+                }
+            }
         } finally {
             ArcDiagnostics.recordWrapWait(System.nanoTime() - t0);
             ArcDiagnostics.phase("framestream:reserve");

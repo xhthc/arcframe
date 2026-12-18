@@ -111,17 +111,44 @@ public final class PanelSmoke {
         for (Supplier<?> row : otherPatchesRows) expect("None detected", row);
         var conflictsField = GpuTelemetry.class.getDeclaredField("conflicts");
         conflictsField.setAccessible(true);
-        conflictsField.set(null, "StreamFix");
+        var runtimeClass = Class.forName("viewpoint_arc017.ArcCompatibility$Runtime");
+        var runtimeCurrent = runtimeClass.getDeclaredField("current");
+        runtimeCurrent.setAccessible(true);
+        var adapterField = ArcGpu.class.getDeclaredField("adapter");
+        adapterField.setAccessible(true);
+        var probedField = ArcGpu.class.getDeclaredField("probed");
+        probedField.setAccessible(true);
+        var bufferField = FrameStreamSync.class.getDeclaredField("bufferField");
+        bufferField.setAccessible(true);
+        var hitsBeforeView = ArcBridge.class.getDeclaredField("hitsBeforeView");
+        hitsBeforeView.setAccessible(true);
+        Object prevRuntime = runtimeCurrent.get(null);
+        Object prevAdapter = adapterField.get(null);
+        boolean prevProbed = probedField.getBoolean(null);
+        Object prevBuffer = bufferField.get(null);
+        boolean prevView = viewpoint.core.View.enabled;
+        long prevHitsBaseline = hitsBeforeView.getLong(null);
         try {
+            runtimeCurrent.set(null, ArcCompatibility.Status.CANDIDATE_42_23_0172);
+            adapterField.set(null, ArcGpu.identify("Intel", "Intel(R) Arc(TM) B580 Graphics"));
+            probedField.setBoolean(null, true);
+            bufferField.set(null, ArcGpu.class.getDeclaredField("maxFragUnits"));
+            viewpoint.core.View.enabled = true;
+            ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
+            hitsBeforeView.setLong(null, ArcDiagnostics.count(ArcDiagnostics.P_WORLD_FINISH)
+                    + ArcDiagnostics.count(ArcDiagnostics.P_FRAMESTREAM_PUT) - 1L);
+            conflictsField.set(null, "StreamFix");
             for (Supplier<?> row : otherPatchesRows) expect("WARNING: StreamFix", row);
-            for (Supplier<?> row : patchStatusRows) {
-                String value = row.get().toString();
-                if (!value.equals(ArcBridge.statusLine()) || value.startsWith("CONFLICT")) {
-                    throw new AssertionError("Patch status must stay separate from Other patches: " + value);
-                }
-            }
+            for (Supplier<?> row : patchStatusRows) expect("ACTIVE · OK · B580 · Battlemage", row);
         } finally {
             conflictsField.set(null, "");
+            runtimeCurrent.set(null, prevRuntime);
+            adapterField.set(null, prevAdapter);
+            probedField.setBoolean(null, prevProbed);
+            bufferField.set(null, prevBuffer);
+            viewpoint.core.View.enabled = prevView;
+            hitsBeforeView.setLong(null, prevHitsBaseline);
+            GpuTelemetry.checkConflicts();
         }
         expect("Off", gpuRows.get(3));
         options.put("fullGpuTelemetry", true);
@@ -168,17 +195,24 @@ public final class PanelSmoke {
             default -> throw new AssertionError(method);
         });
         addon.enable(stub(AddonContext.class, (self, method, params) -> live));
-        int button = -1, result = -1, buildSha = -1, tabs = 0, statusRows = 0, otherRows = 0;
-        String currentTab = "";
+        var statusPerTab = new java.util.LinkedHashMap<String, Integer>();
+        var otherPerTab = new java.util.LinkedHashMap<String, Integer>();
+        int button = -1, result = -1, buildSha = -1;
+        String currentTab = null;
         for (int i=0; i<host.layout().size(); i++) {
             var item = host.layout().get(i);
             switch (item.kind().name()) {
-                case "TAB" -> { tabs++; currentTab = item.text(); }
+                case "TAB" -> {
+                    currentTab = item.text();
+                    statusPerTab.put(currentTab, 0);
+                    otherPerTab.put(currentTab, 0);
+                }
                 case "BUTTON" -> { if (button>=0 || !item.text().equals("Capture & export report")) throw new AssertionError(item); button = i; }
                 case "VALUE" -> {
+                    if (currentTab == null) throw new AssertionError("Value row before first tab: " + item);
                     if (item.text().equals("Report")) result = i;
-                    if (item.text().equals("Patch status")) statusRows++;
-                    if (item.text().equals("Other patches")) otherRows++;
+                    if (item.text().equals("Patch status")) statusPerTab.merge(currentTab, 1, Integer::sum);
+                    if (item.text().equals("Other patches")) otherPerTab.merge(currentTab, 1, Integer::sum);
                     if (item.text().equals("Build SHA")) {
                         if (!"Diagnostics".equals(currentTab)) throw new AssertionError("Build SHA outside Diagnostics: " + currentTab);
                         buildSha = i;
@@ -186,8 +220,14 @@ public final class PanelSmoke {
                 }
             }
         }
-        if (tabs != 5 || statusRows != 5 || otherRows != 5 || buildSha < 0 || button < 0 || result < 0)
+        if (statusPerTab.size() != 5 || buildSha < 0 || button < 0 || result < 0)
             throw new AssertionError(host.layout());
+        for (String tabName : statusPerTab.keySet()) {
+            if (statusPerTab.get(tabName) != 1 || otherPerTab.get(tabName) != 1) {
+                throw new AssertionError("Expected 1 Patch status and 1 Other patches on tab " + tabName
+                        + ": status=" + statusPerTab.get(tabName) + " other=" + otherPerTab.get(tabName));
+            }
+        }
         var frame = type.getDeclaredMethod("frame",long.class);
         frame.setAccessible(true);
         long now = System.nanoTime();
