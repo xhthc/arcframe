@@ -56,6 +56,10 @@ public final class ReportSmoke {
                     "glass_water.comp=SKIPPED", "alchemistIndirect=", "source=",
                     "calls[mesh=0,slots=0,models=0,packs=0,shells=0] draws[mesh=0,slots=0,models=0,packs=0,shells=0] disabled=none");
             expect(text, "[One-Frame Capture]", "[Viewpoint Runtime]", "[Shadow Cascade FBOs]", "[Vehicles / SSBO / MDI]", "[Surface / G-buffer]");
+            String header = "[Viewpoint GPU Parts]";
+            String reason = name.equals("inactive") ? "unchecked ABI" : "no 10s profiler sample yet (warming up or not in 3D)";
+            expect(text, String.join(System.lineSeparator(), "", "", header, "Status: unavailable (" + reason + ")", "", "[Telemetry]"));
+            if (text.indexOf(header) != text.lastIndexOf(header)) throw new AssertionError("Duplicate profiler section");
             if (text.contains(System.getProperty("user.home")) || text.contains("TestUser") || text.contains("123456789") || text.contains("987654321"))
                 throw new AssertionError("Private data in report");
             return text;
@@ -89,6 +93,9 @@ public final class ReportSmoke {
         GpuTelemetry.publish(0x9c51, source, 8143, 12118, 6043, 62, 53);
         GpuTelemetry.publish(0x9c51, source, 7300, 12118, 5100, 48.9, 41.5);
         var sample = GpuTelemetry.snapshot(System.nanoTime());
+        debugLine();
+        if (field(ViewpointProfilerBridge.class, "cached").get(null) != null)
+            throw new AssertionError("Profiler queried before an on-demand export");
         String fresh = export(dir, "fresh");
         if (fresh.contains("compute:live_pose_receive")) throw new AssertionError("retired counter in report");
         expect(fresh, "compute:live_pose_blend", "compute:baked_pose_receive");

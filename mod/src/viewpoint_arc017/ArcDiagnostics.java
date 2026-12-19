@@ -639,6 +639,16 @@ public final class ArcDiagnostics {
                     + ", totalWait=" + ms(pool.totalNs) + " ms, maxWait=" + ms(pool.maxNs) + " ms");
             w.println("glass_water.comp=" + state.glassWater + " (source only)");
             w.println();
+            // Read the cached Viewpoint sample only on the report IO worker.
+            if (state.build == ArcCompatibility.Status.CANDIDATE_42_23_0172) {
+                var sb = new StringBuilder();
+                ViewpointProfilerBridge.appendSection(sb);
+                sb.toString().lines().forEach(w::println);
+            } else {
+                w.println("[Viewpoint GPU Parts]");
+                w.println("Status: unavailable (unchecked ABI)");
+            }
+            w.println();
             w.println("[Telemetry]");
             w.println("Frames Observed: " + state.frames);
             w.println("CPU world-frame intervals: " + intervalSummary());

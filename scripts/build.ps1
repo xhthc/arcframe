@@ -73,6 +73,7 @@ $poses = Join-Path $work 'poses'
 Run javac (@('--release','21','-encoding','UTF-8','-cp',$hookJar,'-d',$poses) + @(Get-ChildItem (Join-Path $root 'tests/poses') -Filter '*.java' -File | ForEach-Object FullName))
 Run java @("-Duser.home=$work",'-cp',(@($poses,$fixtures,$hookJar,$deps[2]) -join [IO.Path]::PathSeparator),'viewpoint_arc017.BakedPoseCacheSmoke')
 Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.LoadOrderSmoke',$fixtures,$deps[2])
+Run java @("-Duser.home=$work",'-cp',(@($testClasses,$hookJar,$deps[2]) -join [IO.Path]::PathSeparator),'viewpoint_arc017.ViewpointProfilerBridgeSmoke')
 $reportCp = @($fixtures, $testClasses, $hookJar, $work) -join [IO.Path]::PathSeparator
 Run java @("-Duser.home=$work",'-cp',$reportCp,'viewpoint_arc017.ReportSmoke','Viewpoint not on classpath')
 Run java @("-Duser.home=$work",'-cp',($reportCp + [IO.Path]::PathSeparator + $deps[2]),'viewpoint_arc017.ReportSmoke')

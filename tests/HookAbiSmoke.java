@@ -360,6 +360,8 @@ public final class HookAbiSmoke {
         checkMethod(loader, classes, methods, "viewpoint.addons.AddonSystem", "current", new String[0], "viewpoint.addons.AddonSystem", true, true);
         checkMethod(loader, classes, methods, "viewpoint.addons.AddonLoader", "settings", new String[0], "viewpoint.addons.SettingsHub", false, false);
         checkMethod(loader, classes, methods, "viewpoint.addons.settings.HostSettings", "luaValue", new String[]{"java.lang.String"}, "java.lang.Object", false, true);
+        checkMethod(loader, classes, methods, "viewpoint.platform.Profile", "report", new String[0], "java.lang.String", true, true);
+        checkMethod(loader, classes, methods, "viewpoint.platform.ProfileReports", "last", new String[0], "java.lang.String", true, false);
         checkMethod(loader, classes, methods, "zombie.core.GameVersion", "getPatch", new String[0], "int", false, true);
         checkMethod(loader, classes, methods, "viewpoint.platform.WindowsMemory", "video", new String[]{"long", "java.lang.String"}, "viewpoint.platform.WindowsMemory$Video", true, false);
         checkMethod(loader, classes, methods, "viewpoint.platform.WindowsMemory$Video", "luid", new String[0], "long", false, false);
