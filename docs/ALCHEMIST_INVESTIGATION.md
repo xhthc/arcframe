@@ -7,6 +7,8 @@
 
 ## 2026-12-19 · ArcFrame 1.1.2: what changed
 
+[ArcFrame 1.1.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.2-pz42.23.0-vp0.1.7.2) · `Viewpoint_ArcB580_017.jar` SHA-256: `3def7141979a684d90a3ac47917c6efe8630c57e627f4eb389b746f9c94c5bdc`
+
 - [VERIFIED] **A750 hang.** The Windows Event Log now corroborates the forced shutdown: `Kernel-Power 41`, `Bugcheck=0x0`, zero `Display 4101` TDR events. [TESTER-CLAIM] The entire PC stopped responding. This is consistent with a hang below the TDR recovery path; the events alone cannot identify the failing GPU command.
 - [LOG-VERIFIED] **First wrap.** Avoiding `FrameStream` wrap and guarding `glass_water.comp` together prevented the previous 10-second lock in a 20-minute A750 run: about 23,800 frames and 50+ rotations. The run did not isolate the two changes. [TESTER-CLAIM] With a fresh 256 MiB allocation per rotation, FPS deteriorated after about 10 minutes under WDDM.
 - [VERIFIED] **Memory use.** [AlchemistFrameStream](../mod/src/viewpoint_arc017/AlchemistFrameStream.java) now switches between two fenced slots (2 × 128 MiB by default) at 75% capacity in `frameStarted()`. The pool eliminates repeated allocations on steady-state rotations. The long-run FPS effect on A750 still needs confirmation.
@@ -18,7 +20,7 @@ Thanks to **Visok** for A750 testing, Windows Event Log data and troubleshooting
 
 ## [VERIFIED] Original audit baseline
 
-ArcFrame source: [`92e4a2e`](https://github.com/xhthc/arcframe/commit/92e4a2e8c7a5ec0bd10d4402f13ee6354a0c7b25). Intel Windows driver: `32.0.101.9261`. The clean A750 runs used ArcFrame `1.1.0`. Alchemist remains untested on `1.1.1`.
+ArcFrame source: [`92e4a2e`](https://github.com/xhthc/arcframe/commit/92e4a2e8c7a5ec0bd10d4402f13ee6354a0c7b25). Intel Windows driver: `32.0.101.9261`. The clean A750 runs used ArcFrame `1.1.0`. The original audit included no Alchemist runs on `1.1.1`.
 
 | Component | Binary | SHA-256 |
 |---|---|---|
@@ -29,7 +31,7 @@ ArcFrame source: [`92e4a2e`](https://github.com/xhthc/arcframe/commit/92e4a2e8c7
 
 ## [VERIFIED] Windows OpenGL drivers
 
-Intel's signed `iigd_dch_d.inf` maps B580 (`E20B`, Battlemage / Xe2) to `igxe2hpgicd64.dll` and A750 (`56A1`) / A770 (`56A0`, Alchemist / Xe HPG) to `igxehpgicd64.dll`. The A750 and B580 captures agree on [all measured limits](../mod/src/viewpoint_arc017/ArcGpu.java#L128-L149): OpenGL 4.6, 32 fragment and 192 combined texture units, 2048 array layers, 16 SSBO bindings, `glMultiDrawElementsIndirect` (MDI) and `glCopyImageSubData`.
+Intel's signed `iigd_dch_d.inf` maps B580 (`E20B`, Battlemage / Xe2) to `igxe2hpgicd64.dll` and A750 (`56A1`) / A770 (`56A0`, Alchemist / Xe HPG) to `igxehpgicd64.dll`. The A750 and B580 captures agree on [all measured limits](https://github.com/xhthc/arcframe/blob/92e4a2e8c7a5ec0bd10d4402f13ee6354a0c7b25/mod/src/viewpoint_arc017/ArcGpu.java#L128-L149): OpenGL 4.6, 32 fragment and 192 combined texture units, 2048 array layers, 16 SSBO bindings, `glMultiDrawElementsIndirect` (MDI) and `glCopyImageSubData`.
 
 The Xe HPG DLL contains 42 distinct ASCII strings absent from the Xe2 DLL that match `flush`, `cache` or `stall` (case-insensitive, excluding filenames). Examples include `Tile Cache`, `RAW WA`, `gfxGenMipMapUtility` and `Flush indirect buffer writes to memory.` The strings do not establish which workarounds ran.
 
@@ -60,7 +62,7 @@ Each conclusion is limited to the condition shown. Shader line numbers refer to 
 | 6 | Legacy `0.1.7` state leaks | In `0.1.7.2`, `ModelPass.gbuffer` calls `VehiclePass.gbuffer` before `ModelPass.end()` unbinds SSBO `8/9`. `GL_STENCIL_TEST` uses `GL_ALWAYS`; all four surface captures show scissor off, excluding a `32x32` clip there. |
 | 7 | Stock `FrameStream.grow()` invalidates vehicle offsets | `ModelUploads$Range` keeps the buffer ID and offset. `grow()` defers deletion; `ModelBatches#issue` uploads fresh instances and commands per call. |
 | 8 | Face culling or `det < 0` explains `verticesIn=0` | Culling follows vertex shading. It cannot erase [submitted vertices](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_pipeline_statistics_query.txt). |
-| 9 | Missing `GL_COMMAND_BARRIER_BIT` | [Active masks](../mod/src/viewpoint_arc017/FrameStreamSync.java#L10-L23): `afterPut` = `0x2049` includes `COMMAND` (`0x40`) and `SHADER_STORAGE` (`0x2000`); `afterUpload` = `0x224D` also includes `BUFFER_UPDATE` (`0x200`) and `UNIFORM` (`0x4`). |
+| 9 | Missing `GL_COMMAND_BARRIER_BIT` | [Active masks](https://github.com/xhthc/arcframe/blob/92e4a2e8c7a5ec0bd10d4402f13ee6354a0c7b25/mod/src/viewpoint_arc017/FrameStreamSync.java#L10-L23): `afterPut` = `0x2049` includes `COMMAND` (`0x40`) and `SHADER_STORAGE` (`0x2000`); `afterUpload` = `0x224D` also includes `BUFFER_UPDATE` (`0x200`) and `UNIFORM` (`0x4`). |
 | 10 | `LayeredLooks` FBO bakes car bodies | Only `CharacterLooks` and `CorpseCapture` populate `DrawLooks` for this path. |
 | 11 | All units `>= 32` fail | `ModelPass` assigns `uTextures` to `64..79`. [TESTER-CLAIM] Regular models and wheels remain visible on A750. |
 | 12 | `FLAG_SOLID_FLOOR` discards floors | `lib/mesh_vertex.glsl:148-156` adjusts depth; `lib/sample_sprite_body.glsl:29-31` sets alpha to `1.0` when `own >= 0.3`. Non-baked floors use the same `sampleSprite` path as `Tiles2x` (`gbuffer.frag:78-83`). |

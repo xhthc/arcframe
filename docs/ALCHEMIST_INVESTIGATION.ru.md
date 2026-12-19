@@ -7,6 +7,8 @@
 
 ## 2026-12-19 · ArcFrame 1.1.2: что изменилось
 
+[ArcFrame 1.1.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.2-pz42.23.0-vp0.1.7.2) · SHA-256 файла `Viewpoint_ArcB580_017.jar`: `3def7141979a684d90a3ac47917c6efe8630c57e627f4eb389b746f9c94c5bdc`
+
 - [VERIFIED] **Зависание A750.** Журнал событий Windows подтвердил аварийное выключение: `Kernel-Power 41`, `Bugcheck=0x0`, ни одного события TDR `Display 4101`. [TESTER-CLAIM] Весь ПК перестал отвечать. Это согласуется с зависанием ниже уровня восстановления TDR. По этим событиям нельзя установить, на какой команде остановился GPU.
 - [LOG-VERIFIED] **Первый возврат к началу буфера.** Когда исключили возврат `FrameStream` и добавили проверки в `glass_water.comp`, зависания на десятой секунде не произошло. На A750 за 20 минут прошло около 23 800 кадров и более 50 переключений буфера. Обе правки проверяли вместе. [TESTER-CLAIM] При выделении новых 256 МиБ на каждом переключении примерно через 10 минут в WDDM начинал падать FPS.
 - [VERIFIED] **Расход памяти.** Теперь [AlchemistFrameStream](../mod/src/viewpoint_arc017/AlchemistFrameStream.java) при заполнении на 75% переключает в `frameStarted()` два буфера с синхронизацией через GPU fence (по умолчанию 2 × 128 МиБ). В штатном режиме при переключении память заново не выделяется. Влияние на FPS при долгой игре на A750 предстоит проверить.
@@ -18,7 +20,7 @@
 
 ## [VERIFIED] Версии при первоначальной проверке
 
-Исходный код ArcFrame: [`92e4a2e`](https://github.com/xhthc/arcframe/commit/92e4a2e8c7a5ec0bd10d4402f13ee6354a0c7b25). Драйвер Intel для Windows: `32.0.101.9261`. В чистых запусках на A750 использовали ArcFrame `1.1.0`. Версию `1.1.1` на Alchemist пока не проверяли.
+Исходный код ArcFrame: [`92e4a2e`](https://github.com/xhthc/arcframe/commit/92e4a2e8c7a5ec0bd10d4402f13ee6354a0c7b25). Драйвер Intel для Windows: `32.0.101.9261`. В чистых запусках на A750 использовали ArcFrame `1.1.0`. При первоначальной проверке версию `1.1.1` на Alchemist не запускали.
 
 | Компонент | Файл | SHA-256 |
 |---|---|---|
@@ -29,7 +31,7 @@
 
 ## [VERIFIED] Драйверы OpenGL в Windows
 
-В подписанном файле Intel `iigd_dch_d.inf` для B580 (`E20B`, Battlemage / Xe2) указан `igxe2hpgicd64.dll`, для A750 (`56A1`) и A770 (`56A0`, Alchemist / Xe HPG) указан `igxehpgicd64.dll`. На A750 и B580 совпали [все проверенные параметры](../mod/src/viewpoint_arc017/ArcGpu.java#L128-L149): OpenGL 4.6, 32 текстурных блока во фрагментном шейдере и 192 суммарно, 2048 слоёв массива, 16 привязок SSBO, `glMultiDrawElementsIndirect` (MDI) и `glCopyImageSubData`.
+В подписанном файле Intel `iigd_dch_d.inf` для B580 (`E20B`, Battlemage / Xe2) указан `igxe2hpgicd64.dll`, для A750 (`56A1`) и A770 (`56A0`, Alchemist / Xe HPG) указан `igxehpgicd64.dll`. На A750 и B580 совпали [все проверенные параметры](https://github.com/xhthc/arcframe/blob/92e4a2e8c7a5ec0bd10d4402f13ee6354a0c7b25/mod/src/viewpoint_arc017/ArcGpu.java#L128-L149): OpenGL 4.6, 32 текстурных блока во фрагментном шейдере и 192 суммарно, 2048 слоёв массива, 16 привязок SSBO, `glMultiDrawElementsIndirect` (MDI) и `glCopyImageSubData`.
 
 В DLL для Xe HPG нашлись 42 уникальные строки ASCII с `flush`, `cache` или `stall`, которых нет в DLL для Xe2 (без учёта регистра, исключая имена файлов). Среди них есть `Tile Cache`, `RAW WA`, `gfxGenMipMapUtility` и `Flush indirect buffer writes to memory.` По строкам нельзя определить, какие обходные механизмы сработали.
 
@@ -60,7 +62,7 @@
 | 6 | Ошибки состояния GL из `0.1.7` | В `0.1.7.2` метод `ModelPass.gbuffer` вызывает `VehiclePass.gbuffer` до того, как `ModelPass.end()` снимает привязки SSBO `8/9`. Для `GL_STENCIL_TEST` задан `GL_ALWAYS`; во всех четырёх захватах поверхностей scissor выключен, отсечения до `32x32` там нет. |
 | 7 | Штатный `FrameStream.grow()` портит смещения машин | `ModelUploads$Range` хранит ID буфера и смещение. `grow()` откладывает удаление; `ModelBatches#issue` при каждом вызове заново загружает экземпляры и команды. |
 | 8 | Отсечение граней или `det < 0` объясняет `verticesIn=0` | Отсечение идёт после вершинного шейдера и не меняет число [переданных вершин](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_pipeline_statistics_query.txt). |
-| 9 | Нет `GL_COMMAND_BARRIER_BIT` | [Маски активных хуков](../mod/src/viewpoint_arc017/FrameStreamSync.java#L10-L23): `afterPut` = `0x2049` включает `COMMAND` (`0x40`) и `SHADER_STORAGE` (`0x2000`); `afterUpload` = `0x224D` также включает `BUFFER_UPDATE` (`0x200`) и `UNIFORM` (`0x4`). |
+| 9 | Нет `GL_COMMAND_BARRIER_BIT` | [Маски активных хуков](https://github.com/xhthc/arcframe/blob/92e4a2e8c7a5ec0bd10d4402f13ee6354a0c7b25/mod/src/viewpoint_arc017/FrameStreamSync.java#L10-L23): `afterPut` = `0x2049` включает `COMMAND` (`0x40`) и `SHADER_STORAGE` (`0x2000`); `afterUpload` = `0x224D` также включает `BUFFER_UPDATE` (`0x200`) и `UNIFORM` (`0x4`). |
 | 10 | `LayeredLooks` запекает кузова в FBO | Только `CharacterLooks` и `CorpseCapture` заполняют `DrawLooks` для этого пути. |
 | 11 | Все блоки `>= 32` не работают | `ModelPass` назначает `uTextures` блоки `64..79`. [TESTER-CLAIM] На A750 видны обычные модели и колёса. |
 | 12 | `FLAG_SOLID_FLOOR` отбрасывает пол | `lib/mesh_vertex.glsl:148-156` смещает глубину; `lib/sample_sprite_body.glsl:29-31` задаёт альфа-каналу `1.0` при `own >= 0.3`. Пол без запекания проходит через тот же `sampleSprite`, что и `Tiles2x` (`gbuffer.frag:78-83`). |
