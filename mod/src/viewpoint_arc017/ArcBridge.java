@@ -69,6 +69,8 @@ public final class ArcBridge {
             boolean corpseNpeFix = asBool(value.invokeExact(host, "corpseNpeFix"), ArcConfig.corpseNpeFix);
             boolean frameStreamSync = asBool(value.invokeExact(host, "frameStreamSync"), ArcConfig.frameStreamSync);
             boolean putBarrier = asBool(value.invokeExact(host, "frameStreamPutBarrier"), ArcConfig.frameStreamPutBarrier);
+            var beforePoll = ArcConfig.indirect;
+            Object indirect = value.invokeExact(host, "alchemistIndirectMode");
             double ringSizeMiB = asDouble(value.invokeExact(host, "ringSizeMiB"), ArcConfig.ringSizeMiB);
             boolean shadowBarriers = asBool(value.invokeExact(host, "shadowBarriers"), ArcConfig.shadowBarriers);
             boolean carLampBarriers = asBool(value.invokeExact(host, "carLampBarriers"), ArcConfig.carLampBarriers);
@@ -95,6 +97,7 @@ public final class ArcBridge {
             setBarriers(frameStreamSync, ringSizeMiB, shadowBarriers, carLampBarriers,
                     skyCloudBarriers, worldBarriers, postBarriers);
             ArcConfig.setPutBarrier(putBarrier);
+            if (indirect instanceof String mode && !beforePoll.mode.equals(mode)) ArcConfig.setIndirectMode(mode, beforePoll);
             setComputeBarriers(computeBarriers);
             setDisableFrameBetween(disableFrameBetween);
             setShaders(epipolarFix, tessellationFix, modelSkinFix);
@@ -219,6 +222,16 @@ public final class ArcBridge {
         ArcConfig.skyCloudBarriers = skyCloudBarriers;
         ArcConfig.worldBarriers = worldBarriers;
         ArcConfig.postBarriers = postBarriers;
+    }
+
+    public static void labelIndirectModes() {
+        if (ArcCompatibility.status() == ArcCompatibility.Status.CANDIDATE_42_23_0172
+                && FrameFields.liveSetting("addon.intel_arc_fix.alchemistIndirectMode") instanceof viewpoint.platform.LiveSettings.Choice choice)
+            choice.shownAs(new String[]{"Direct", "Dedicated BO", "Stock"});
+    }
+
+    public static void setAlchemistIndirectMode(String mode) {
+        ArcConfig.setIndirectMode(mode, null);
     }
 
     public static void setComputeBarriers(boolean computeBarriers) {

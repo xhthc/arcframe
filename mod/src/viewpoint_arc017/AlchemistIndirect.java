@@ -41,7 +41,6 @@ public final class AlchemistIndirect {
             "meshMultiDraw", "meshMultiDrawSlots", "modelBatchesIssue", "packDrawsMultiDraw", "shellArenaIssue"
     };
     private static final int COMMAND_INTS = 5, COMMAND_STRIDE_BYTES = 20;
-    private static volatile int disabledSites;
     private static final AtomicLongArray siteCalls = new AtomicLongArray(SITE_NAMES.length);
     private static final AtomicLongArray siteDraws = new AtomicLongArray(SITE_NAMES.length);
 
@@ -64,19 +63,24 @@ public final class AlchemistIndirect {
 
     public static long siteCalls(int site) { return siteCalls.get(site); }
     public static long siteDraws(int site) { return siteDraws.get(site); }
-    public static boolean isSiteDisabled(int site) { return (disabledSites & (1 << site)) != 0; }
+    public static boolean isSiteDisabled(int site) { return (ArcConfig.indirect.disabledSites & (1 << site)) != 0; }
 
     public static String statusSummary() {
-        String mode = ArcConfig.alchemistIndirectMode();
-        boolean active = !mode.equals("stock") && ArcConfig.alchemistActive();
+        var selection = ArcConfig.indirect;
+        boolean active = !selection.mode.equals("stock") && ArcConfig.alchemistActive();
+        return "alchemistIndirect=" + selection.mode + (ArcConfig.FORCE_ALCHEMIST ? "(forced)" : "")
+                + " active=" + active + " source=" + selection.source + " calls[" + counts(siteCalls) + "] draws[" + counts(siteDraws)
+                + "] disabled=" + disabledNames(selection.disabledSites);
+    }
+
+    static String disabledNames(int mask) {
+        if (mask == 0) return "none";
         StringBuilder disabled = new StringBuilder();
-        for (int i = 0; i < SITE_NAMES.length; i++) if (isSiteDisabled(i)) {
+        for (int i = 0; i < SITE_NAMES.length; i++) if ((mask & (1 << i)) != 0) {
             if (!disabled.isEmpty()) disabled.append(',');
             disabled.append(SITE_NAMES[i]);
         }
-        return "alchemistIndirect=" + mode + (ArcConfig.FORCE_ALCHEMIST ? "(forced)" : "")
-                + " active=" + active + " calls[" + counts(siteCalls) + "] draws[" + counts(siteDraws)
-                + "] disabled=" + (disabled.isEmpty() ? "none" : disabled);
+        return disabled.toString();
     }
 
     private static String counts(AtomicLongArray values) {
@@ -84,8 +88,10 @@ public final class AlchemistIndirect {
                 + ",packs=" + values.get(PACKS) + ",shells=" + values.get(SHELLS);
     }
 
-    private static boolean siteActive(int site) {
-        return !isSiteDisabled(site) && (ArcConfig.alchemistDirectDrawActive() || ArcConfig.alchemistDedicatedIndirectActive());
+    private static ArcConfig.Indirect activeMode(int site) {
+        if (!ArcConfig.alchemistActive()) return null;
+        var selection = ArcConfig.indirect;
+        return selection.mode.equals("stock") || (selection.disabledSites & (1 << site)) != 0 ? null : selection;
     }
 
     private static boolean completed(int site, int issued) {
@@ -94,8 +100,8 @@ public final class AlchemistIndirect {
         return true;
     }
 
-    private static boolean failed(int site, int issued, Throwable failure) {
-        disabledSites |= 1 << site;
+    private static boolean failed(ArcConfig.Indirect selection, int site, int issued, Throwable failure) {
+        selection.disabledSites |= 1 << site;
         System.out.println("[ArcFrame] AlchemistIndirect disabled " + SITE_NAMES[site] + ": " + failure);
         // Never replay a partially submitted pass via the original method.
         return issued != 0 && completed(site, issued);
@@ -182,7 +188,8 @@ public final class AlchemistIndirect {
     }
 
     private static boolean meshDraw(int site, int first, int count) {
-        if (!siteActive(site)) return false;
+        var selection = activeMode(site);
+        if (selection == null) return false;
         int issued = 0;
         try {
             ensureMeshArena();
@@ -190,7 +197,7 @@ public final class AlchemistIndirect {
             if (first < 0 || count < 0 || ((long) first + count) * COMMAND_INTS > cmds.limit())
                 throw new IllegalStateException("MeshArena.commands out of bounds");
             int mode = Gl.triangles();
-            if (ArcConfig.alchemistIndirectMode().equals("direct")) {
+            if (selection.mode.equals("direct")) {
                 // Direct calls ignore the indirect binding. Leave beginDraws' buffer in place for stock siblings.
                 for (int k = 0; k < count; k++) {
                     int i = (first + k) * COMMAND_INTS;
@@ -218,7 +225,7 @@ public final class AlchemistIndirect {
             Profile.meshDraws += count;
             return completed(site, issued);
         } catch (Throwable t) {
-            return failed(site, issued, t);
+            return failed(selection, site, issued, t);
         }
     }
 
@@ -239,9 +246,10 @@ public final class AlchemistIndirect {
     }
 
     public static boolean modelBatchesIssue(Object batch, Object state) {
-        if (!siteActive(MODELS)) return false;
+        var selection = activeMode(MODELS);
+        if (selection == null) return false;
         int issued = 0;
-        boolean direct = ArcConfig.alchemistIndirectMode().equals("direct");
+        boolean direct = selection.mode.equals("direct");
         VehicleProbe probe = null;
         try {
             ensureModelBatches();
@@ -282,14 +290,19 @@ public final class AlchemistIndirect {
                     Object layout = heldLayout.invokeExact(held[draw]);
                     GL30.glBindVertexArray((int) layoutVao.invokeExact(layout));
                     GL43.glBindVertexBuffer(6, modelInstanceVbo, 0L, 4);
-                    stateSet.invokeExact(state, draw);
-                    for (int s = 0; s < slotCount; s++) stateTexture.invokeExact(state, s, slotDraws[slotStart + s]);
-                    if (direct) {
-                        for (int k = 0; k < count; k++) issued += drawElements(commands, (first + k) * COMMAND_INTS, GL_TRIANGLES);
-                    } else if (count > 0) {
-                        GL43.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, (long) first * COMMAND_STRIDE_BYTES,
-                                count, COMMAND_STRIDE_BYTES);
-                        issued += count;
+                    try {
+                        stateSet.invokeExact(state, draw);
+                        for (int s = 0; s < slotCount; s++) stateTexture.invokeExact(state, s, slotDraws[slotStart + s]);
+                        if (direct) {
+                            for (int k = 0; k < count; k++) issued += drawElements(commands, (first + k) * COMMAND_INTS, GL_TRIANGLES);
+                        } else if (count > 0) {
+                            GL43.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, (long) first * COMMAND_STRIDE_BYTES,
+                                    count, COMMAND_STRIDE_BYTES);
+                            issued += count;
+                        }
+                    } finally {
+                        // Binding 6 belongs to this VAO, even after glBindVertexArray(0).
+                        GL43.glBindVertexBuffer(6, 0, 0L, 4);
                     }
                     DrawCounts.draw(3);
                 }
@@ -306,7 +319,7 @@ public final class AlchemistIndirect {
             }
             return completed(MODELS, issued);
         } catch (Throwable t) {
-            return failed(MODELS, issued, t);
+            return failed(selection, MODELS, issued, t);
         }
     }
 
@@ -349,9 +362,10 @@ public final class AlchemistIndirect {
     }
 
     public static boolean packDrawsMultiDraw(GlProgram program, int runBuf, long runOffset, long cmdOffset) {
-        if (!siteActive(PACKS)) return false;
+        var selection = activeMode(PACKS);
+        if (selection == null) return false;
         int issued = 0;
-        boolean direct = ArcConfig.alchemistIndirectMode().equals("direct");
+        boolean direct = selection.mode.equals("direct");
         try {
             ensurePackDraws();
             int bucketsUsed = (int) packBucketCount.invokeExact();
@@ -413,7 +427,7 @@ public final class AlchemistIndirect {
             }
             return completed(PACKS, issued);
         } catch (Throwable t) {
-            return failed(PACKS, issued, t);
+            return failed(selection, PACKS, issued, t);
         }
     }
 
@@ -444,9 +458,10 @@ public final class AlchemistIndirect {
     }
 
     public static boolean shellArenaIssue() {
-        if (!siteActive(SHELLS)) return false;
+        var selection = activeMode(SHELLS);
+        if (selection == null) return false;
         int issued = 0;
-        boolean direct = ArcConfig.alchemistIndirectMode().equals("direct");
+        boolean direct = selection.mode.equals("direct");
         try {
             ensureShellArena();
             IntBuffer commands = (IntBuffer) shellCommands.invokeExact();
@@ -501,7 +516,7 @@ public final class AlchemistIndirect {
             }
             return completed(SHELLS, issued);
         } catch (Throwable t) {
-            return failed(SHELLS, issued, t);
+            return failed(selection, SHELLS, issued, t);
         }
     }
 }

@@ -32,6 +32,7 @@ public final class ArcFixAddon implements Addon {
                 .setting("frameStreamPutBarrier")
                 .setting("ringSizeMiB")
                 .setting("alchemistPingPong")
+                .setting("alchemistIndirectMode")
                 .setting("disableFrameBetween")
                 .section("Shadows & Lamps")
                 .setting("shadowBarriers")
@@ -79,6 +80,10 @@ public final class ArcFixAddon implements Addon {
                 .value("Source", () -> ArcBridge.gpuValue("source"))
                 .value("Sampled peaks", () -> ArcBridge.gpuValue("peaks"));
 
+            ArcBridge.labelIndirectModes();
+            Runnable syncMode = () -> ArcBridge.setAlchemistIndirectMode(settings.choice("alchemistIndirectMode"));
+            settings.onChange("alchemistIndirectMode", syncMode);
+            syncMode.run();
             Runnable sync = () -> ArcConfig.setDisplay(settings.toggle("showStatusToast"), settings.toggle("fullGpuTelemetry"));
             settings.onChange("showStatusToast", sync);
             settings.onChange("fullGpuTelemetry", sync);

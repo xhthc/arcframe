@@ -49,10 +49,12 @@ public final class PanelSmoke {
             return self;
         });
         var options = new HashMap<String, Boolean>();
+        String[] mode = {"stock"};
         options.put("showStatusToast", true);
         var listeners = new HashMap<String, Runnable>();
         AddonSettings settings = stub(AddonSettings.class, (self, method, params) -> switch (method.getName()) {
             case "page" -> page;
+            case "choice" -> mode[0];
             case "toggle" -> options.getOrDefault(params[0], false);
             case "onChange" -> { listeners.put((String) params[0], (Runnable) params[1]); yield null; }
             default -> throw new AssertionError(method);
@@ -86,6 +88,13 @@ public final class PanelSmoke {
             throw new AssertionError("Unexpected rows: status=" + patchStatusRows.size()
                     + " other=" + otherPatchesRows.size() + " sha=" + buildShaRows.size() + " gpu=" + gpuRows.size());
         if (!ArcConfig.showStatusToast) throw new AssertionError("Toast not initialized");
+        expect("stock", ArcConfig::alchemistIndirectMode);
+        for (String value : List.of("dedicated_bo", "stock", "direct")) {
+            mode[0] = value;
+            if (!listeners.containsKey("alchemistIndirectMode")) throw new AssertionError("No live mode listener");
+            listeners.get("alchemistIndirectMode").run();
+            expect(value, ArcConfig::alchemistIndirectMode);
+        }
 
         String prevSha = ArcBuildInfo.patchSha;
         try {
@@ -205,6 +214,11 @@ public final class PanelSmoke {
                 && d.fallback().equals("true") && d.apply().name().equals("LIVE")))
             throw new AssertionError("Expected a live, default-on FrameStream.put toggle visible to HostSettings.luaValue");
         if (names.contains("dumpReport")) throw new AssertionError("legacy command in current schema");
+        var indirect = schema.find("alchemistIndirectMode");
+        if (indirect == null || !indirect.label().contains("[Alchemist only]") || !indirect.lua()
+                || !indirect.apply().name().equals("LIVE") || !indirect.fallback().equals("direct")
+                || !indirect.choices().equals(List.of("direct", "dedicated_bo", "stock")))
+            throw new AssertionError(indirect);
         var type = Class.forName("viewpoint.addons.settings.HostPage");
         var ctor = type.getDeclaredConstructors()[0];
         ctor.setAccessible(true);
@@ -212,15 +226,25 @@ public final class PanelSmoke {
                 (java.util.function.Consumer<Runnable>)Runnable::run);
         AddonSettings live = stub(AddonSettings.class, (self, method, params) -> switch (method.getName()) {
             case "page" -> host;
+            case "choice" -> "direct";
             case "toggle" -> false;
             case "onChange" -> null;
             default -> throw new AssertionError(method);
         });
+        var choice = viewpoint.platform.LiveSettings.choice("addon.intel_arc_fix.alchemistIndirectMode",
+                indirect.label(), "Addons", indirect.choices().toArray(String[]::new), 0);
+        runtimeCurrent.set(null, ArcCompatibility.Status.CANDIDATE_42_23_0172);
         addon.enable(stub(AddonContext.class, (self, method, params) -> live));
+        runtimeCurrent.set(null, prevRuntime);
+        var labels = choice.getClass().getDeclaredMethod("labels");
+        labels.setAccessible(true);
+        if (!java.util.Arrays.equals((String[]) labels.invoke(choice), new String[]{"Direct", "Dedicated BO", "Stock"}))
+            throw new AssertionError("Indirect mode labels");
         var statusPerTab = new java.util.LinkedHashMap<String, Integer>();
         var otherPerTab = new java.util.LinkedHashMap<String, Integer>();
         int button = -1, result = -1, buildSha = -1;
         String currentTab = null;
+        var visible = new ArrayList<String>();
         for (int i=0; i<host.layout().size(); i++) {
             var item = host.layout().get(i);
             switch (item.kind().name()) {
@@ -230,6 +254,12 @@ public final class PanelSmoke {
                     otherPerTab.put(currentTab, 0);
                 }
                 case "BUTTON" -> { if (button>=0 || !item.text().equals("Capture & export report")) throw new AssertionError(item); button = i; }
+                case "SETTING" -> {
+                    String key = item.key().substring("addon.intel_arc_fix.".length());
+                    if (key.equals("alchemistIndirectMode") && (!"Barriers & Sync".equals(currentTab)
+                            || !visible.getLast().equals("alchemistPingPong"))) throw new AssertionError(item);
+                    visible.add(key);
+                }
                 case "VALUE" -> {
                     if (currentTab == null) throw new AssertionError("Value row before first tab: " + item);
                     if (item.text().equals("Report")) result = i;
@@ -242,7 +272,8 @@ public final class PanelSmoke {
                 }
             }
         }
-        if (statusPerTab.size() != 5 || buildSha < 0 || button < 0 || result < 0)
+        if (!List.copyOf(statusPerTab.keySet()).equals(List.of("General", "Barriers & Sync", "Shaders", "Diagnostics", "GPU"))
+                || visible.size() != names.size() || !visible.containsAll(names) || buildSha < 0 || button < 0 || result < 0)
             throw new AssertionError(host.layout());
         for (String tabName : statusPerTab.keySet()) {
             if (statusPerTab.get(tabName) != 1 || otherPerTab.get(tabName) != 1) {
@@ -281,6 +312,7 @@ public final class PanelSmoke {
         options.put("dumpReport",true);
         AddonSettings oldSettings = stub(AddonSettings.class,(self,method,params) -> switch(method.getName()) {
             case "page" -> oldPage;
+            case "choice" -> "direct";
             case "onChange" -> { listeners.put((String)params[0],(Runnable)params[1]); yield null; }
             case "toggle" -> options.getOrDefault(params[0],false);
             default -> throw new AssertionError(method);

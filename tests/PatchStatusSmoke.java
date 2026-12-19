@@ -27,6 +27,7 @@ public final class PatchStatusSmoke {
                 throw new ConcurrentModificationException("simulated mid-poll SettingsHub race");
             }
             if (fakePollMode == 2) throw new IllegalStateException("simulated transient polling error");
+            if (fakePollMode == 3 && "ringSizeMiB".equals(key)) ArcBridge.setAlchemistIndirectMode("stock");
             return switch (key) {
                 case "enabled", "intelOnly", "corpseNpeFix", "frameStreamSync", "shadowBarriers",
                      "carLampBarriers", "skyCloudBarriers", "worldBarriers", "postBarriers",
@@ -34,6 +35,7 @@ public final class PatchStatusSmoke {
                      "modelSkinFix" -> Boolean.TRUE;
                 case "suppressWarning", "debugLog", "dumpReport", "frameStreamPutBarrier" -> Boolean.FALSE;
                 case "ringSizeMiB" -> fakeRingSize;
+                case "alchemistIndirectMode" -> fakePollMode == 3 ? "direct" : "dedicated_bo";
                 case "debugIntervalSec" -> 15.0;
                 case "debugScope" -> "all";
                 default -> null;
@@ -116,6 +118,7 @@ public final class PatchStatusSmoke {
         boolean prevCorpseNpeFix = ArcConfig.corpseNpeFix;
         boolean prevFrameStreamSync = ArcConfig.frameStreamSync;
         boolean prevPut = ArcConfig.frameStreamPutBarrier;
+        var prevIndirect = ArcConfig.indirect;
         int prevRing = ArcConfig.ringSizeMiB;
         boolean prevShadowBarriers = ArcConfig.shadowBarriers;
         boolean prevCarLampBarriers = ArcConfig.carLampBarriers;
@@ -156,7 +159,7 @@ public final class PatchStatusSmoke {
             if (lookupFailed.getBoolean(null)) throw new AssertionError("CME permanently disabled Direct AddonSystem sync");
             if (ArcBridge.addonSyncOk()) throw new AssertionError("CME must not mark addonLinked=true");
             if (ArcConfig.enabled || !ArcConfig.suppressWarning || ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 256
-                    || ArcConfig.frameStreamPutBarrier != prevPut) {
+                    || ArcConfig.frameStreamPutBarrier != prevPut || !ArcConfig.alchemistIndirectMode().equals("direct")) {
                 throw new AssertionError("Mid-poll CME partially mutated ArcConfig");
             }
 
@@ -166,7 +169,8 @@ public final class PatchStatusSmoke {
             ArcBridge.pollAddonSettings();
             if (lookupFailed.getBoolean(null) || !ArcBridge.addonSyncOk()
                     || !ArcConfig.enabled || ArcConfig.suppressWarning
-                    || !ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 320 || ArcConfig.frameStreamPutBarrier) {
+                    || !ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 320 || ArcConfig.frameStreamPutBarrier
+                    || !ArcConfig.alchemistIndirectMode().equals("dedicated_bo")) {
                 throw new AssertionError("Direct AddonSystem sync failed to recover after CME");
             }
 
@@ -215,6 +219,11 @@ public final class PatchStatusSmoke {
             if (recoveredNext < beforeRecover + 250_000_000L || recoveredNext > afterRecover + 250_000_000L) {
                 throw new AssertionError("Recovery did not restore normal poll interval: " + (recoveredNext - beforeRecover));
             }
+            // A main-thread change between reading the choice and committing the poll must win.
+            fakePollMode = 3;
+            nextPoll.setLong(null, 0L);
+            ArcBridge.pollAddonSettings();
+            expect("stock", ArcConfig.alchemistIndirectMode());
         } finally {
             runtimeCurrent.set(null, prevStatus);
             lookupDone.setBoolean(null, prevDone);
@@ -238,6 +247,7 @@ public final class PatchStatusSmoke {
             ArcConfig.corpseNpeFix = prevCorpseNpeFix;
             ArcConfig.frameStreamSync = prevFrameStreamSync;
             ArcConfig.frameStreamPutBarrier = prevPut;
+            ArcConfig.indirect = prevIndirect;
             ArcConfig.ringSizeMiB = prevRing;
             ArcConfig.shadowBarriers = prevShadowBarriers;
             ArcConfig.carLampBarriers = prevCarLampBarriers;

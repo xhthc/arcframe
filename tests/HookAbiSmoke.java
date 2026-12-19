@@ -42,7 +42,7 @@ public final class HookAbiSmoke {
             var scan = new viewpoint.addons.scan.Scanner(list, ClassSource.of(loader)).scan(Files.readAllBytes(jar));
             if (!scan.accepted()) throw new AssertionError(scan.refusals());
             for (var item : scan.findings()) if (item.grade() == viewpoint.addons.scan.Grade.RED ||
-                    !item.subject().matches("viewpoint_arc017\\.(ArcBridge\\.(statusLine|dumpNow|reportResult|setReportListener|gpuValue)|ArcConfig\\.setDisplay)\\(.*"))
+                    !item.subject().matches("viewpoint_arc017\\.(ArcBridge\\.(statusLine|dumpNow|reportResult|setReportListener|gpuValue|labelIndirectModes|setAlchemistIndirectMode)|ArcConfig\\.setDisplay)\\(.*"))
                 throw new AssertionError(item);
             System.out.println("PASS: Viewpoint scanner accepted addon; reviewed bridge references=" + scan.findings().size());
         }
@@ -204,6 +204,13 @@ public final class HookAbiSmoke {
         checkField(loader, classes, fields, "viewpoint.addons.SettingsHub", "visible", "java.util.Map", false, false);
 
         // ArcDiagnostics
+        checkField(loader, classes, fields, "viewpoint.FrameBetween", "decoupled", "boolean", true, false);
+        checkField(loader, classes, fields, "viewpoint.core.View", "enabled", "boolean", true, true);
+        checkField(loader, classes, fields, "viewpoint.core.View", "thirdPerson", "boolean", true, true);
+        checkField(loader, classes, fields, "zombie.network.GameClient", "client", "boolean", true, true);
+        checkField(loader, classes, fields, "zombie.GameWindow", "states", "zombie.gameStates.GameStateMachine", true, true);
+        checkField(loader, classes, fields, "zombie.gameStates.GameStateMachine", "current", "zombie.gameStates.GameState", false, true);
+        checkMethod(loader, classes, methods, "zombie.core.opengl.RenderThread", "isWaitForRenderState", new String[0], "boolean", true, true);
         checkField(loader, classes, fields, "viewpoint.platform.ImGuiFrame", "failed", "boolean", true, false);
         checkField(loader, classes, fields, "viewpoint.platform.ImGuiFrame", "context", "imgui.internal.ImGuiContext", true, false);
         checkField(loader, classes, fields, "imgui.internal.ImGuiContext", "ptr", "long", false, true);
@@ -361,6 +368,8 @@ public final class HookAbiSmoke {
         checkMethod(loader, classes, methods, "viewpoint.platform.WindowsMemory$Video", "unified", new String[0], "boolean", false, false);
         checkMethod(loader, classes, methods, "viewpoint.platform.LiveSettings", "find", new String[]{"java.lang.String"}, "viewpoint.platform.LiveSettings$Setting", true, false);
         checkMethod(loader, classes, methods, "viewpoint.platform.LiveSettings$Toggle", "get", new String[0], "boolean", false, true);
+        checkMethod(loader, classes, methods, "viewpoint.platform.LiveSettings$Choice", "shownAs", new String[]{"[Ljava.lang.String;"}, "void", false, true);
+        checkMethod(loader, classes, methods, "viewpoint.platform.LiveSettings$Choice", "labels", new String[0], "[Ljava.lang.String;", false, false);
         checkMethod(loader, classes, methods, "viewpoint.platform.Graphics", "vanilla", new String[0], "boolean", true, true);
         checkMethod(loader, classes, methods, "zombie.core.textures.Texture", "isReady", new String[0], "boolean", false, true);
 

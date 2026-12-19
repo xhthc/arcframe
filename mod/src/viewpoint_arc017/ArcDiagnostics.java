@@ -143,7 +143,8 @@ public final class ArcDiagnostics {
     static volatile String glassWaterStatus = "SKIPPED";
     private static volatile boolean selfCheckLogged;
     private static final int CHECK_FRAMES = 120;
-    private static volatile String missingHooks = "";
+    private static volatile String missingHooks;
+    private static final String FRAME_INACTIVE = "FrameBetween.frame: inactive in current mode";
 
     private ArcDiagnostics() {}
 
@@ -250,6 +251,19 @@ public final class ArcDiagnostics {
         return (id >= 0 && id < COUNT) ? HITS.get(id) : 0L;
     }
 
+    private static boolean frameBetweenExpected() {
+        if (ArcCompatibility.status() != ArcCompatibility.Status.CANDIDATE_42_23_0172) return ArcCompatibility.supported();
+        try {
+            // frame(Z)V publishes !decoupled via this volatile flag. PZ also clears it during Lua reload.
+            return !zombie.core.opengl.RenderThread.isWaitForRenderState()
+                    && viewpoint.core.View.enabled && !viewpoint.core.View.thirdPerson && !zombie.network.GameClient.client
+                    && zombie.GameWindow.states.current instanceof zombie.gameStates.IngameState
+                    && Boolean.TRUE.equals(FrameFields.get("FrameBetween", "decoupled"));
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
     private record ReportState(
             ArcCompatibility.Status build, ArcGpu.Adapter gpu, boolean probed,
             String vendor, String renderer, String glVersion, String limits,
@@ -259,7 +273,7 @@ public final class ArcDiagnostics {
             boolean frameStreamSync, boolean frameStreamPutBarrier, int ringSizeMiB, int failedGroups, long frames,
             boolean shadowBarriers, boolean carLampBarriers, boolean skyCloudBarriers,
             boolean worldBarriers, boolean postBarriers, boolean computeBarriers,
-            boolean disableFrameBetween, boolean arcSafe,
+            boolean disableFrameBetween, boolean arcSafe, boolean frameExpected,
             boolean epipolarFix, boolean tessellationFix, boolean modelSkinFix,
             boolean debugLog, String debugScope, int debugIntervalSec,
             long completedWaits, long totalWrapWaitNs, long maxWrapWaitNs, String waitSummary,
@@ -287,7 +301,7 @@ public final class ArcDiagnostics {
                     ArcConfig.frameStreamSync, ArcConfig.frameStreamPutBarrier, ArcConfig.ringSizeMiB, ArcConfig.failedGroups(), frameCount,
                     ArcConfig.shadowBarriers, ArcConfig.carLampBarriers, ArcConfig.skyCloudBarriers,
                     ArcConfig.worldBarriers, ArcConfig.postBarriers, ArcConfig.computeBarriers,
-                    ArcConfig.disableFrameBetween, ArcConfig.arcSafe(),
+                    ArcConfig.disableFrameBetween, ArcConfig.arcSafe(), frameBetweenExpected(),
                     ArcConfig.epipolarFix, ArcConfig.tessellationFix, ArcConfig.modelSkinFix,
                     ArcConfig.debugLog, ArcConfig.debugScope, ArcConfig.debugIntervalSec,
                     completedWaits, totalWait, maxWait, waits, poolStats, glassWaterStatus, AlchemistIndirect.statusSummary());
@@ -326,7 +340,8 @@ public final class ArcDiagnostics {
                 if (computeBarriers && unseen(hits, ArcConfig.GRP_COMPUTE, "compute:")) missing.add("Compute");
             }
             if (arcSafe || (disableFrameBetween && glActive())) {
-                if (hits[P_FRAME_BETWEEN_FRAME] == 0) missing.add("FrameBetween.frame");
+                // FP.ahead renders loading frames without frame(); taken() still runs on state acquisition.
+                if (frameExpected && hits[P_FRAME_BETWEEN_FRAME] == 0) missing.add("FrameBetween.frame");
                 if (hits[P_FRAME_BETWEEN_TAKEN] == 0) missing.add("FrameBetween.taken");
             }
             return missing.toString();
@@ -358,7 +373,7 @@ public final class ArcDiagnostics {
         return hits;
     }
 
-    static String missingHooks() { return missingHooks; }
+    static String missingHooks() { return missingHooks == null ? "" : missingHooks; }
 
     private static String hookWarning(String missing) {
         return "WARNING: 0 hits: " + missing + "; check ZombieBuddy weaving and skipped passes (e.g. Iris)";
@@ -366,10 +381,13 @@ public final class ArcDiagnostics {
 
     static void checkRuntimeHooks() {
         if (frameCount < CHECK_FRAMES && count(P_WORLD_BEGIN) < CHECK_FRAMES) return;
-        String missing = ReportState.capture().missingHooks(readHits());
+        ReportState state = ReportState.capture();
+        String missing = state.missingHooks(readHits());
         if (missing.equals(missingHooks)) return;
         missingHooks = missing;
         if (!missing.isEmpty()) System.out.println("[ArcFrame] Runtime hook check: " + hookWarning(missing));
+        else if (state.glActive() || state.arcSafe) System.out.println("[ArcFrame] Runtime hook check: OK"
+                + (state.frameExpected ? "" : "; " + FRAME_INACTIVE));
     }
 
     private static ReportState takeFrozenState(long[] hits) {
@@ -508,6 +526,14 @@ public final class ArcDiagnostics {
                 sb.append(' ').append(NAMES[i]).append('=').append(c);
             }
         }
+        if (ArcConfig.alchemistActive()) {
+            var selection = ArcConfig.indirect;
+            int disabled = selection.disabledSites;
+            PoolStats pool = poolStats;
+            sb.append(" | alchemistIndirect=").append(selection.mode).append(" rot=").append(pool.rotations)
+              .append(" waitMax=").append(ms(pool.maxNs)).append("ms");
+            if (disabled != 0) sb.append(" disabled=").append(AlchemistIndirect.disabledNames(disabled));
+        }
         System.out.println(sb.toString());
     }
 
@@ -551,6 +577,7 @@ public final class ArcDiagnostics {
         w.println("Runtime hook check: " + (!state.glActive() && !state.arcSafe ? "inactive"
                 : state.warmingUp(request.hits) ? "pending (need " + CHECK_FRAMES + " world frames)"
                 : missing.isEmpty() ? "OK (active groups)" : hookWarning(missing)));
+        if (state.build.supported && !state.frameExpected) w.println(FRAME_INACTIVE);
         w.println("ArcFrame hits (session): world_finish=" + request.hits[P_WORLD_FINISH] + "; framestream:put=" + request.hits[P_FRAMESTREAM_PUT]);
         if (conflicts == null) w.println("Other patches on classpath: check unavailable");
         else if (conflicts.isEmpty()) w.println("Other patches on classpath: None detected (ArcPatch, StreamFix, ArsOpenGLFix only; other patches may be present)");

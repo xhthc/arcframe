@@ -58,6 +58,9 @@ local function syncToJava()
     local ringVal = rawRing ~= nil and tonumber(rawRing) or nil
     nextVals.ringSizeMiB = ringVal or last.ringSizeMiB
 
+    local okMode, mode = readSetting("alchemistIndirectMode")
+    if not okMode then return end
+
     local okScope, rawScope = readSetting("debugScope")
     if not okScope then return end
     nextVals.debugScope = rawScope ~= nil and tostring(rawScope) or last.debugScope
@@ -98,6 +101,10 @@ local function syncToJava()
             last.postBarriers)
     end
 
+    if b.setAlchemistIndirectMode and mode ~= nil then
+        applied = true
+        pcall(b.setAlchemistIndirectMode, mode)
+    end
     if b.setComputeBarriers and last.computeBarriers ~= nil then
         applied = true
         pcall(b.setComputeBarriers, last.computeBarriers)

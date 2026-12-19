@@ -18,6 +18,26 @@ public final class ReportSmoke {
         for (String value : values) if (!text.contains(value)) throw new AssertionError("Missing: " + value);
     }
 
+    private static String debugLine() throws Exception {
+        var print = ArcDiagnostics.class.getDeclaredMethod("printSummary");
+        print.setAccessible(true);
+        var output = new java.io.ByteArrayOutputStream();
+        var saved = System.out;
+        try (var stream = new java.io.PrintStream(output)) {
+            System.setOut(stream);
+            print.invoke(null);
+        } finally {
+            System.setOut(saved);
+        }
+        return output.toString().lines().filter(line -> line.startsWith("[ArcFrame][DEBUG] ")).findFirst().orElseThrow();
+    }
+
+    private static void inactive(Path dir, String mode) throws Exception {
+        ArcDiagnostics.checkRuntimeHooks();
+        if (!ArcDiagnostics.missingHooks().isEmpty()) throw new AssertionError(mode + ": " + ArcDiagnostics.missingHooks());
+        expect(export(dir, mode), "Runtime hook check: OK", "FrameBetween.frame: inactive in current mode");
+    }
+
     private static String export(Path dir, String name) throws Exception {
         String scope = name.equals("error") ? dir.getRoot().resolve("TestUser/Zomboid/Saves").toString() : "all";
         ArcBridge.setDiagnostics(false, scope, 15, false);
@@ -33,7 +53,7 @@ public final class ReportSmoke {
             String text = Files.readString(Files.move(file, dir.resolve(name + ".txt")));
             expect(text, "[GPU / Driver]", "[GPU]", "[Telemetry]", "[Active Settings]", "[Per-Patch Hit Counters]", "Load order:",
                     "Intel OpenGL ICD: ", "Runtime hook check: ", "frameStreamPutBarrier=", "[Alchemist Path]",
-                    "glass_water.comp=SKIPPED", "alchemistIndirect=direct active=",
+                    "glass_water.comp=SKIPPED", "alchemistIndirect=", "source=",
                     "calls[mesh=0,slots=0,models=0,packs=0,shells=0] draws[mesh=0,slots=0,models=0,packs=0,shells=0] disabled=none");
             expect(text, "[One-Frame Capture]", "[Viewpoint Runtime]", "[Shadow Cascade FBOs]", "[Vehicles / SSBO / MDI]", "[Surface / G-buffer]");
             if (text.contains(System.getProperty("user.home")) || text.contains("TestUser") || text.contains("123456789") || text.contains("987654321"))
@@ -74,7 +94,7 @@ public final class ReportSmoke {
         expect(fresh, "compute:live_pose_blend", "compute:baked_pose_receive");
         expect(fresh, "GL_VENDOR: Intel", "GL_RENDERER: " + b580, "GL_VERSION: 4.6.0 - Build 32.0.101.9261",
                 "Model: B580", "Series: B-series (Battlemage)", "ArcFrame: ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage",
-                "active=false, forced=false", "alchemistIndirect=direct active=false", "pingPong=false",
+                "active=false, forced=false", "alchemistIndirect=direct active=false source=default", "pingPong=false",
                 "Ring Wraps:      count=1, completedWaits=0,", "noFence=1",
                 "None detected", "other patches may be present", "Source / LUID: " + source, "Sample age:",
                 "card 7300 / 12118 MiB; game 5100 MiB", "card 48.9%; game 41.5%", sample.peaks(), "Peak window:",
@@ -141,6 +161,7 @@ public final class ReportSmoke {
                 ArcConfig.ringSizeMiB = 64;
                 ArcConfig.shadowBarriers = false;
                 ArcConfig.debugScope = "shaders";
+                ArcBridge.setAlchemistIndirectMode("dedicated_bo");
                 ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_RESERVE_WRAP);
                 ArcDiagnostics.beginWrapWait();
                 ArcDiagnostics.recordWrapWait(12_500_000L);
@@ -234,7 +255,7 @@ public final class ReportSmoke {
                 "Ring Wraps:      count=1, completedWaits=0, totalWait=0.00 ms, maxWait=0.00 ms",
                 "Wrap wait results: started=0, completed=0,",
                 "enabled=true, intelOnly=true", "frameStreamSync=true (ringSizeMiB=256, 3-fence)",
-                "shadowBarriers=true", "debugScope=all", "frameStreamPutBarrier=true");
+                "shadowBarriers=true", "debugScope=all", "frameStreamPutBarrier=true", "alchemistIndirect=direct active=false source=default");
         if (frozen.contains("enabled=false") || frozen.contains("ringSizeMiB=64") || frozen.contains("debugScope=shaders")
                 || frozen.contains("completedWaits=1") || frozen.contains("12.50 ms")
                 || frozen.contains("OtherVendor") || frozen.contains("Other Renderer") || frozen.contains("99.0.0.1")
@@ -268,14 +289,32 @@ public final class ReportSmoke {
         String off = export(dir, "off");
         expect(off, "Telemetry: disabled", "ArcFrame: INACTIVE \u00b7 enabled=false");
         ArcConfig.enabled = true;
+        for (String model : new String[]{"B580", "B570"}) {
+            fAdapter.set(null, ArcGpu.identify("Intel", "Intel Arc " + model + " Graphics"));
+            String line = debugLine();
+            if (line.contains("alchemistIndirect=") || line.contains(" rot=") || line.contains(" waitMax=") || line.contains(" disabled="))
+                throw new AssertionError(line);
+        }
+        ArcBridge.setAlchemistIndirectMode("direct");
         for (String code : new String[]{"A750", "A770"}) {
             String name = "Intel(R) Arc(TM) " + code + " Graphics";
             field(ArcGpu.class, "renderer").set(null, name);
             field(ArcGpu.class, "adapter").set(null, ArcGpu.identify("Intel", name));
             expect(export(dir, code), "Model: " + code, "Series: A-series (Alchemist)", "ArcFrame: EXPERIMENTAL", "Telemetry: disabled",
-                    "active=true, forced=false", "alchemistIndirect=direct active=true", "pingPong=true",
+                    "active=true, forced=false", "alchemistIndirect=direct active=true source=ui", "pingPong=true",
                     "slotsMiB=0.0/0.0, rotations=0, waits=0");
         }
+        ArcDiagnostics.poolStats = new ArcDiagnostics.PoolStats(1, 2, 17, 15, 20_000_000L, 3_456_000L);
+        for (String mode : new String[]{"direct", "stock", "dedicated_bo"}) {
+            ArcBridge.setAlchemistIndirectMode(mode);
+            String line = debugLine();
+            if (!line.endsWith("alchemistIndirect=" + mode + " rot=17 waitMax=3.46ms")) throw new AssertionError(line);
+        }
+        ArcConfig.indirect.disabledSites = 5;
+        expect(debugLine(), "waitMax=3.46ms disabled=meshMultiDraw,modelBatchesIssue");
+        ArcBridge.setAlchemistIndirectMode("stock");
+        expect(export(dir, "stock"), "alchemistIndirect=stock active=false source=ui");
+        ArcBridge.setAlchemistIndirectMode("direct");
         GpuTelemetry.setEnabled(true);
         field(ArcGpu.class, "renderer").set(null, "Intel Arc Graphics");
         field(ArcGpu.class, "adapter").set(null, ArcGpu.identify("Intel", "Intel Arc Graphics"));
@@ -292,7 +331,7 @@ public final class ReportSmoke {
         expect(export(dir, "missing-begin"), "Runtime hook check: WARNING: 0 hits: WorldRenderer.begin, FrameStream.put");
         Patch_WorldRendererBegin.exit(0L, true, null);
         io.submit(ArcDiagnostics::checkRuntimeHooks).get(5, TimeUnit.SECONDS);
-        String missing = "FrameStream.put, Shadows, World, Compute, FrameBetween.frame, FrameBetween.taken";
+        String missing = "FrameStream.put, Shadows, World, Compute, FrameBetween.taken";
         expect(ArcBridge.statusLine(), "DEGRADED - 0 hits: " + missing);
         expect(export(dir, "missing-hooks"), "Runtime hook check: WARNING: 0 hits: " + missing, "ArcFrame: DEGRADED");
         ArcConfig.disableGroup(ArcConfig.GRP_SHADOWS, new IllegalStateException("test"));
@@ -310,11 +349,33 @@ public final class ReportSmoke {
         ArcDiagnostics.hit(ArcDiagnostics.P_SHADOW_DRAW);
         ArcDiagnostics.hit(ArcDiagnostics.P_FLOOR_PLAN);
         ArcDiagnostics.hit(ArcDiagnostics.P_BAKED_POSE_RECEIVE);
+        expect(export(dir, "missing-taken"), "Runtime hook check: WARNING: 0 hits: FrameBetween.taken");
+        if (!Patch_FrameBetweenTaken.enter(null)) throw new AssertionError("FrameBetween null guard");
+        var decoupled = field(Class.forName("viewpoint.FrameBetween"), "decoupled");
+        decoupled.setBoolean(null, true); // Even stale state from a previous world must not trigger during loading.
+        inactive(dir, "loading");
+        zombie.GameWindow.states.current = zombie.gameStates.IngameState.instance;
+        viewpoint.core.View.enabled = false;
+        inactive(dir, "isometric");
+        viewpoint.core.View.enabled = true;
+        viewpoint.core.View.thirdPerson = true;
+        inactive(dir, "third-person");
+        viewpoint.core.View.thirdPerson = false;
+        zombie.network.GameClient.client = true;
+        inactive(dir, "multiplayer");
+        zombie.network.GameClient.client = false;
+        decoupled.setBoolean(null, false);
+        inactive(dir, "debug-frameBetween-off");
+        decoupled.setBoolean(null, true);
+        zombie.core.opengl.RenderThread.setWaitForRenderState(true);
+        inactive(dir, "waiting-for-state");
+        zombie.core.opengl.RenderThread.setWaitForRenderState(false);
+        io.submit(ArcDiagnostics::checkRuntimeHooks).get(5, TimeUnit.SECONDS);
+        expect(ArcBridge.statusLine(), "DEGRADED - 0 hits: FrameBetween.frame");
+        expect(export(dir, "missing-frame"), "Runtime hook check: WARNING: 0 hits: FrameBetween.frame");
         Patch_FrameBetweenFrame.enter(false);
         Patch_FrameBetweenFrame.enter(true);
         if (ArcDiagnostics.count(ArcDiagnostics.P_FRAME_BETWEEN_FRAME) != 2) throw new AssertionError("frame entries");
-        expect(export(dir, "missing-taken"), "Runtime hook check: WARNING: 0 hits: FrameBetween.taken");
-        if (!Patch_FrameBetweenTaken.enter(null)) throw new AssertionError("FrameBetween null guard");
         ArcBridge.setDisableFrameBetween(false);
         if (Patch_FrameBetweenTaken.enter(null) || ArcDiagnostics.count(ArcDiagnostics.P_FRAME_BETWEEN_TAKEN) != 2)
             throw new AssertionError("FrameBetween.taken must count blocked and unblocked entries");
@@ -322,6 +383,7 @@ public final class ReportSmoke {
         io.submit(ArcDiagnostics::checkRuntimeHooks).get(5, TimeUnit.SECONDS);
         if (!ArcDiagnostics.missingHooks().isEmpty()) throw new AssertionError("hook warning did not clear");
         expect(export(dir, "woven"), "Runtime hook check: OK");
+        System.out.println("PASS: FrameBetween mode gating, core warnings, frozen indirect mode and Alchemist-only debug suffix");
         String[] classes = {"viewpoint_arcpatch.Main", "arc_a750_stream.Main", "ars.opengl.fix.OpenGLFix"};
         for (int mask=1; mask<8; mask++) {
             for (int i=0;i<3;i++) {

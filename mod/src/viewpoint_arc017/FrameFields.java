@@ -1,6 +1,6 @@
 package viewpoint_arc017;
 
-/** Only reached from a pinned, active capture or cascade creation. Never stringify game objects. */
+/** Pinned Viewpoint fields and settings. Never stringify game objects. */
 final class FrameFields {
     static final String NA = "unavailable (field)";
     private FrameFields() {}
@@ -38,9 +38,14 @@ final class FrameFields {
 
     // FloorGather.<clinit> registers floors.baked. Reading its field before registration could initialize it.
     static Object floorToggle() {
+        Object toggle = liveSetting("floors.baked");
+        return toggle == null || toggle == NA ? NA : call(toggle, "get");
+    }
+
+    static Object liveSetting(String key) {
         try {
             var find = type("platform.LiveSettings").getDeclaredMethod("find", String.class);
-            if (find.trySetAccessible()) return call(find.invoke(null, "floors.baked"), "get");
+            if (find.trySetAccessible()) return find.invoke(null, key);
         } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {}
         return NA;
     }

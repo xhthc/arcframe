@@ -10,7 +10,7 @@ public final class ArcConfig {
     static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
     static final boolean GL_PLATFORM = WINDOWS || Boolean.getBoolean("arcframe.allowNonWindowsGl");
     public static final boolean FORCE_ALCHEMIST = Boolean.getBoolean("arcframe.forceAlchemist");
-    private static final String ALCHEMIST_INDIRECT = parseIndirectMode(System.getProperty("arcframe.alchemistIndirect"));
+    private static final String INDIRECT_OVERRIDE = System.getProperty("arcframe.alchemistIndirect");
     private static final String PUT_OVERRIDE = System.getProperty("arcframe.putBarrier", "");
     static final int GRP_FRAMESTREAM = 0;
     static final int GRP_SHADOWS = 1;
@@ -29,6 +29,7 @@ public final class ArcConfig {
     public static volatile boolean frameStreamSync = true;
     public static volatile boolean frameStreamPutBarrier = true;
     static boolean alchemistPingPong = true;
+    static volatile Indirect indirect = new Indirect(parseIndirectMode(INDIRECT_OVERRIDE), INDIRECT_OVERRIDE == null ? "default" : "jvm");
     static boolean alchemistGlassWaterGuard = true;
     public static volatile int ringSizeMiB = 256;
     public static volatile boolean shadowBarriers = true;
@@ -116,14 +117,33 @@ public final class ArcConfig {
         };
     }
 
-    public static String alchemistIndirectMode() { return ALCHEMIST_INDIRECT; }
+    // A draw keeps one selection until it returns. Only the GL thread writes its failure mask.
+    static final class Indirect {
+        final String mode, source;
+        volatile int disabledSites;
+
+        Indirect(String mode, String source) {
+            this.mode = mode;
+            this.source = source;
+        }
+    }
+
+    static synchronized void setIndirectMode(String mode, Indirect beforePoll) {
+        if (INDIRECT_OVERRIDE != null || indirect.mode.equals(mode)) return;
+        // A listener can publish a newer selection while the render thread reads the other options.
+        if (beforePoll != null && beforePoll != indirect) return;
+        if ("direct".equals(mode) || "dedicated_bo".equals(mode) || "stock".equals(mode))
+            indirect = new Indirect(mode, "ui");
+    }
+
+    public static String alchemistIndirectMode() { return indirect.mode; }
 
     public static boolean alchemistDirectDrawActive() {
-        return ALCHEMIST_INDIRECT.equals("direct") && alchemistActive();
+        return indirect.mode.equals("direct") && alchemistActive();
     }
 
     public static boolean alchemistDedicatedIndirectActive() {
-        return ALCHEMIST_INDIRECT.equals("dedicated_bo") && alchemistActive();
+        return indirect.mode.equals("dedicated_bo") && alchemistActive();
     }
 
     static void setPutBarrier(boolean enabled) {
@@ -197,6 +217,8 @@ public final class ArcConfig {
             frameStreamSync = bool(p, pref + "frameStreamSync", true);
             frameStreamPutBarrier = !"false".equalsIgnoreCase(p.getProperty(pref + "frameStreamPutBarrier", "").trim());
             alchemistPingPong = bool(p, pref + "alchemistPingPong", true);
+            String savedMode = p.getProperty(pref + "alchemistIndirectMode");
+            if (INDIRECT_OVERRIDE == null && savedMode != null) indirect = new Indirect(parseIndirectMode(savedMode), "ui");
             alchemistGlassWaterGuard = bool(p, pref + "alchemistGlassWaterGuard", true);
             ringSizeMiB = clampInt(p, pref + "ringSizeMiB", 256, 64, 512);
             shadowBarriers = bool(p, pref + "shadowBarriers", true);

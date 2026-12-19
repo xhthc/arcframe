@@ -13,6 +13,7 @@ local options = {
     suppressWarning = false,
     corpseNpeFix = true,
     frameStreamSync = true,
+    alchemistIndirectMode = "dedicated_bo",
     ringSizeMiB = 128,
     shadowBarriers = true,
     carLampBarriers = true,
@@ -42,12 +43,13 @@ Viewpoint = { Addons = { setting = function(id, key)
     end
     return options[key]
 end } }
-local enabled, intelOnly, ringSize, logging, scope, interval, dumpFlag
+local enabled, intelOnly, ringSize, logging, scope, interval, dumpFlag, indirect
 local generalCalls, barrierCalls, computeCalls, frameBetweenCalls, shaderCalls = 0, 0, 0, 0, 0
 ArcB580Bridge = {
     setGeneral = function(value, intel) generalCalls, enabled, intelOnly = generalCalls + 1, value, intel end,
     setDiagnostics = function(log, s, sec, dump) calls, logging, scope, interval, dumpFlag = calls + 1, log, s, sec, dump end,
     setBarriers = function(sync, ring) barrierCalls, ringSize = barrierCalls + 1, ring end,
+    setAlchemistIndirectMode = function(mode) indirect = mode end,
     setComputeBarriers = function() computeCalls = computeCalls + 1 end,
     setDisableFrameBetween = function() frameBetweenCalls = frameBetweenCalls + 1 end,
     setShaders = function() shaderCalls = shaderCalls + 1 end
@@ -57,36 +59,43 @@ Events.OnFETick.run()
 assert(calls == 1 and generalCalls == 1 and barrierCalls == 1 and computeCalls == 1 and frameBetweenCalls == 1 and shaderCalls == 1)
 assert(enabled == true and intelOnly == false and ringSize == 128 and logging == true and scope == "shaders" and interval == 20 and dumpFlag == false)
 assert(enabledReads == 1)
+assert(indirect == "dedicated_bo")
 
 -- Re-using validated enabled=false must not re-read and default to true.
 options.enabled = false
+options.alchemistIndirectMode = "stock"
 enabledReads = 0
 failSecondEnabled = true
 clock = 1499
 Events.OnTickEvenPaused.run()
-assert(calls == 1)
+assert(calls == 1 and indirect == "dedicated_bo")
 clock = 1500
 Events.OnTickEvenPaused.run()
-assert(calls == 2 and enabled == false and enabledReads == 1)
+assert(calls == 2 and enabled == false and enabledReads == 1 and indirect == "stock")
 failSecondEnabled = false
 
 -- Transient nil reads retain previously synced settings instead of resetting to defaults.
 options.intelOnly = nil
 options.ringSizeMiB = nil
+options.alchemistIndirectMode = nil
+indirect = "direct" -- A missing Lua value must not overwrite a newer Java poll.
 options.debugLog = nil
 options.debugScope = nil
 options.debugIntervalSec = nil
 clock = 2000
 Events.OnTickEvenPaused.run()
 assert(calls == 3 and enabled == false and intelOnly == false and ringSize == 128 and logging == true and scope == "shaders" and interval == 20)
+assert(indirect == "direct")
 
 -- Thrown read error aborts the sync without clobbering retained settings.
 options.enabled = true
+options.alchemistIndirectMode = "stock"
 throwOnKey = "debugLog"
 clock = 2500
 Events.OnTickEvenPaused.run()
 assert(calls == 3 and enabled == false and intelOnly == false and ringSize == 128 and logging == true and scope == "shaders" and interval == 20)
 throwOnKey = nil
+assert(indirect == "direct")
 
 ArcB580Bridge = nil
 Events.OnMainMenuEnter.run()
@@ -94,6 +103,7 @@ assert(calls == 3)
 
 -- Lua reset with partial initial reads must NOT push defaults over existing Java values.
 local savedBridge = {
+    setAlchemistIndirectMode = function(mode) indirect = mode end,
     setGeneral = function(value, intel) generalCalls, enabled, intelOnly = generalCalls + 1, value, intel end,
     setDiagnostics = function(log, s, sec, dump) calls, logging, scope, interval, dumpFlag = calls + 1, log, s, sec, dump end,
     setBarriers = function(sync, ring) barrierCalls, ringSize = barrierCalls + 1, ring end,
@@ -130,11 +140,13 @@ dofile("mod/42.23/media/lua/client/ViewpointArcB580_Options.lua")
 clock = 3000
 Events.OnFETick.run()
 assert(generalCalls == 0 and barrierCalls == 0 and computeCalls == 0 and frameBetweenCalls == 0 and shaderCalls == 0 and calls == 0)
+assert(indirect == "direct")
 assert(intelOnly == false and ringSize == 128 and logging == true and scope == "shaders" and interval == 20)
 
 -- Once complete values for each group are read, deferred groups apply with real values.
 options.intelOnly = false
 options.ringSizeMiB = 128
+options.alchemistIndirectMode = "dedicated_bo"
 options.computeBarriers = false
 options.disableFrameBetween = false
 options.tessellationFix = false
@@ -143,5 +155,9 @@ clock = 3500
 Events.OnTickEvenPaused.run()
 assert(generalCalls == 1 and barrierCalls == 1 and computeCalls == 1 and frameBetweenCalls == 1 and shaderCalls == 1 and calls == 1)
 assert(enabled == true and intelOnly == false and ringSize == 128 and logging == true and scope == "shaders" and interval == 25 and dumpFlag == false)
+assert(indirect == "dedicated_bo")
+savedBridge.setAlchemistIndirectMode = nil
+Events.OnMainMenuEnter.run()
+assert(calls == 2)
 
-print("PASS: optional client settings sync, single enabled read, failed-read retention, Lua-reset partial read guard, throttle and unavailable bridge")
+print("PASS: optional client settings sync, Alchemist mode, single enabled read, failed-read retention, Lua-reset partial read guard, throttle and unavailable bridge")
