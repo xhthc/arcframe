@@ -33,7 +33,7 @@ final class FrameIntervals {
     }
 
     static void report(java.io.PrintWriter w, long[] copy) {
-        w.println("\n[Performance Snapshot — Before Capture]");
+        w.println("\n[Performance Snapshot \u2014 Before Capture]");
         if (copy == null || copy.length == 0) {
             w.println(copy == null ? "N/A (busy window)" : "N/A (need two completed world frames)");
             return;

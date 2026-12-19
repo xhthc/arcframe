@@ -9,6 +9,7 @@ import zombie.core.opengl.RenderThread;
 /** Only transitions hold the class monitor. No GL, file access or logging under it. */
 public final class Capture {
     public static volatile boolean captureArmed;
+    private static volatile boolean frameTainted;
     static volatile String status = "Ready";
     static volatile Capture pending;
     private static long sequence;
@@ -37,6 +38,7 @@ public final class Capture {
     static String inactive() {
         if (!abi()) return ArcCompatibility.supported() ? "legacy ABI" : ArcCompatibility.status().detail;
         if (!ArcConfig.enabled) return "enabled=false";
+        if (!ArcConfig.GL_PLATFORM) return "GL bypassed on non-Windows";
         if (FrameStreamSync.layoutFailed()) return "FrameStream layout failed";
         if (ArcConfig.intelOnly && (ArcGpu.detected() == null || !ArcGpu.detected().family().isArc()))
             return "intelOnly: Arc not confirmed";
@@ -121,6 +123,12 @@ public final class Capture {
         return 0;
     }
 
+    static boolean consumeFrameTainted() {
+        if (!frameTainted) return false;
+        frameTainted = false;
+        return true;
+    }
+
     public static long begin(Object scene) {
         long start = System.nanoTime();
         Capture r;
@@ -135,6 +143,7 @@ public final class Capture {
             r.stage = "begin";
             r.scene = scene;
             r.owner = Thread.currentThread();
+            frameTainted = true;
             r.arm(5);
             notifyPanel("id=" + r.id + " capturing");
         }

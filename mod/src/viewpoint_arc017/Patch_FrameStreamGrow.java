@@ -4,13 +4,20 @@ import me.zed_0xff.zombie_buddy.Patch;
 
 @Patch(className = "viewpoint.render.FrameStream", methodName = "grow")
 public final class Patch_FrameStreamGrow {
-    @Patch.OnEnter
-    public static void enter(@Patch.Argument(value = 0, readOnly = false) long need) {
+    @Patch.OnEnter(skipOn = true)
+    public static boolean enter(@Patch.Argument(value = 0, readOnly = false) long need,
+                                @Patch.Local("arcUnchanged") boolean unchanged) throws Throwable {
+        var pool = FrameStreamSync.pool();
+        if (pool != null) {
+            unchanged = !pool.grow(need);
+            return true;
+        }
         need = FrameStreamSync.minimumCapacity(need);
+        return false;
     }
 
     @Patch.OnExit
-    public static void exit() {
-        FrameStreamSync.afterUpload(ArcDiagnostics.P_FRAMESTREAM_GROW);
+    public static void exit(@Patch.Local("arcUnchanged") boolean unchanged) {
+        if (!unchanged) FrameStreamSync.afterUpload(ArcDiagnostics.P_FRAMESTREAM_GROW);
     }
 }

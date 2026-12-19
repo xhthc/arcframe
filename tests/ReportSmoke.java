@@ -19,7 +19,7 @@ public final class ReportSmoke {
     }
 
     private static String export(Path dir, String name) throws Exception {
-        String scope = name.equals("error") ? "C:\\Users\\TestUser\\Zomboid\\Saves" : "all";
+        String scope = name.equals("error") ? dir.getRoot().resolve("TestUser/Zomboid/Saves").toString() : "all";
         ArcBridge.setDiagnostics(false, scope, 15, false);
         ArcBridge.setDiagnostics(false, scope, 15, true);
         if (Capture.captureArmed) Capture.pending.expire(System.nanoTime() + 2_100_000_000L);
@@ -31,7 +31,10 @@ public final class ReportSmoke {
             Path file = iterator.next();
             if (iterator.hasNext()) throw new AssertionError("Duplicate export: " + name);
             String text = Files.readString(Files.move(file, dir.resolve(name + ".txt")));
-            expect(text, "[GPU / Driver]", "[GPU]", "[Telemetry]", "[Active Settings]", "[Per-Patch Hit Counters]", "Load order:");
+            expect(text, "[GPU / Driver]", "[GPU]", "[Telemetry]", "[Active Settings]", "[Per-Patch Hit Counters]", "Load order:",
+                    "Intel OpenGL ICD: ", "Runtime hook check: ", "frameStreamPutBarrier=", "[Alchemist Path]",
+                    "glass_water.comp=SKIPPED", "alchemistIndirect=direct active=",
+                    "calls[mesh=0,slots=0,models=0,packs=0,shells=0] draws[mesh=0,slots=0,models=0,packs=0,shells=0] disabled=none");
             expect(text, "[One-Frame Capture]", "[Viewpoint Runtime]", "[Shadow Cascade FBOs]", "[Vehicles / SSBO / MDI]", "[Surface / G-buffer]");
             if (text.contains(System.getProperty("user.home")) || text.contains("TestUser") || text.contains("123456789") || text.contains("987654321"))
                 throw new AssertionError("Private data in report");
@@ -40,11 +43,12 @@ public final class ReportSmoke {
     }
 
     public static void main(String[] args) throws Exception {
+        System.setProperty("arcframe.allowNonWindowsGl", "true");
         Path home = Path.of(System.getProperty("user.home"));
         if (!home.getFileName().toString().startsWith("work-")) throw new AssertionError("Run via scripts/build.ps1 in a disposable home");
         Path dir = Files.createDirectories(home.resolve("Zomboid"));
         if (args.length > 0) {
-            expect(export(dir, "inactive"), "ArcFrame: INACTIVE · " + args[0], "Telemetry: disabled");
+            expect(export(dir, "inactive"), "ArcFrame: INACTIVE \u00b7 " + args[0], "Telemetry: disabled");
             System.out.println("PASS: export without startup worker, " + args[0]);
             return;
         }
@@ -66,12 +70,15 @@ public final class ReportSmoke {
         GpuTelemetry.publish(0x9c51, source, 7300, 12118, 5100, 48.9, 41.5);
         var sample = GpuTelemetry.snapshot(System.nanoTime());
         String fresh = export(dir, "fresh");
+        if (fresh.contains("compute:live_pose_receive")) throw new AssertionError("retired counter in report");
+        expect(fresh, "compute:live_pose_blend", "compute:baked_pose_receive");
         expect(fresh, "GL_VENDOR: Intel", "GL_RENDERER: " + b580, "GL_VERSION: 4.6.0 - Build 32.0.101.9261",
-                "Model: B580", "Series: B-series (Battlemage)", "ArcFrame: ACTIVE · OK · B580 · Battlemage",
+                "Model: B580", "Series: B-series (Battlemage)", "ArcFrame: ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage",
+                "active=false, forced=false", "alchemistIndirect=direct active=false", "pingPong=false",
                 "Ring Wraps:      count=1, completedWaits=0,", "noFence=1",
                 "None detected", "other patches may be present", "Source / LUID: " + source, "Sample age:",
                 "card 7300 / 12118 MiB; game 5100 MiB", "card 48.9%; game 41.5%", sample.peaks(), "Peak window:",
-                "saved pointer nonzero", "native context unverified");
+                "saved pointer nonzero", "native context unverified", "Runtime hook check: pending");
         // Verify async report freezes config, activation status, wrap waits, and GPU metadata alongside hook counters.
         var io = (ExecutorService) field(ArcDiagnostics.class, "IO").get(null);
         Field fVendor = field(ArcGpu.class, "vendor");
@@ -130,6 +137,7 @@ public final class ReportSmoke {
                 ArcConfig.disableGroup(ArcConfig.GRP_WORLD, new IllegalStateException("glMemoryBarrier"));
                 ArcConfig.enabled = false;
                 ArcConfig.frameStreamSync = false;
+                ArcConfig.frameStreamPutBarrier = false;
                 ArcConfig.ringSizeMiB = 64;
                 ArcConfig.shadowBarriers = false;
                 ArcConfig.debugScope = "shaders";
@@ -189,15 +197,16 @@ public final class ReportSmoke {
                 if (it.hasNext()) throw new AssertionError("Duplicate export: unprobed-frozen");
                 unprobedFrozen = Files.readString(Files.move(file, dir.resolve("unprobed-frozen.txt")));
             }
-            expect(export(dir, "failed-world"), "ArcFrame: DEGRADED · world barriers failed",
+            expect(export(dir, "failed-world"), "ArcFrame: DEGRADED \u00b7 world barriers failed",
                     "Failed GL groups (session): world");
             ArcConfig.disableGroup(ArcConfig.GRP_FRAMESTREAM, new IllegalStateException("glFenceSync"));
-            expect(export(dir, "failed-stream"), "ArcFrame: INACTIVE · FrameStream failed",
+            expect(export(dir, "failed-stream"), "ArcFrame: INACTIVE \u00b7 FrameStream failed",
                     "Failed GL groups (session): FrameStream, world", "GL Sync Active:  false", "frameStreamSync=true");
         } finally {
             field(ArcConfig.class, "failedGroups").setInt(null, prevFailedGroups);
             ArcConfig.enabled = prevEnabled;
             ArcConfig.frameStreamSync = prevFrameStreamSync;
+            ArcConfig.frameStreamPutBarrier = true;
             ArcConfig.ringSizeMiB = prevRingSizeMiB;
             ArcConfig.shadowBarriers = prevShadowBarriers;
             ArcConfig.debugScope = prevDebugScope;
@@ -217,7 +226,7 @@ public final class ReportSmoke {
             fWaitStartedNs.setLong(null, prevWaitStartedNs);
             fLastWait.set(null, prevLastWait);
         }
-        expect(frozen, "ArcFrame: ACTIVE · OK · B580 · Battlemage", "GL Sync Active:  true",
+        expect(frozen, "ArcFrame: ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage", "GL Sync Active:  true",
                 "Failed GL groups (session): none",
                 "GL_VENDOR: Intel", "GL_RENDERER: " + b580, "GL_VERSION: 4.6.0 - Build 32.0.101.9261",
                 "Driver build: 32.0.101.9261", "Capabilities:    arrayLayers=2048 ssboBindings=64 MDI=true copyImage=true",
@@ -225,7 +234,7 @@ public final class ReportSmoke {
                 "Ring Wraps:      count=1, completedWaits=0, totalWait=0.00 ms, maxWait=0.00 ms",
                 "Wrap wait results: started=0, completed=0,",
                 "enabled=true, intelOnly=true", "frameStreamSync=true (ringSizeMiB=256, 3-fence)",
-                "shadowBarriers=true", "debugScope=all");
+                "shadowBarriers=true", "debugScope=all", "frameStreamPutBarrier=true");
         if (frozen.contains("enabled=false") || frozen.contains("ringSizeMiB=64") || frozen.contains("debugScope=shaders")
                 || frozen.contains("completedWaits=1") || frozen.contains("12.50 ms")
                 || frozen.contains("OtherVendor") || frozen.contains("Other Renderer") || frozen.contains("99.0.0.1")
@@ -257,13 +266,15 @@ public final class ReportSmoke {
         GpuTelemetry.setEnabled(false);
         ArcConfig.enabled = false;
         String off = export(dir, "off");
-        expect(off, "Telemetry: disabled", "ArcFrame: INACTIVE · enabled=false");
+        expect(off, "Telemetry: disabled", "ArcFrame: INACTIVE \u00b7 enabled=false");
         ArcConfig.enabled = true;
         for (String code : new String[]{"A750", "A770"}) {
             String name = "Intel(R) Arc(TM) " + code + " Graphics";
             field(ArcGpu.class, "renderer").set(null, name);
             field(ArcGpu.class, "adapter").set(null, ArcGpu.identify("Intel", name));
-            expect(export(dir, code), "Model: " + code, "Series: A-series (Alchemist)", "Telemetry: disabled");
+            expect(export(dir, code), "Model: " + code, "Series: A-series (Alchemist)", "ArcFrame: EXPERIMENTAL", "Telemetry: disabled",
+                    "active=true, forced=false", "alchemistIndirect=direct active=true", "pingPong=true",
+                    "slotsMiB=0.0/0.0, rotations=0, waits=0");
         }
         GpuTelemetry.setEnabled(true);
         field(ArcGpu.class, "renderer").set(null, "Intel Arc Graphics");
@@ -273,6 +284,44 @@ public final class ReportSmoke {
         for (String text : new String[]{unavailable, off, waiting}) {
             if (text.contains("7300 /") || text.contains("48.9%") || text.contains("Sampled peaks:")) throw new AssertionError("Old data");
         }
+        Patch_WorldRendererBegin.exit(0L, false, null);
+        Patch_WorldRendererBegin.exit(0L, true, new IllegalStateException());
+        for (int i = 1; i < 119; i++) ArcDiagnostics.onFrameEnd();
+        expect(export(dir, "warming-up"), "Runtime hook check: pending");
+        ArcDiagnostics.onFrameEnd();
+        expect(export(dir, "missing-begin"), "Runtime hook check: WARNING: 0 hits: WorldRenderer.begin, FrameStream.put");
+        Patch_WorldRendererBegin.exit(0L, true, null);
+        io.submit(ArcDiagnostics::checkRuntimeHooks).get(5, TimeUnit.SECONDS);
+        String missing = "FrameStream.put, Shadows, World, Compute, FrameBetween.frame, FrameBetween.taken";
+        expect(ArcBridge.statusLine(), "DEGRADED - 0 hits: " + missing);
+        expect(export(dir, "missing-hooks"), "Runtime hook check: WARNING: 0 hits: " + missing, "ArcFrame: DEGRADED");
+        ArcConfig.disableGroup(ArcConfig.GRP_SHADOWS, new IllegalStateException("test"));
+        expect(export(dir, "failed-hooks"), "Runtime hook check: WARNING: 0 hits: FrameStream.put, World, Compute",
+                "Failed GL groups (session): shadows");
+        field(ArcConfig.class, "failedGroups").setInt(null, prevFailedGroups);
+        ArcConfig.frameStreamPutBarrier = false;
+        ArcConfig.shadowBarriers = ArcConfig.worldBarriers = ArcConfig.computeBarriers = false;
+        ArcBridge.setDisableFrameBetween(false);
+        expect(export(dir, "disabled-hooks"), "Runtime hook check: OK", "frameStreamPutBarrier=false");
+        ArcConfig.frameStreamPutBarrier = true;
+        ArcConfig.shadowBarriers = ArcConfig.worldBarriers = ArcConfig.computeBarriers = true;
+        ArcBridge.setDisableFrameBetween(true);
+        ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_PUT);
+        ArcDiagnostics.hit(ArcDiagnostics.P_SHADOW_DRAW);
+        ArcDiagnostics.hit(ArcDiagnostics.P_FLOOR_PLAN);
+        ArcDiagnostics.hit(ArcDiagnostics.P_BAKED_POSE_RECEIVE);
+        Patch_FrameBetweenFrame.enter(false);
+        Patch_FrameBetweenFrame.enter(true);
+        if (ArcDiagnostics.count(ArcDiagnostics.P_FRAME_BETWEEN_FRAME) != 2) throw new AssertionError("frame entries");
+        expect(export(dir, "missing-taken"), "Runtime hook check: WARNING: 0 hits: FrameBetween.taken");
+        if (!Patch_FrameBetweenTaken.enter(null)) throw new AssertionError("FrameBetween null guard");
+        ArcBridge.setDisableFrameBetween(false);
+        if (Patch_FrameBetweenTaken.enter(null) || ArcDiagnostics.count(ArcDiagnostics.P_FRAME_BETWEEN_TAKEN) != 2)
+            throw new AssertionError("FrameBetween.taken must count blocked and unblocked entries");
+        ArcBridge.setDisableFrameBetween(true);
+        io.submit(ArcDiagnostics::checkRuntimeHooks).get(5, TimeUnit.SECONDS);
+        if (!ArcDiagnostics.missingHooks().isEmpty()) throw new AssertionError("hook warning did not clear");
+        expect(export(dir, "woven"), "Runtime hook check: OK");
         String[] classes = {"viewpoint_arcpatch.Main", "arc_a750_stream.Main", "ars.opengl.fix.OpenGLFix"};
         for (int mask=1; mask<8; mask++) {
             for (int i=0;i<3;i++) {

@@ -50,7 +50,7 @@ Run javac (@('--release','21','-encoding','UTF-8','-cp',$abiCp,'-d',$testClasses
 Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.FrameIntervalsSmoke')
 Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.FrameStreamFallbackSmoke')
 Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.CompatibilitySmoke')
-Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.GpuDiagnosticsSmoke')
+Run java @("-Duser.home=$work",'-cp',(@($testClasses,$hookJar,$deps[0]) -join [IO.Path]::PathSeparator),'viewpoint_arc017.GpuDiagnosticsSmoke')
 Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.PatchStatusSmoke')
 $panelHome = New-Item -ItemType Directory -Path (Join-Path $work 'panel-home')
 # A host without SettingsPage.button needs a declared toggle. Current HostPage auto-publishes
@@ -69,6 +69,9 @@ Run java @("-Duser.home=$($panelHome.FullName)",'-cp',($testClasses + [IO.Path]:
 Run java @('-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.StatusToastSmoke')
 $fixtures = Join-Path $work 'fixtures'
 Run javac (@('--release','21','-encoding','UTF-8','-d',$fixtures) + @(Get-ChildItem (Join-Path $root 'tests/fixtures') -Filter '*.java' -File | ForEach-Object FullName))
+$poses = Join-Path $work 'poses'
+Run javac (@('--release','21','-encoding','UTF-8','-cp',$hookJar,'-d',$poses) + @(Get-ChildItem (Join-Path $root 'tests/poses') -Filter '*.java' -File | ForEach-Object FullName))
+Run java @("-Duser.home=$work",'-cp',(@($poses,$fixtures,$hookJar,$deps[2]) -join [IO.Path]::PathSeparator),'viewpoint_arc017.BakedPoseCacheSmoke')
 Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.LoadOrderSmoke',$fixtures,$deps[2])
 $reportCp = @($fixtures, $testClasses, $hookJar, $work) -join [IO.Path]::PathSeparator
 Run java @("-Duser.home=$work",'-cp',$reportCp,'viewpoint_arc017.ReportSmoke','Viewpoint not on classpath')
@@ -79,11 +82,25 @@ Run java @("-Duser.home=$capture",'-cp',(@($capture,$fixtures,$hookJar,$deps[2])
 $abiJar = Join-Path $work 'abi-test.jar'
 Run jar @('--create','--file',$abiJar,'--manifest',(Join-Path $root 'tests/abi.mf'),'-C',$testClasses,'.')
 Run java @("-Duser.home=$work","-javaagent:$abiJar",'-cp',(@($testClasses,$hookJar,$cp) -join [IO.Path]::PathSeparator),'viewpoint_arc017.HookAbiSmoke',$addonJar)
+Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.AlchemistIndirectSmoke',$capture)
+$alchemist = Join-Path $work 'alchemist'
+# Load Viewpoint's real FrameStream and LiveSettings before the capture doubles.
+$alchemistCp = @($alchemist,$fixtures,$testClasses,$hookJar,$deps[1],$deps[2],$capture) -join [IO.Path]::PathSeparator
+Run javac (@('--release','21','-encoding','UTF-8','-cp',$alchemistCp,'-d',$alchemist) + @(Get-ChildItem (Join-Path $root 'tests/alchemist') -Filter '*.java' -File | ForEach-Object FullName))
+$smoke = @("-Duser.home=$alchemist","-javaagent:$abiJar",'-cp',$alchemistCp,'viewpoint_arc017.AlchemistFrameStreamSmoke')
+Run java $smoke
+Run java (@('-Darcframe.forceAlchemist=true','-Darcframe.alchemistSlotMiB=1','-Darcframe.alchemistIndirect=dedicated_bo') + $smoke + 'oom')
+Run java (@('-Darcframe.forceAlchemist=true','-Darcframe.alchemistPingPong=false','-Darcframe.alchemistGlassWater=false','-Darcframe.alchemistIndirect=stock') + $smoke + 'off')
+# The vehicle probe uses the recording world and the pinned ModelBatches implementation.
+foreach ($mode in 'direct','dedicated_bo') {
+    Run java @("-Duser.home=$work/capture-$mode",'-Darcframe.forceAlchemist=true',"-Darcframe.alchemistIndirect=$mode",
+        "-javaagent:$abiJar",'-cp',($capture + [IO.Path]::PathSeparator + $alchemistCp),'viewpoint_arc017.AlchemistFrameStreamSmoke','capture')
+}
 
 foreach ($path in @("$version/icon.png","$version/poster.png",'common/icon.png','common/poster.png',"$version/media/viewpoint/addons/intel-arc-fix/icon.png")) {
     $asset = if ($path.EndsWith('/poster.png')) { 'assets/poster.png' } else { 'assets/logo.png' }
     Copy-Item -LiteralPath (Join-Path $root $asset) -Destination (Join-Path $mod $path)
 }
-$zip = Join-Path $root 'build/ArcFrame-1.1.1-42.23.0.zip'
+$zip = Join-Path $root 'build/ArcFrame-1.1.2-42.23.0.zip'
 Compress-Archive -LiteralPath $mod -DestinationPath $zip -Force
 Get-FileHash -LiteralPath $zip

@@ -3,9 +3,20 @@
 **English** · [Русский](ALCHEMIST_INVESTIGATION.ru.md) · [Back to README](../README.md)
 
 > [!WARNING]
-> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use existing evidence. Any future workaround must be off by default and require explicit Alchemist detection. Battlemage (B580) must remain unchanged.
+> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use existing evidence. The automatic Alchemist path in 1.1.2 is experimental. Physical A750/A770 confirmation is pending.
 
-## [VERIFIED] Audit baseline
+## 2026-12-19 · ArcFrame 1.1.2: what changed
+
+- [VERIFIED] **A750 hang.** The Windows Event Log now corroborates the forced shutdown: `Kernel-Power 41`, `Bugcheck=0x0`, zero `Display 4101` TDR events. [TESTER-CLAIM] The entire PC stopped responding. This is consistent with a hang below the TDR recovery path; the events alone cannot identify the failing GPU command.
+- [LOG-VERIFIED] **First wrap.** Avoiding `FrameStream` wrap and guarding `glass_water.comp` together prevented the previous 10-second lock in a 20-minute A750 run: about 23,800 frames and 50+ rotations. The run did not isolate the two changes. [TESTER-CLAIM] With a fresh 256 MiB allocation per rotation, FPS deteriorated after about 10 minutes under WDDM.
+- [VERIFIED] **Memory use.** [AlchemistFrameStream](../mod/src/viewpoint_arc017/AlchemistFrameStream.java) now switches between two fenced slots (2 × 128 MiB by default) at 75% capacity in `frameStarted()`. The pool eliminates repeated allocations on steady-state rotations. The long-run FPS effect on A750 still needs confirmation.
+- [GLSL-VERIFIED] **463 shaders in Viewpoint 0.1.7.2** (337 in `viewpoint/shaders`, 126 in `viewpoint/shaderpacks`): zero non-uniform sampler-array indices (literal `switch` cases), zero unpatched reserved keywords and zero unpatched version mismatches. The only HIGH/MED findings were four hazards in `glass_water.comp`. [ShaderFix](../mod/src/viewpoint_arc017/ShaderFix.java) guards `merge()` against `0u - 1u`, clamps `wipe()` reach to `0..32`, checks `glassTexels.length()` and bounds `trail()` accesses.
+- [BYTECODE-VERIFIED] **Draw commands.** CPU command buffers remain intact at all four indexed sites below and the fifth, non-indexed `MeshArena#multiDrawSlots`. [VERIFIED] [AlchemistIndirect](../mod/src/viewpoint_arc017/AlchemistIndirect.java) implements `direct` (default) and `dedicated_bo` at all five. `ModelBatches#issue` uses a private instance VBO. For A/B comparisons the JVM option is `-Darcframe.alchemistIndirect=dedicated_bo`; `stock` restores the original draw path.
+- [LIVE-VERIFIED] **B580 with `-Darcframe.forceAlchemist=true`.** 14,157,560 direct draws (over 14.15 million), 7 rotations, `maxWait=0.00 ms`, `Capture=COMPLETE`, `glError=0x0`. This verifies the replacement code on Xe2. Whether it restores Modern walls, floors and vehicles on Xe HPG remains open.
+
+Thanks to **Visok** for A750 testing, Windows Event Log data and troubleshooting with the community.
+
+## [VERIFIED] Original audit baseline
 
 ArcFrame source: [`92e4a2e`](https://github.com/xhthc/arcframe/commit/92e4a2e8c7a5ec0bd10d4402f13ee6354a0c7b25). Intel Windows driver: `32.0.101.9261`. The clean A750 runs used ArcFrame `1.1.0`. Alchemist remains untested on `1.1.1`.
 
@@ -37,7 +48,7 @@ The Xe HPG DLL contains 42 distinct ASCII strings absent from the Xe2 DLL that m
 
 ## [VERIFIED] Closed leads: do not retest
 
-Each conclusion is limited to the condition shown. Shader lines refer to `viewpoint/shaders/` in `Viewpoint.jar`.
+Each conclusion is limited to the condition shown. Shader line numbers refer to `viewpoint/shaders/` in `Viewpoint.jar`.
 
 | # | Proposed cause | Evidence |
 |---|---|---|
@@ -55,11 +66,13 @@ Each conclusion is limited to the condition shown. Shader lines refer to `viewpo
 | 12 | `FLAG_SOLID_FLOOR` discards floors | `lib/mesh_vertex.glsl:148-156` adjusts depth; `lib/sample_sprite_body.glsl:29-31` sets alpha to `1.0` when `own >= 0.3`. Non-baked floors use the same `sampleSprite` path as `Tiles2x` (`gbuffer.frag:78-83`). |
 | 13 | Windows always compresses the packs differently | `Core` defaults `textureCompression` to `false`. Normally `GameWindow.mainThreadInit` copies that setting to `TextureID.useCompression`. With compression off, `enter()` requests `GL_RGBA` for both packs; with it on, `enter()` clears the bit for `Tiles2x.floor`. `Onboarding#makeChangesAndQuit` can enable compression in `options.ini`. |
 
-## [VERIFIED] Shader and bytecode findings
+## [GLSL-VERIFIED] Original shader findings
 
 **Viewpoint `0.1.7.2`, `glass_water.comp:339-343`.** In `merge()`, a zero list entry makes `imageLoad(uLists, ...).r - 1u` wrap to `0xFFFFFFFF`. The shader reads `drops[j]` unchecked and can then call `atomicAdd(taken[j], ...)` at line 351. The fragment path skips `i < 0` (`lib/glass_water.glsl:235-239`). A zero entry during a live dispatch remains unconfirmed.
 
 **`glass_water.comp:249-258`.** `wipe()` visits `(2*reach+1)^2` cells with `reach = int(ceil(d.size.x / 0.002))` (`lib/glass_water_grid.glsl:17`). It neither checks for non-finite sizes nor caps the radius.
+
+## [BYTECODE-VERIFIED] Original draw and hook behavior
 
 **Viewpoint MDI.** Stock `FrameStream.put` and `write` upload with `glBufferSubData` on `GL_COPY_WRITE_BUFFER` without an explicit memory barrier. All four indexed MDI sites can read commands and other data from different ranges of the same buffer. BCI denotes the bytecode offset of the MDI call.
 
@@ -70,20 +83,14 @@ Each conclusion is limited to the condition shown. Shader lines refer to `viewpo
 | `PackDraws#multiDraw` | 176 | Packed models including 3D doors: VBO `9`, `divisor=1073741824`, TBO unit `89`. |
 | `ShellArena#issue` | 185 | Distant buildings: VBO `6`, TBO unit `94`. |
 
-**ArcFrame `1.1.1`.** On wrap, [FrameStreamSync](../mod/src/viewpoint_arc017/FrameStreamSync.java#L203-L245) normally waits only for the `N-3` fence. The accumulated byte count can select `N-2` or `N-1`. After waiting for `N-3`, newer work may still be in flight at `offset=0` reuse, including `BakedPoseGpu.expand` writes to the palette range (`baked_poses.comp:11,20-28`). Range overlap at the first wrap is unproven.
+**ArcFrame `1.1.1`.** On wrap, [FrameStreamSync](https://github.com/xhthc/arcframe/blob/92e4a2e8c7a5ec0bd10d4402f13ee6354a0c7b25/mod/src/viewpoint_arc017/FrameStreamSync.java#L203-L245) normally waits only for the `N-3` fence. The accumulated byte count can select `N-2` or `N-1`. After waiting for `N-3`, newer work may still be in flight at `offset=0` reuse, including `BakedPoseGpu.expand` writes to the palette range (`baked_poses.comp:11,20-28`). Range overlap at the first wrap is unproven.
 
 **ZombieBuddy `2.3.4`.** `PatchEngine#applyPatches` adds the first matching already-loaded class to `advLoadedClasses`, then exits the loop at BCI `646` (`goto 652`, Java line 208). This matters only if Viewpoint targets load before ArcFrame registers advice.
 
 ## [HYPOTHESIS] Remaining causes and safe checks
 
-**Full-PC freeze.** First inspect the bytecode of the reported workaround offline. Separate the two changes before designing any Alchemist-only code.
+**Full-PC freeze.** The combined A750 result leaves both early buffer reuse and invalid water compute accesses plausible. Do not remove individual guards to reproduce the hang.
 
-- **A. Buffer reuse.** Alternate two fixed buffers only at `FrameStream.frameStarted()` when `head > 3/4 * size`. Wait for safe reuse and account for oversized frames. This avoids switching between `ModelUploads.palettes` and `BakedPoseGpu.expand` or repeatedly allocating via `grow()`. An alternative is `glFinish()` plus `GL_BUFFER_UPDATE_BARRIER_BIT` before wrap.
-- **B. Water compute.** Guard against `0u - 1u`, reject non-finite sizes and cap `reach` before the loop.
+**Indirect reads.** An MDI flush hazard in `igxehpgicd64.dll` could explain missing draws. Compare `direct` and `dedicated_bo` with identical inputs in an isolated GL probe. For vehicles, a useful capture needs `selected > 0`, valid SSBO ranges and intact commands.
 
-**Missing surfaces, flicker and vehicle draws.** Until the freeze is resolved, use only a standalone LWJGL probe on Alchemist hardware, outside Project Zomboid.
-
-- **C. Indirect reads.** Compare shared and separate indirect buffers, then a direct draw with identical inputs. This isolates a possible MDI flush hazard in `igxehpgicd64.dll`.
-- **D. Texture copies.** `WallBaker` and `FloorBaker` generate mipmaps on RGBA8 scratch textures, then copy each level to `WallArray` or `FloorSlices` via `glCopyImageSubData` (`2D -> 2D_ARRAY`). Compare matching `4x4` regions with `glGetTextureSubImage` before testing `TextureFilter` sampling. With `textureCompression=true`, check the actual formats of `Tiles2x` and `Tiles2x.floor` separately.
-
-Only after the freeze is resolved, check a clean `0.1.7.2` capture with a vehicle in view (`selected > 0`). Verify SSBO ranges and indirect commands before attributing missing pixels to MDI.
+**Texture copies.** If Modern walls or floors still disappear with `direct` on a physical A750, the next control is `textureCompression=false`. Check `Tiles2x` and `Tiles2x.floor` formats separately. `WallBaker` and `FloorBaker` generate mipmaps on RGBA8 scratch textures, then copy each level to `WallArray` or `FloorSlices` via `glCopyImageSubData` (`2D -> 2D_ARRAY`). Compare matching `4x4` regions with `glGetTextureSubImage` before and after the copy. `gfxGenMipMapUtility` is a driver string; its involvement is unproven.

@@ -1,3 +1,53 @@
+## ArcFrame 1.1.2
+
+Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · `v1.1.2-pz42.23.0-vp0.1.7.2`
+
+### Battlemage (B580 / B570): render thread and frame timing
+
+- [LIVE-VERIFIED] B580 development runs: 9.5 hours, 667,295 frames, 811/811 wrap waits completed, `glFinish=0/0`. A separate 1.1.2 run reached 5,829 frames and 9/9 waits. B570 uses the same path; these measurements are from B580.
+- [VERIFIED] `BakedPoseCache` reuses pose snapshots via `MethodHandle` and `Reference.refersTo`. Warmed allocation on Java 25 fell from 1,032 B/call to 0 B/call. `FrameStreamSync` and `ArcBridge.pollAddonSettings()` cache method handles. Render-only counters avoid atomic read-modify-write operations, `phase()` timestamps run only for logging or capture, and `frameBetweenBlocked` is cached.
+- [BYTECODE-VERIFIED] Removed two redundant exit barriers at `LivePoseGpu.receive` and `AirLuts.skyLight`. The `frameStreamPutBarrier` switch stays on by default.
+- [VERIFIED] `Performance Snapshot` excludes `OneFrameCapture` frames from gameplay percentiles and spike counts so manual `glReadPixels` stalls no longer skew them.
+
+### Reliability and diagnostics
+
+- [BYTECODE-VERIFIED] `HookAbiSmoke` expanded from 20 to all 77/77 `@Patch` classes (76 Viewpoint/PZ patches and one simulated optional target). It checks reflection contracts for 55 classes, 118 fields and 29 methods against Viewpoint 0.1.7.2 and PZ 42.23.0. ZombieBuddy 2.3.4 can `break` early when matching already loaded classes.
+- [VERIFIED] After 120 world frames, the report shows `Runtime hook check: OK` for active groups or `WARNING` with missing hits. Missing hits flag the in-game status as `DEGRADED`. On Windows, an Intel-only probe lists loaded OpenGL ICDs and file versions, including `igxe2hpgicd64.dll` and `igxehpgicd64.dll` when both are loaded.
+- [VERIFIED] ArcFrame recognizes Mesa `BMG G21` and `DG2`. GL barriers default to Windows only (`BYPASSED (GL) - Linux/Mesa`; override: `-Darcframe.allowNonWindowsGl=true`). `ArcDiagnostics.safe()` preserves `/` and `:`. `ArcSafe` respects the master `enabled` switch.
+- [VERIFIED] A-series status is `EXPERIMENTAL`. Only Battlemage (`B`/`XE2`) can suppress `UnsupportedGraphics`. The five tabs label settings `[Battlemage only]` and `[Alchemist only]`.
+
+### Experimental Alchemist (A580 / A750 / A770, `igxehpgicd64.dll`)
+
+- [VERIFIED] On Windows these changes activate automatically on Alchemist and stay off on Battlemage. `FrameStream` alternates two fenced slots (2 × 128 MiB by default) at 75% capacity in `frameStarted()`. Steady-state rotation reuses storage without per-rotation allocations or memory spikes. Oversized writes can still grow a slot.
+- [GLSL-VERIFIED] Four `glass_water.comp` guards prevent `0u - 1u` out-of-bounds access in `merge()`, clamp `wipe()` reach to `0..32`, check `glassTexels.length()` and bound `trail()` indices. [VERIFIED] `ProgramsAhead.begin` probes the GPU on the GL thread before shader warmup. Changed source automatically invalidates the old `ProgramCache` SHA-256 key.
+- [BYTECODE-VERIFIED] Five sites retain CPU commands: `MeshArena#multiDraw`, `MeshArena#multiDrawSlots`, `ModelBatches#issue` (private instance VBO), `PackDraws#multiDraw` and `ShellArena#issue`. [VERIFIED] Default `direct` bypasses indirect draws. Compare `-Darcframe.alchemistIndirect=dedicated_bo` or `-Darcframe.alchemistIndirect=stock`. The warmed draw benchmark allocated 0 heap bytes over 1 million calls.
+- [LIVE-VERIFIED] B580 with `-Darcframe.forceAlchemist=true`: over 14.15 million direct draws, 7 rotations, `maxWait=0.00 ms`, `glError=0x0`. Physical A750/A770 verification of 1.1.2 is pending. **Do not repeat a test that froze the PC or caused loss of video.**
+
+Thanks to **Visok** for testing on Arc A750, collecting Windows Event Log data and working with the community to narrow down the causes.
+
+### Battlemage (B580 / B570): поток рендера и время кадра
+
+- [LIVE-VERIFIED] На B580 за 9,5 часа проверили 667 295 кадров. При возврате к началу буфера завершились 811/811 ожиданий, `glFinish=0/0`. В отдельном запуске 1.1.2 — 5 829 кадров и 9/9 ожиданий. На B570 работает тот же код, замеры сделаны на B580.
+- [VERIFIED] `BakedPoseCache` повторно использует снимки поз через `MethodHandle` и `Reference.refersTo`. После прогрева на Java 25 расход памяти на вызов снизился с 1 032 до 0 байт. `FrameStreamSync` и `ArcBridge.pollAddonSettings()` кэшируют `MethodHandle`. Счётчики потока рендера обходятся без атомарных операций чтения с изменением и записью. `phase()` замеряет время только для журнала и захвата, результат `frameBetweenBlocked` кэшируется.
+- [BYTECODE-VERIFIED] Убрали два избыточных барьера на выходе из `LivePoseGpu.receive` и `AirLuts.skyLight`. Переключатель `frameStreamPutBarrier` по умолчанию включён.
+- [VERIFIED] В `Performance Snapshot` кадры `OneFrameCapture` исключены из расчёта процентилей и числа скачков времени кадра. Задержка `glReadPixels` при ручном захвате больше не искажает статистику игры.
+
+### Надёжность и диагностика
+
+- [BYTECODE-VERIFIED] `HookAbiSmoke` теперь охватывает все 77/77 классов `@Patch` вместо 20 (76 патчей Viewpoint/PZ и одна имитация необязательной внешней цели). Тест сверяет 55 классов, 118 полей и 29 методов, доступных через рефлексию, с Viewpoint 0.1.7.2 и PZ 42.23.0. В ZombieBuddy 2.3.4 ранний `break` может прервать поиск уже загруженных классов.
+- [VERIFIED] Через 120 кадров мира в отчёте появляется `Runtime hook check: OK` для активных групп или `WARNING` со списком несработавших хуков. Во втором случае статус в игре меняется на `DEGRADED`. В Windows только на Intel проверяются загруженные OpenGL ICD и версии файлов. Если загружены и `igxe2hpgicd64.dll`, и `igxehpgicd64.dll`, в отчёт попадут обе библиотеки.
+- [VERIFIED] ArcFrame распознаёт `BMG G21` и `DG2` в Mesa. По умолчанию барьеры GL работают только в Windows (`BYPASSED (GL) - Linux/Mesa`; включить принудительно: `-Darcframe.allowNonWindowsGl=true`). `ArcDiagnostics.safe()` сохраняет `/` и `:`. `ArcSafe` учитывает главный переключатель `enabled`.
+- [VERIFIED] Для серии A отображается статус `EXPERIMENTAL`. Скрыть `UnsupportedGraphics` можно только на Battlemage (`B`/`XE2`). В интерфейсе из пяти вкладок появились пометки `[Battlemage only]` и `[Alchemist only]`.
+
+### Экспериментальная поддержка Alchemist (A580 / A750 / A770, `igxehpgicd64.dll`)
+
+- [VERIFIED] В Windows эти изменения включаются автоматически на Alchemist. На Battlemage они выключены. При заполнении на 75% `FrameStream` в `frameStarted()` переключается между двумя буферами с синхронизацией через GPU fence (по умолчанию 2 × 128 МиБ). В штатном режиме переключения проходят без повторного выделения памяти и скачков её расхода. Для особо крупной записи буфер может вырасти.
+- [GLSL-VERIFIED] Четыре проверки в `glass_water.comp` исключают выход за границы из-за `0u - 1u` в `merge()`, ограничивают радиус `wipe()` диапазоном `0..32`, проверяют `glassTexels.length()` и индексы `trail()`. [VERIFIED] `ProgramsAhead.begin` определяет GPU в потоке GL до прогрева шейдеров. При изменении исходника старый ключ SHA-256 `ProgramCache` автоматически теряет силу.
+- [BYTECODE-VERIFIED] Команды на CPU сохраняются в пяти точках: `MeshArena#multiDraw`, `MeshArena#multiDrawSlots`, `ModelBatches#issue` (отдельный VBO экземпляров), `PackDraws#multiDraw` и `ShellArena#issue`. [VERIFIED] По умолчанию `direct` заменяет косвенные вызовы прямыми. Для сравнения: `-Darcframe.alchemistIndirect=dedicated_bo` или `-Darcframe.alchemistIndirect=stock`. После прогрева за миллион вызовов тест выделил 0 байт в куче.
+- [LIVE-VERIFIED] B580 с `-Darcframe.forceAlchemist=true`: более 14,15 млн прямых вызовов, 7 переключений, `maxWait=0.00 ms`, `glError=0x0`. Проверка 1.1.2 на физических A750/A770 ещё предстоит. **Не повторяйте тест, после которого завис ПК или пропал видеосигнал.**
+
+Спасибо **Visok** за тесты на Arc A750, данные журнала событий Windows и совместный с сообществом поиск причин сбоев.
+
 ## ArcFrame 1.1.1
 
 Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4

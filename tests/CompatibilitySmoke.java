@@ -44,9 +44,11 @@ public final class CompatibilitySmoke {
             Path custom = Files.createDirectory(tmp.resolve("custom cache"));
             Path fallback = Files.createDirectory(tmp.resolve("Zomboid"));
             String file = "viewpoint-live.properties", key = "addon.intel_arc_fix.ringSizeMiB=";
-            Files.writeString(fallback.resolve(file), key + "128");
-            Files.writeString(custom.resolve(file), key + "384");
+            Files.writeString(fallback.resolve(file), key + "128\naddon.intel_arc_fix.alchemistPingPong=false"
+                    + "\naddon.intel_arc_fix.alchemistGlassWaterGuard=false");
+            Files.writeString(custom.resolve(file), key + "384\naddon.intel_arc_fix.frameStreamPutBarrier=false");
             if (ArcConfig.ringSizeMiB != 128) throw new AssertionError("missing game class fallback");
+            if (ArcConfig.alchemistPingPong || ArcConfig.alchemistGlassWaterGuard) throw new AssertionError("saved Alchemist settings");
 
             Path source = Files.writeString(tmp.resolve("ZomboidFileSystem.java"), """
                     package zombie;
@@ -67,6 +69,8 @@ public final class CompatibilitySmoke {
                     if (ready) loader.loadClass("zombie.ZomboidFileSystem").getField("dir").set(null, custom.toString());
                     int ring = loader.loadClass("viewpoint_arc017.ArcConfig").getField("ringSizeMiB").getInt(null);
                     if (ring != (ready ? 384 : 128)) throw new AssertionError("cache ready=" + ready + ", ring=" + ring);
+                    boolean put = loader.loadClass("viewpoint_arc017.ArcConfig").getField("frameStreamPutBarrier").getBoolean(null);
+                    if (put == ready) throw new AssertionError("saved put barrier, cache ready=" + ready);
                 }
             }
         } finally {

@@ -19,6 +19,11 @@ public class OneFrameCaptureSmoke {
         field.setAccessible(true);
         field.set(null, value);
     }
+    static long diagnostic(String name) throws Exception {
+        var field = ArcDiagnostics.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.getLong(null);
+    }
     static String report(String file, String... values) throws Exception {
         ArcDiagnostics.IO.submit(() -> {}).get(5, TimeUnit.SECONDS);
         check(Capture.pending == null && !Capture.captureArmed && Capture.status.contains("saved"));
@@ -29,7 +34,7 @@ public class OneFrameCaptureSmoke {
             String s = Files.readString(out);
             for (String section : new String[]{"One-Frame Capture","GPU / Driver","GPU","Telemetry","Active Settings","Per-Patch Hit Counters",
                     "Viewpoint Runtime","Shadow Cascade FBOs","Vehicles / SSBO / MDI","Surface / G-buffer","CPU Timings","Capture Overhead",
-                    "FrameStream — Captured Frame","Performance Snapshot — Before Capture","Memory Diagnostics","Observed Passes",
+                    "FrameStream \u2014 Captured Frame","Performance Snapshot \u2014 Before Capture","Memory Diagnostics","Observed Passes",
                     "Upscaling / Frame Generation","Shader Patch Verification"}) check(s.contains("["+section+"]"));
             for (String value : values) if (!s.contains(value)) throw new AssertionError(file + ": missing " + value);
             check(!s.contains("TestUser") && !s.contains(System.getProperty("user.home")) && !s.contains("secret") && !s.contains("123456789"));
@@ -74,9 +79,9 @@ public class OneFrameCaptureSmoke {
         Capture.event(-15,null,0);
         Capture.event(14,null,2); Capture.event(-13,null,2); Capture.event(-12,null,0);
     }
-    static void full() throws Exception {
+    static void full(Runnable wovenIssue) throws Exception {
         reset();
-        long base = System.nanoTime()-41_000_000L;
+        long base = System.nanoTime()-3_040_000_000L;
         ArcDiagnostics.recordFrameEnd(base);
         ArcDiagnostics.recordFrameEnd(base+10_000_000L);
         ArcDiagnostics.recordFrameEnd(base+40_000_000L);
@@ -96,7 +101,12 @@ public class OneFrameCaptureSmoke {
         surface();
         lowArrays.set(1,released);
         lowArrays.set(2,page);
-        vehicles(true);
+        if (wovenIssue == null) vehicles(true);
+        else {
+            Capture.event(12,frame,0); Capture.event(13,null,0);
+            wovenIssue.run();
+            Capture.event(14,null,2); Capture.event(-13,null,2); Capture.event(-12,null,0);
+        }
         Capture.event(3,null,0); Capture.event(-3,null,0);
         Capture.event(4,null,0); Capture.event(-4,null,0);
         Capture.began(id,true,null);
@@ -104,6 +114,14 @@ public class OneFrameCaptureSmoke {
         long beforeSync=System.nanoTime();
         FrameStreamSync.frameEnded();
         Capture.finished(id,beforeSync);
+        long ended = diagnostic("lastFrameNs");
+        check(!Capture.consumeFrameTainted());
+        check(ended >= beforeSync && diagnostic("frameCount") == 4);
+        check(ArcDiagnostics.INTERVALS.snapshot().equals(new FrameIntervals.Stats(2,30_000_000L,30_000_000L,30_000_000L)));
+        check(diagnostic("frameSpikeCount") == 1 && diagnostic("longGapCount") == 0 && diagnostic("maxFrameNs") == 30_000_000L);
+        ArcDiagnostics.recordFrameEnd(ended + 8_000_000L);
+        check(java.util.Arrays.equals(ArcDiagnostics.INTERVALS.copy(), new long[]{10_000_000L,30_000_000L,8_000_000L}));
+        System.out.println("PASS: capture excluded from percentiles, spikes and gaps; next interval starts at capture end");
         ArcDiagnostics.hit(ArcDiagnostics.P_FRAME_GEN);
         report("complete", "low.arrays=3 active=2 free=1 textureIDs.nonzero=2 surfaceIDs.nonzero=1",
                 "detail.arrays=2 active=2 free=0 textureIDs.nonzero=1 surfaceIDs.nonzero=2",
@@ -113,20 +131,29 @@ public class OneFrameCaptureSmoke {
                 "candidates=2 prepared=2 selected=2", "runs=2 commands=2",
                 "CPU checkedRuns=2 checkedCommands=2 truncated=false runErrors=0 commandErrors=0",
                 "cmd1=[180,1,1,1,1] instanceBounds=true run=1 EBO.bounds=unavailable", "firstRunEboBounds=true",
-                "selectionMatchesInstances=true", "recordBounds=true", "instanceUploadFits=true", "commandUploadFits=true",
+                "selectionMatchesInstances=true", "recordBounds=true", "instanceUploadFits=true",
+                wovenIssue == null ? "offset=4295016448" : "binding6 buffer=101 offset=0",
+                wovenIssue == null ? "expectedOffset=4295016456" : "alchemistIndirect=" + ArcConfig.alchemistIndirectMode() + "(forced) active=true",
+                wovenIssue == null ? "glFenceSync=" : "glFenceSync=skipped (ping-pong fences on rotation)",
+                wovenIssue == null ? "indirectBuffer=1303" : "calls[mesh=0,slots=0,models=1,packs=0,shells=0] draws[mesh=0,slots=0,models=2,packs=0,shells=0] disabled=none",
+                wovenIssue != null && ArcConfig.alchemistDirectDrawActive() ? "indirectBuffer=0 direct" : "commandUploadFits=true",
                 "VehiclePass.material.exit", "cmd0=[1320,1,100,-4,0]", "draws.count*272=24480", "offsetMatch=false", "expected=0 (no skinned bones)",
-                "offset=4295016448", "expectedOffset=4295016456", "frameBytes=1835008", "[Performance Snapshot — Before Capture]",
+                "frameBytes=1835008", "[Performance Snapshot \u2014 Before Capture]",
                 "n=2 mean=20.00 ms median=20.00 ms", "estimatedWorldFPS=50.00", "shadows:cascade_copy delta=1", "sky:cloud_trace delta=unavailable",
                 "post:upscale_run delta=2", "post:frame_gen delta=0", "not observed in capture window", "[Shader Patch Verification]",
                 "utilization=75.0%", "remaining=2000 MiB", "otherEstimate=2000 MiB", "textureCompression=true");
-        check(reads==18 && frame.instances.position()==2 && frame.commands.position()==10 && java.util.Collections.frequency(calls,"fence")==1);
+        check(reads==18 && frame.instances.position()==2 && frame.commands.position()==10);
+        check(java.util.Collections.frequency(calls,"fence") == (wovenIssue == null ? 1 : 0));
         for (int i=8;i<=9;i++) for (int p=0x90D3; p<=0x90D5; p++)
             check(java.util.Collections.frequency(calls, (p==0x90D3 ? "i:" : "l:")+p+":"+i)==1);
         // Two page queries, six SSBO queries and four vertex binding queries, with no extras.
         check(calls.stream().filter(s -> s.startsWith("i:") || s.startsWith("l:")).count()==12);
         check(java.util.Collections.frequency(calls,"get:"+0x8F43)==1 && java.util.Collections.frequency(calls,"i:"+0x8F4F+":6")==1);
+    }
+
+    static void stockWrapAndPartial() throws Exception {
         reset();
-        id=begin(); FrameStreamSync.beforeReserve(32,4); finish(id);
+        long id=begin(); FrameStreamSync.beforeReserve(32,4); finish(id);
         report("wrap","wrap=true wraps=1 clientWait=1 lastResult=0x911B", "finishFallback=1 returned=1");
         check(calls.equals(java.util.List.of("wait","finish")));
         reset(); changed=5;
@@ -137,11 +164,11 @@ public class OneFrameCaptureSmoke {
         Capture.event(4,null,0); Capture.event(-4,null,0);
         Capture.began(id,true,null);
         check(Capture.finishing(frame)==id);
-        beforeSync=System.nanoTime(); FrameStreamSync.frameEnded(); Capture.finished(id,beforeSync);
+        long beforeSync=System.nanoTime(); FrameStreamSync.frameEnded(); Capture.finished(id,beforeSync);
         report("partial","capture=partial frameIndex=77","reason=pre-MDI probe not observed","both=5","stateRestored=true",
                 "low.arrays=3 active=3 free=0 textureIDs.nonzero=3 surfaceIDs.nonzero=2");
         reset();
-        lowArrays.set(1,new int[2]);
+        int[] released=lowArrays.set(1,new int[2]);
         id=begin(); surface(); finish(id);
         lowArrays.set(1,released);
         report("short-slot","capture=partial","reason=surface arrays","low=unavailable (layout)","stateRestored=true");
@@ -214,8 +241,8 @@ public class OneFrameCaptureSmoke {
                 }
                 if (result.equals("complete") || result.equals("partial"))
                     check(text.contains("shadows:shadow_pass delta=1 session="+expected[ArcDiagnostics.P_SHADOW_DRAW]));
-                if (result.equals("complete")) check(text.contains("ArcFrame: ACTIVE · OK · B580"));
-                if (result.equals("partial") || result.equals("timed out")) check(text.contains("WAITING 3D · no hook yet"));
+                if (result.equals("complete")) check(text.contains("ArcFrame: ACTIVE \u00b7 OK \u00b7 B580"));
+                if (result.equals("partial") || result.equals("timed out")) check(text.contains("WAITING 3D \u00b7 no hook yet"));
             }
         } finally {
             ArcConfig.enabled = prevEnabled;
@@ -319,7 +346,7 @@ public class OneFrameCaptureSmoke {
     static void privacy() throws Exception {
         var active=FrameFields.get("platform.ShaderPacks","active");
         var pack=active.getClass().getDeclaredField("id"); pack.setAccessible(true);
-        String raw="C:\\Users\\TestUser\\secret\n[GPU]";
+        String raw=dir.getRoot().resolve("TestUser/secret") + "\n[GPU]";
         pack.set(active,raw); ArcConfig.debugScope=raw;
         set(ArcGpu.class,"renderer",raw);
         GpuTelemetry.publish(2,raw,10,50,12,10,4);
@@ -726,11 +753,12 @@ public class OneFrameCaptureSmoke {
         System.out.println("PASS: vehicle scope, empty/filter/missing, upload IDs, signed/unsigned bounds, record/slot, material finally, truncated partial bounds, actual indexed query arguments");
     }
     public static void main(String[] args) throws Exception {
+        System.setProperty("arcframe.allowNonWindowsGl", "true");
         Files.createDirectory(dir);
-        set(ArcGpu.class,"adapter",ArcGpu.identify("Intel", "Intel Arc B580"));
-        set(ArcGpu.class,"renderer","Intel Arc B580"); set(ArcGpu.class,"vendor","Intel");
+        check(!ArcConfig.frameBetweenBlocked() && !ArcGpu.isProbed());
+        ArcGpu.ensureProbed();
+        check(ArcGpu.isBattlemage() && ArcConfig.frameBetweenBlocked());
         set(ArcBridge.class,"addonLookupDone",true); set(ArcBridge.class,"addonLookupFailed",true);
-        set(ArcGpu.class,"probed",true);
         View.enabled = false;
         ArcBridge.dumpNow();
         report("2D", "capture=skipped", "2D", "[One-Frame Capture]");
@@ -740,6 +768,7 @@ public class OneFrameCaptureSmoke {
         check(ArcBridge.dumpNow().startsWith("busy id="));
         old.expire(System.nanoTime() + 2_100_000_000L);
         report("timeout", "timed out / no 3D frame");
+        check(!Capture.consumeFrameTainted());
         long id = begin();
         old.expire(System.nanoTime() + 10_000_000_000L);
         Capture.began(id, false, null);
@@ -757,8 +786,9 @@ public class OneFrameCaptureSmoke {
         Capture.finished(id, System.nanoTime());
         finish(next);
         report("no-hooks", "capture=partial", "frameIndex=77", "packRequested=default", "pre-MDI", "unavailable");
+        check(Capture.consumeFrameTainted() && !Capture.consumeFrameTainted());
         check(Capture.finishing(frame) == 0);
-        shaderChecks(); full(); frozenHits();
+        shaderChecks(); full(null); stockWrapAndPartial(); frozenHits();
         delivery(); surfaces(); shadows(); commands(); privacy();
         System.out.println("PASS: one-frame delivery, busy, 2D, begin=false, timeouts, stale finish, partial");
     }

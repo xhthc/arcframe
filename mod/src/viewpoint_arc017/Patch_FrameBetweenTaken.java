@@ -7,6 +7,7 @@ import zombie.core.sprite.SpriteRenderState;
 public final class Patch_FrameBetweenTaken {
     @Patch.OnEnter(skipOn = true)
     public static boolean enter(@Patch.Argument(0) SpriteRenderState state) {
+        ArcDiagnostics.hit(ArcDiagnostics.P_FRAME_BETWEEN_TAKEN);
         // Non-null states must still run the original frame bookkeeping.
         return state == null && ArcConfig.frameBetweenBlocked();
     }

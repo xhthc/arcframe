@@ -22,6 +22,7 @@ final class VehicleProbe {
     private Range records, palettes;
     private IntBuffer instanceSource, commandSource;
     private Upload vertex, indirect;
+    private boolean privateVbo;
     private long eboBytes = -1, paletteBytes = -1, vertexBytes = -1, firstRunEboEnd = -1;
 
     void models(Object pass) {
@@ -177,6 +178,15 @@ final class VehicleProbe {
         if (buffer == commandSource && indirect == null) indirect = upload;
     }
 
+    // A pre-draw failure hands both source buffers back to stock FrameStream.put.
+    void modelBuffers(int instanceBuffer, int commandBuffer) {
+        privateVbo = instanceBuffer != 0;
+        vertex = privateVbo ? new Upload(instanceBuffer, 0) : null;
+        indirect = commandBuffer == 0 ? null : new Upload(commandBuffer, 0);
+        materialSeen = false;
+        vertexBytes = -1;
+    }
+
     void endIssue(boolean success, boolean gl) {
         issuing = false;
         instanceSource = commandSource = null;
@@ -245,7 +255,9 @@ final class VehicleProbe {
         int mdi = GL11.glGetInteger(0x8F43);
         if (ebo != 0) eboBytes = GL32.glGetBufferParameteri64(GL15.GL_ELEMENT_ARRAY_BUFFER,GL15.GL_BUFFER_SIZE);
         draw = "VAO=" + vao + " EBO=" + ebo + " EBO.bytes=" + (eboBytes<0 ? "unavailable" : eboBytes) + " indirectBuffer=" + mdi;
-        if (indirect != null && runValid && indirect.offset >= 0 && indirect.offset <= Long.MAX_VALUE-first*20L) {
+        if (privateVbo && indirect == null) {
+            draw += " direct expectedBuffer=0 bufferMatch=" + (mdi == 0) + " commandUploadFits=n/a";
+        } else if (indirect != null && runValid && indirect.offset >= 0 && indirect.offset <= Long.MAX_VALUE-first*20L) {
             long offset = indirect.offset + first*20L;
             long bytes = mdi==0 ? -1 : GL32.glGetBufferParameteri64(GL40.GL_DRAW_INDIRECT_BUFFER,GL15.GL_BUFFER_SIZE);
             if (vertex!=null && vertex.buffer==mdi) vertexBytes=bytes;
@@ -256,6 +268,8 @@ final class VehicleProbe {
         } else draw += " expected=unavailable (command upload)";
         if (vao != 0) {
             int buffer = GL30.glGetIntegeri(GL43.GL_VERTEX_BINDING_BUFFER,6);
+            if (privateVbo && buffer == vertex.buffer && GL.getCapabilities().OpenGL45)
+                vertexBytes = GL45.glGetNamedBufferParameteri64(buffer, GL15.GL_BUFFER_SIZE);
             long offset = GL32.glGetInteger64i(GL43.GL_VERTEX_BINDING_OFFSET,6);
             int stride = GL30.glGetIntegeri(GL43.GL_VERTEX_BINDING_STRIDE,6), divisor = GL30.glGetIntegeri(GL43.GL_VERTEX_BINDING_DIVISOR,6);
             int link = GL20.glGetVertexAttribi(6,GL43.GL_VERTEX_ATTRIB_BINDING);
@@ -292,7 +306,7 @@ final class VehicleProbe {
         if (pre == null || draw == null || binding == null) return "pre-MDI probe not observed";
         if (records == null || palettes == null || ranges[0] == null || ranges[1] == null) return "SSBO range unavailable";
         if (paletteBytes < 0) return "bone counts unavailable";
-        if (vertex == null || indirect == null) return "upload probe unavailable";
+        if (vertex == null || (!privateVbo && indirect == null)) return "upload probe unavailable";
         return null;
     }
 
@@ -324,7 +338,7 @@ final class VehicleProbe {
             w.println("unavailable (pre-MDI probe not observed)");
             if (glError != null) w.println(glError);
         } else {
-            w.println("samplePoint=VehiclePass.material.exit (pre-MDI proxy) " + pre);
+            w.println("samplePoint=VehiclePass.material.exit " + (privateVbo ? "(pre-draw, private VBO) " : "(pre-MDI proxy) ") + pre);
             if (glError != null) w.println(glError);
             w.println("ssbo9 ModelDraws " + (ranges[0]==null ? NA : ranges[0]) + " draws.count*272=" + (total<0 ? NA : total*272L));
             w.println("ssbo8 ModelPalettes " + (ranges[1]==null ? NA : ranges[1]));

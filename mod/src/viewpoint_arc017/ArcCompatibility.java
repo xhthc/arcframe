@@ -47,6 +47,7 @@ final class ArcCompatibility {
     static synchronized boolean retryMissing() {
         if (status() != Status.VIEWPOINT_MISSING) return false;
         Runtime.current = detect();
+        ArcConfig.refreshFrameBetweenBlocked();
         return true;
     }
 

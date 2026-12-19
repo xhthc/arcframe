@@ -19,9 +19,11 @@ public final class LoadOrderSmoke extends URLClassLoader {
     }
 
     public static void main(String[] args) throws Exception {
+        System.setProperty("arcframe.allowNonWindowsGl", "true");
         URL fixtures = Path.of(args[0]).toUri().toURL(), jar = Path.of(args[1]).toUri().toURL();
         String actual = Files.isDirectory(Path.of(args[1])) ? ArcBuildInfo.UNKNOWN : HexFormat.of().formatHex(
                 MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(Path.of(args[1]))));
+        var expected = ArcCompatibility.check(42, 23, 0, actual);
         for (boolean late : new boolean[]{true, false}) {
             try (var loader = new LoadOrderSmoke()) {
                 loader.addURL(fixtures);
@@ -30,14 +32,18 @@ public final class LoadOrderSmoke extends URLClassLoader {
                 main.getMethod("main", String[].class).invoke(null, (Object) new String[0]);
                 if (late) {
                     if (!loader.status().contains("not on classpath")) throw new AssertionError(loader.status());
+                    var guard = loader.loadClass("viewpoint_arc017.ArcConfig").getMethod("frameBetweenBlocked");
+                    loader.loadClass("viewpoint_arc017.ArcBridge").getMethod("setGeneral", boolean.class, boolean.class,
+                            boolean.class, boolean.class).invoke(null, true, false, false, true);
+                    if ((boolean) guard.invoke(null)) throw new AssertionError("blocked before compatibility check");
                     loader.addURL(jar);
                     var entry = loader.loadClass("viewpoint_arc017.Patch_ViewpointStartup");
                     entry.getMethod("enter", String[].class).invoke(null, (Object) new String[0]);
+                    if ((boolean) guard.invoke(null) != expected.supported) throw new AssertionError("stale guard after compatibility retry");
                 }
                 var info = loader.loadClass("viewpoint_arc017.ArcBuildInfo").getDeclaredField("viewpointSha");
                 info.setAccessible(true);
                 String sha = (String) info.get(null);
-                var expected = ArcCompatibility.check(42, 23, 0, actual);
                 if (!actual.equals(sha) || !loader.status().endsWith(expected.detail)) {
                     throw new AssertionError("late=" + late + ": " + loader.status() + ", SHA=" + sha);
                 }

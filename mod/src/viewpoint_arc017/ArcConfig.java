@@ -2,10 +2,16 @@ package viewpoint_arc017;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.util.Locale;
 import java.util.Properties;
 import zombie.ZomboidFileSystem;
 
 public final class ArcConfig {
+    static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
+    static final boolean GL_PLATFORM = WINDOWS || Boolean.getBoolean("arcframe.allowNonWindowsGl");
+    public static final boolean FORCE_ALCHEMIST = Boolean.getBoolean("arcframe.forceAlchemist");
+    private static final String ALCHEMIST_INDIRECT = parseIndirectMode(System.getProperty("arcframe.alchemistIndirect"));
+    private static final String PUT_OVERRIDE = System.getProperty("arcframe.putBarrier", "");
     static final int GRP_FRAMESTREAM = 0;
     static final int GRP_SHADOWS = 1;
     static final int GRP_LAMPS = 2;
@@ -21,6 +27,9 @@ public final class ArcConfig {
     public static volatile boolean corpseNpeFix = true;
 
     public static volatile boolean frameStreamSync = true;
+    public static volatile boolean frameStreamPutBarrier = true;
+    static boolean alchemistPingPong = true;
+    static boolean alchemistGlassWaterGuard = true;
     public static volatile int ringSizeMiB = 256;
     public static volatile boolean shadowBarriers = true;
     public static volatile boolean carLampBarriers = true;
@@ -30,6 +39,7 @@ public final class ArcConfig {
     public static volatile boolean computeBarriers = true;
     public static volatile boolean disableFrameBetween = true;
     private static boolean safeAtBoot;
+    private static volatile boolean frameBetweenBlocked;
 
     public static volatile boolean epipolarFix = true;
     public static volatile boolean tessellationFix = true;
@@ -42,6 +52,10 @@ public final class ArcConfig {
 
     static {
         loadEarlyFromViewpointLive();
+        alchemistPingPong = bool(System.getProperties(), "arcframe.alchemistPingPong", alchemistPingPong);
+        alchemistGlassWaterGuard = bool(System.getProperties(), "arcframe.alchemistGlassWater", alchemistGlassWaterGuard);
+        setPutBarrier(frameStreamPutBarrier);
+        refreshFrameBetweenBlocked();
     }
 
     private ArcConfig() {}
@@ -53,11 +67,21 @@ public final class ArcConfig {
     }
 
     public static boolean arcSafe() {
-        return safeAtBoot && ArcCompatibility.supported();
+        return safeAtBoot && isEnabled();
     }
 
     public static boolean frameBetweenBlocked() {
-        return arcSafe() || (disableFrameBetween && glActive());
+        return frameBetweenBlocked;
+    }
+
+    // Settings and GL probe publication can race. Never request a context from a settings thread.
+    static synchronized void refreshFrameBetweenBlocked() {
+        frameBetweenBlocked = arcSafe() || (disableFrameBetween && glActiveSnapshot());
+    }
+
+    static boolean glActiveSnapshot() {
+        var gpu = ArcGpu.detected();
+        return GL_PLATFORM && (!intelOnly || (gpu != null && gpu.family().isArc())) && isEnabled();
     }
 
     public static boolean isEnabled() {
@@ -65,7 +89,49 @@ public final class ArcConfig {
     }
 
     public static boolean glActive() {
-        return isEnabled() && (!intelOnly || ArcGpu.isIntelArc());
+        return GL_PLATFORM && isEnabled() && (!intelOnly || ArcGpu.isIntelArc());
+    }
+
+    public static boolean alchemistSupported() {
+        return GL_PLATFORM && enabled && ArcCompatibility.status() == ArcCompatibility.Status.CANDIDATE_42_23_0172;
+    }
+
+    public static boolean alchemistActive() {
+        return alchemistSupported() && (ArcGpu.isAlchemist() || FORCE_ALCHEMIST) && glActiveSnapshot();
+    }
+
+    public static boolean alchemistPingPongActive() {
+        return alchemistActive() && alchemistPingPong;
+    }
+
+    public static boolean alchemistGlassWaterActive() {
+        return alchemistActive() && alchemistGlassWaterGuard;
+    }
+
+    static String parseIndirectMode(String raw) {
+        return switch (raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT)) {
+            case "dedicated_bo" -> "dedicated_bo";
+            case "stock" -> "stock";
+            default -> "direct";
+        };
+    }
+
+    public static String alchemistIndirectMode() { return ALCHEMIST_INDIRECT; }
+
+    public static boolean alchemistDirectDrawActive() {
+        return ALCHEMIST_INDIRECT.equals("direct") && alchemistActive();
+    }
+
+    public static boolean alchemistDedicatedIndirectActive() {
+        return ALCHEMIST_INDIRECT.equals("dedicated_bo") && alchemistActive();
+    }
+
+    static void setPutBarrier(boolean enabled) {
+        if ("false".equalsIgnoreCase(PUT_OVERRIDE)) enabled = false;
+        else if ("true".equalsIgnoreCase(PUT_OVERRIDE)) enabled = true;
+        if (frameStreamPutBarrier == enabled) return;
+        frameStreamPutBarrier = enabled;
+        System.out.println("[ArcFrame] frameStreamPutBarrier=" + enabled + " (FrameStream.put 0x2049)");
     }
 
     static int failedGroups() {
@@ -129,6 +195,9 @@ public final class ArcConfig {
             suppressWarning = bool(p, pref + "suppressWarning", false);
             corpseNpeFix = bool(p, pref + "corpseNpeFix", true);
             frameStreamSync = bool(p, pref + "frameStreamSync", true);
+            frameStreamPutBarrier = !"false".equalsIgnoreCase(p.getProperty(pref + "frameStreamPutBarrier", "").trim());
+            alchemistPingPong = bool(p, pref + "alchemistPingPong", true);
+            alchemistGlassWaterGuard = bool(p, pref + "alchemistGlassWaterGuard", true);
             ringSizeMiB = clampInt(p, pref + "ringSizeMiB", 256, 64, 512);
             shadowBarriers = bool(p, pref + "shadowBarriers", true);
             carLampBarriers = bool(p, pref + "carLampBarriers", true);

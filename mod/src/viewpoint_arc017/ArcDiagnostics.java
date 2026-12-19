@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -16,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.lwjgl.opengl.GL32;
 
 public final class ArcDiagnostics {
-    public static final String VERSION = "1.1.1";
+    public static final String VERSION = "1.1.2";
 
     // Patch telemetry IDs
     public static final int P_SHADER_EPIPOLAR = 0;
@@ -62,7 +63,7 @@ public final class ArcDiagnostics {
     public static final int P_CONTACT_SHADOWS = 40;
     public static final int P_BAKED_POSE_FAR = 41;
     public static final int P_GRASS_PASS = 42;
-    public static final int P_LIVE_POSE_RECEIVE = 43;
+    // Slot 43 retired: BakedPoseGpu.receive covers the live upload too.
     public static final int P_LIVE_POSE_BLEND = 44;
     public static final int P_BAKED_POSE_RECEIVE = 45;
     public static final int P_BAKED_POSE_EXPAND = 46;
@@ -74,7 +75,10 @@ public final class ArcDiagnostics {
     public static final int P_SHADER_UPSCALE_GUARD = 52;
     // Counter slot 53 retired; do not renumber the existing BakedPoses counter.
     public static final int P_BAKED_POSES_SKINNED = 54;
-    public static final int COUNT = 55;
+    public static final int P_WORLD_BEGIN = 55;
+    public static final int P_FRAME_BETWEEN_FRAME = 56;
+    public static final int P_FRAME_BETWEEN_TAKEN = 57;
+    public static final int COUNT = 58;
 
     static final String[] NAMES = {
         "shaders:epipolar", "shaders:model_skin", "shaders:vertex_guard", "shaders:tess_ctrl", "shaders:tess_eval",
@@ -88,10 +92,11 @@ public final class ArcDiagnostics {
         "general:suppress_warning", "corpse:null_sprite_guard",
         "world:floor_plan", "lamps:lamp_lists", "post:frame_gen",
         "compute:contact_shadows", "compute:baked_pose_far", "compute:grass_pass",
-        "compute:live_pose_receive", "compute:live_pose_blend",
+        null, "compute:live_pose_blend",
         "compute:baked_pose_receive", "compute:baked_pose_expand",
         "compute:particle_capsules", "compute:particle_step", "compute:glass_water",
-        "world:snow_trails", "world:snow_bounds", "shaders:upscale_nan_guard", null, "models:baked_poses_guard"
+        "world:snow_trails", "world:snow_bounds", "shaders:upscale_nan_guard", null, "models:baked_poses_guard",
+        "render:world_begin", "framebetween:frame", "framebetween:taken"
     };
 
     private static final long SPIKE_THRESHOLD_NS = 25_000_000L;
@@ -108,7 +113,7 @@ public final class ArcDiagnostics {
         return thread;
     });
     private static volatile String lastPhase = "startup";
-    private static volatile long phaseStartedNs = System.nanoTime();
+    private static volatile long phaseStartedNs;
     private static volatile long waitsStarted;
     private static volatile long waitStartedNs;
     private static volatile long lastWrapWaitNs;
@@ -133,7 +138,12 @@ public final class ArcDiagnostics {
     private static volatile long maxWrapWaitNs;
     private static volatile long peakFrameBytes;
     private static volatile long peakRingSize;
+    record PoolStats(long first, long second, long rotations, long waits, long totalNs, long maxNs) {}
+    static volatile PoolStats poolStats = new PoolStats(0, 0, 0, 0, 0, 0);
+    static volatile String glassWaterStatus = "SKIPPED";
     private static volatile boolean selfCheckLogged;
+    private static final int CHECK_FRAMES = 120;
+    private static volatile String missingHooks = "";
 
     private ArcDiagnostics() {}
 
@@ -146,6 +156,7 @@ public final class ArcDiagnostics {
             GpuTelemetry.checkConflicts();
         });
         IO.scheduleWithFixedDelay(() -> {
+            checkRuntimeHooks();
             boolean warmingUp = GpuTelemetry.tick(ArcConfig.debugLog);
             if (warmingUp) {
                 lastLogMs = 0;
@@ -162,7 +173,7 @@ public final class ArcDiagnostics {
 
     public static void phase(String phase) {
         if (!ArcCompatibility.supported()) return;
-        phaseStartedNs = System.nanoTime();
+        phaseStartedNs = ArcConfig.debugLog || Capture.captureArmed ? System.nanoTime() : 0L;
         lastPhase = phase;
     }
 
@@ -207,11 +218,6 @@ public final class ArcDiagnostics {
         lastWait = "no-fence";
     }
 
-    private static boolean glActiveSnapshot() {
-        var gpu = ArcGpu.detected();
-        return ArcConfig.isEnabled() && (!ArcConfig.intelOnly || (gpu != null && gpu.family().isArc()));
-    }
-
     private static String waitSummary() {
         return waitSummary(wrapCount);
     }
@@ -227,13 +233,17 @@ public final class ArcDiagnostics {
     }
 
     private static String phaseSummary() {
-        return lastPhase + " (" + ms(Math.max(0, System.nanoTime() - phaseStartedNs)) + " ms ago)";
+        long start = phaseStartedNs;
+        return start == 0 ? lastPhase : lastPhase + " (" + ms(Math.max(0, System.nanoTime() - start)) + " ms ago)";
     }
 
     public static void hit(int id) {
-        if (id >= 0 && id < COUNT) {
-            HITS.incrementAndGet(id);
-        }
+        if (id < 0 || id >= COUNT) return;
+        // Only the GL passes and frame sync have a single render-thread writer.
+        if ((id >= P_FRAMESTREAM_GROW && id <= P_UPSCALE_RUN) || (id >= P_FLOOR_PLAN && id <= P_SNOW_BOUNDS)
+                || id == P_WORLD_BEGIN) {
+            HITS.lazySet(id, HITS.getPlain(id) + 1);
+        } else HITS.incrementAndGet(id);
     }
 
     public static long count(int id) {
@@ -246,13 +256,14 @@ public final class ArcDiagnostics {
             int maxFragUnits, int maxCombinedUnits,
             boolean layoutKnown, boolean layoutFailed, boolean addonSyncOk,
             boolean enabled, boolean intelOnly, boolean suppressWarning, boolean corpseNpeFix,
-            boolean frameStreamSync, int ringSizeMiB, int failedGroups,
+            boolean frameStreamSync, boolean frameStreamPutBarrier, int ringSizeMiB, int failedGroups, long frames,
             boolean shadowBarriers, boolean carLampBarriers, boolean skyCloudBarriers,
             boolean worldBarriers, boolean postBarriers, boolean computeBarriers,
             boolean disableFrameBetween, boolean arcSafe,
             boolean epipolarFix, boolean tessellationFix, boolean modelSkinFix,
             boolean debugLog, String debugScope, int debugIntervalSec,
-            long completedWaits, long totalWrapWaitNs, long maxWrapWaitNs, String waitSummary) {
+            long completedWaits, long totalWrapWaitNs, long maxWrapWaitNs, String waitSummary,
+            PoolStats pool, String glassWater, String indirect) {
         static ReportState capture() {
             // Read probed first so happens-before with ArcGpu.probeOnGlThread() keeps all GPU metadata consistent.
             boolean probed = ArcGpu.isProbed();
@@ -273,18 +284,60 @@ public final class ArcDiagnostics {
                     vendor, renderer, glVersion, limits, maxFragUnits, maxCombinedUnits,
                     FrameStreamSync.layoutKnown(), FrameStreamSync.layoutFailed(), ArcBridge.addonSyncOk(),
                     ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.suppressWarning, ArcConfig.corpseNpeFix,
-                    ArcConfig.frameStreamSync, ArcConfig.ringSizeMiB, ArcConfig.failedGroups(),
+                    ArcConfig.frameStreamSync, ArcConfig.frameStreamPutBarrier, ArcConfig.ringSizeMiB, ArcConfig.failedGroups(), frameCount,
                     ArcConfig.shadowBarriers, ArcConfig.carLampBarriers, ArcConfig.skyCloudBarriers,
                     ArcConfig.worldBarriers, ArcConfig.postBarriers, ArcConfig.computeBarriers,
                     ArcConfig.disableFrameBetween, ArcConfig.arcSafe(),
                     ArcConfig.epipolarFix, ArcConfig.tessellationFix, ArcConfig.modelSkinFix,
                     ArcConfig.debugLog, ArcConfig.debugScope, ArcConfig.debugIntervalSec,
-                    completedWaits, totalWait, maxWait, waits);
+                    completedWaits, totalWait, maxWait, waits, poolStats, glassWaterStatus, AlchemistIndirect.statusSummary());
+        }
+
+        boolean glActive() {
+            return ArcConfig.GL_PLATFORM && enabled && build.supported && (!intelOnly || (gpu != null && gpu.family().isArc()));
         }
 
         boolean frameStreamActive() {
-            return enabled && build.supported && (!intelOnly || (gpu != null && gpu.family().isArc()))
-                    && frameStreamSync && !layoutFailed && (failedGroups & (1 << ArcConfig.GRP_FRAMESTREAM)) == 0;
+            return glActive() && frameStreamSync && !layoutFailed && (failedGroups & (1 << ArcConfig.GRP_FRAMESTREAM)) == 0;
+        }
+
+        boolean alchemistActive() {
+            return build == ArcCompatibility.Status.CANDIDATE_42_23_0172 && glActive()
+                    && (ArcConfig.FORCE_ALCHEMIST || (gpu != null && gpu.family() == ArcGpu.Family.A));
+        }
+
+        boolean warmingUp(long[] hits) {
+            // Either endpoint can survive a partial weave of WorldRenderer.
+            return frames < CHECK_FRAMES && hits[P_WORLD_BEGIN] < CHECK_FRAMES;
+        }
+
+        String missingHooks(long[] hits) {
+            if (warmingUp(hits)) return "";
+            var missing = new StringJoiner(", ");
+            if (glActive()) {
+                if (hits[P_WORLD_BEGIN] == 0) missing.add("WorldRenderer.begin");
+                if (frames == 0) missing.add("WorldRenderer.finish");
+                if (frameStreamActive()) {
+                    if (frames > 0 && hits[P_WORLD_FINISH] == 0) missing.add("FrameStreamSync.frameEnded");
+                    if (frameStreamPutBarrier && hits[P_FRAMESTREAM_PUT] == 0) missing.add("FrameStream.put");
+                }
+                if (shadowBarriers && unseen(hits, ArcConfig.GRP_SHADOWS, "shadows:")) missing.add("Shadows");
+                if (worldBarriers && unseen(hits, ArcConfig.GRP_WORLD, "world:")) missing.add("World");
+                if (computeBarriers && unseen(hits, ArcConfig.GRP_COMPUTE, "compute:")) missing.add("Compute");
+            }
+            if (arcSafe || (disableFrameBetween && glActive())) {
+                if (hits[P_FRAME_BETWEEN_FRAME] == 0) missing.add("FrameBetween.frame");
+                if (hits[P_FRAME_BETWEEN_TAKEN] == 0) missing.add("FrameBetween.taken");
+            }
+            return missing.toString();
+        }
+
+        private boolean unseen(long[] hits, int group, String prefix) {
+            if ((failedGroups & (1 << group)) != 0) return false;
+            for (int i = 0; i < COUNT; i++) {
+                if (hits[i] != 0 && NAMES[i] != null && NAMES[i].startsWith(prefix)) return false;
+            }
+            return true;
         }
 
         String compatibilityDescription() {
@@ -292,12 +345,31 @@ public final class ArcDiagnostics {
         }
     }
 
-    static long[] snapshotHits() {
-        ReportState state = ReportState.capture();
+    private static long[] readHits() {
         long[] hits = new long[COUNT];
         for (int i = 0; i < COUNT; i++) hits[i] = HITS.get(i);
+        return hits;
+    }
+
+    static long[] snapshotHits() {
+        ReportState state = ReportState.capture();
+        long[] hits = readHits();
         FROZEN_STATES.put(hits, state);
         return hits;
+    }
+
+    static String missingHooks() { return missingHooks; }
+
+    private static String hookWarning(String missing) {
+        return "WARNING: 0 hits: " + missing + "; check ZombieBuddy weaving and skipped passes (e.g. Iris)";
+    }
+
+    static void checkRuntimeHooks() {
+        if (frameCount < CHECK_FRAMES && count(P_WORLD_BEGIN) < CHECK_FRAMES) return;
+        String missing = ReportState.capture().missingHooks(readHits());
+        if (missing.equals(missingHooks)) return;
+        missingHooks = missing;
+        if (!missing.isEmpty()) System.out.println("[ArcFrame] Runtime hook check: " + hookWarning(missing));
     }
 
     private static ReportState takeFrozenState(long[] hits) {
@@ -335,24 +407,34 @@ public final class ArcDiagnostics {
         }
         selfCheckLogged = true;
         IO.execute(() -> System.out.println("[ArcFrame] Self-check v" + VERSION
-                + ": active=" + glActiveSnapshot()
+                + ": active=" + ArcConfig.glActiveSnapshot()
                 + " | GPU=" + ArcGpu.renderer() + " | family=" + ArcGpu.family()
                 + " | other patches=" + GpuTelemetry.checkConflicts()
-                + " | ring=" + ArcConfig.ringSizeMiB + "MiB (3-fence)"
+                + (ArcConfig.alchemistPingPongActive()
+                        ? " | ring=Alchemist ping-pong" : " | ring=" + ArcConfig.ringSizeMiB + "MiB (3-fence)")
                 + " | FrameStream=" + (frameStreamOk ? "OK" : "FAIL")
+                + " | frameStreamPutBarrier=" + ArcConfig.frameStreamPutBarrier
                 + " | AddonSync=" + (ArcBridge.addonSyncOk() ? "OK" : "WAIT")
                 + " | FrameBetween guard=" + frameBetweenBlocked + " | ArcSafe=" + ArcConfig.arcSafe()));
     }
 
     public static void onFrameEnd() {
-        recordFrameEnd(System.nanoTime());
+        onFrameEnd(false);
+    }
+
+    public static void onFrameEnd(boolean excludeInterval) {
+        recordFrameEnd(System.nanoTime(), excludeInterval);
     }
 
     static void recordFrameEnd(long nowNs) {
+        recordFrameEnd(nowNs, false);
+    }
+
+    static void recordFrameEnd(long nowNs, boolean excludeInterval) {
         long prev = lastFrameNs;
         lastFrameNs = nowNs;
         frameCount++;
-        if (prev == 0L) return;
+        if (excludeInterval || prev == 0L) return;
         long dt = nowNs - prev;
         if (dt <= 0) return;
         INTERVALS.add(dt);
@@ -401,7 +483,7 @@ public final class ArcDiagnostics {
         String scope = ArcConfig.debugScope;
         StringBuilder sb = new StringBuilder();
         sb.append("[ArcFrame][DEBUG] v").append(VERSION)
-          .append(" active=").append(glActiveSnapshot())
+          .append(" active=").append(ArcConfig.glActiveSnapshot())
           .append(" GPU=[").append(ArcGpu.renderer()).append(" | ").append(ArcGpu.family()).append(" | ")
           .append(GpuTelemetry.snapshot(System.nanoTime()).summary()).append(']')
           .append(" scope=").append(scope)
@@ -459,11 +541,16 @@ public final class ArcDiagnostics {
         w.println("GL_RENDERER: " + safe(state.renderer));
         w.println("GL_VERSION: " + safe(state.glVersion));
         w.println("Driver build: " + ArcBuildInfo.driverBuild(state.glVersion));
+        w.println("Intel OpenGL ICD: " + (state.probed ? ArcGpu.icd() : "n/a"));
         w.println("Model: " + (gpu == null || gpu.model().isEmpty() ? "unknown" : gpu.model()));
         w.println("Series: " + (gpu == null ? "unknown" : gpu.family().label));
+        String missing = state.missingHooks(request.hits);
         w.println("ArcFrame: " + ArcBridge.reportStatus(state.build, request.in3D, state.gpu, state.layoutKnown,
                 state.layoutFailed, conflicts, request.hookSeen, state.enabled, state.intelOnly, state.frameStreamSync,
-                state.failedGroups));
+                state.failedGroups, missing));
+        w.println("Runtime hook check: " + (!state.glActive() && !state.arcSafe ? "inactive"
+                : state.warmingUp(request.hits) ? "pending (need " + CHECK_FRAMES + " world frames)"
+                : missing.isEmpty() ? "OK (active groups)" : hookWarning(missing)));
         w.println("ArcFrame hits (session): world_finish=" + request.hits[P_WORLD_FINISH] + "; framestream:put=" + request.hits[P_FRAMESTREAM_PUT]);
         if (conflicts == null) w.println("Other patches on classpath: check unavailable");
         else if (conflicts.isEmpty()) w.println("Other patches on classpath: None detected (ArcPatch, StreamFix, ArsOpenGLFix only; other patches may be present)");
@@ -515,8 +602,18 @@ public final class ArcDiagnostics {
             w.println("GL errors: no continuous polling; manual probes consume error flags (cannot restore)");
             w.println("Capacity: DXGI. Peaks cover sampled periods only. N/A means no valid counter.");
             w.println();
+            boolean pingPong = state.alchemistActive() && ArcConfig.alchemistPingPong && !state.layoutFailed;
+            PoolStats pool = state.pool;
+            w.println("[Alchemist Path]");
+            w.println("active=" + state.alchemistActive() + ", forced=" + ArcConfig.FORCE_ALCHEMIST);
+            w.println(state.indirect);
+            w.println("pingPong=" + pingPong + ", slotsMiB=" + mib(pool.first) + "/" + mib(pool.second)
+                    + ", rotations=" + pool.rotations + ", waits=" + pool.waits
+                    + ", totalWait=" + ms(pool.totalNs) + " ms, maxWait=" + ms(pool.maxNs) + " ms");
+            w.println("glass_water.comp=" + state.glassWater + " (source only)");
+            w.println();
             w.println("[Telemetry]");
-            w.println("Frames Observed: " + frameCount);
+            w.println("Frames Observed: " + state.frames);
             w.println("CPU world-frame intervals: " + intervalSummary());
             w.println("Completed gaps >=2s: " + longGapCount);
             w.println("Completed spikes >25ms: count=" + frameSpikeCount + ", session max=" + ms(maxFrameNs) + " ms");
@@ -535,7 +632,9 @@ public final class ArcDiagnostics {
             w.println("[Active Settings]");
             w.println("enabled=" + state.enabled + ", intelOnly=" + state.intelOnly
                     + ", suppressWarning=" + state.suppressWarning + ", corpseNpeFix=" + state.corpseNpeFix);
-            w.println("frameStreamSync=" + state.frameStreamSync + " (ringSizeMiB=" + state.ringSizeMiB + ", 3-fence)");
+            w.println("frameStreamSync=" + state.frameStreamSync + (pingPong ? " (two fenced slots)"
+                    : " (ringSizeMiB=" + state.ringSizeMiB + ", 3-fence)"));
+            w.println("frameStreamPutBarrier=" + state.frameStreamPutBarrier + " (0x2049)");
             w.println("shadowBarriers=" + state.shadowBarriers + ", carLampBarriers=" + state.carLampBarriers
                     + ", skyCloudBarriers=" + state.skyCloudBarriers);
             w.println("worldBarriers=" + state.worldBarriers + ", postBarriers=" + state.postBarriers
@@ -574,6 +673,9 @@ public final class ArcDiagnostics {
     }
 
     static String safe(String value) {
-        return value != null && value.length() <= 120 && value.matches("[a-zA-Z0-9 .()+,_-]+") ? value : "unavailable";
+        if (value == null || value.length() > 120 || value.isBlank()) return "unavailable";
+        String text = value.replace("\u00ae", "(R)").replace("\u2122", "(TM)");
+        if (text.contains("../") || text.contains("//") || text.matches(".*(?:^|[ :(,])/\\S.*")) return "unavailable";
+        return text.length() <= 120 && text.matches("[a-zA-Z0-9 .()+,_/:-]+") ? text : "unavailable";
     }
 }

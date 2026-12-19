@@ -1,5 +1,7 @@
 package viewpoint_arc017;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL32;
@@ -22,19 +24,21 @@ public final class FrameStreamSync {
             | GL42.GL_COMMAND_BARRIER_BIT
             | GL43.GL_SHADER_STORAGE_BARRIER_BIT;
 
-    private static final long WAIT_TIMEOUT_NS = 50_000_000L;
+    static final long WAIT_TIMEOUT_NS = 50_000_000L;
     private static final int FENCE_RING = 3;
 
     private static volatile Field bufferField;
     private static Field sizeField;
     private static Field headField;
     private static Field frameBytesField;
+    private static MethodHandle bufferGetter, sizeGetter, headGetter, frameBytesGetter;
     private static volatile boolean layoutFailed;
     private static volatile boolean waitFailed;
 
     private static final long[] fences = new long[FENCE_RING];
     private static final long[] fenceBytes = new long[FENCE_RING];
     private static int fenceCursor;
+    private static AlchemistFrameStream pool;
 
     private FrameStreamSync() {}
 
@@ -48,6 +52,24 @@ public final class FrameStreamSync {
 
     public static boolean layoutOk() {
         return ensureLayout();
+    }
+
+    public static AlchemistFrameStream pool() {
+        if (ArcGpu.isProbed()) {
+            if (!ArcGpu.isAlchemist() && !ArcConfig.FORCE_ALCHEMIST) return null;
+        } else if (ArcConfig.alchemistSupported()) {
+            ArcGpu.ensureProbed();
+        }
+        if (!ArcConfig.alchemistPingPongActive() || !ensureLayout()) return null;
+        if (pool == null) {
+            try {
+                pool = new AlchemistFrameStream(bufferField.getDeclaringClass());
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                layoutFailed = true;
+                System.out.println("[ArcFrame] FrameStream setters unavailable: " + failure);
+            }
+        }
+        return pool;
     }
 
     public static long minimumCapacity(long need) {
@@ -68,6 +90,11 @@ public final class FrameStreamSync {
     }
 
     public static void beforeReserve(long bytes, int align) {
+        var buffers = pool();
+        if (buffers != null) {
+            buffers.request(bytes, align);
+            return;
+        }
         if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
             return;
         }
@@ -79,10 +106,10 @@ public final class FrameStreamSync {
         long hd;
         long fb;
         try {
-            buf = bufferField.getInt(null);
-            sz = sizeField.getLong(null);
-            hd = headField.getLong(null);
-            fb = frameBytesField.getLong(null);
+            buf = buffer();
+            sz = size();
+            hd = head();
+            fb = frameBytes();
         } catch (Throwable t) {
             layoutFailed = true;
             System.out.println("[Viewpoint ArcB580] FrameStreamSync reflection disabled: " + t);
@@ -99,14 +126,14 @@ public final class FrameStreamSync {
     }
 
     public static void afterPut(int patchId) {
-        ArcBarriers.barrier(ArcConfig.GRP_FRAMESTREAM, patchId, BARRIERS_PUT);
+        if (ArcConfig.frameStreamPutBarrier) ArcBarriers.barrier(ArcConfig.GRP_FRAMESTREAM, patchId, BARRIERS_PUT);
     }
 
     public static void frameEnded() {
         if (!ArcCompatibility.supported()) return;
         ArcGpu.ensureProbed();
         ArcBridge.pollAddonSettings();
-        ArcDiagnostics.onFrameEnd();
+        ArcDiagnostics.onFrameEnd(Capture.consumeFrameTainted());
         ArcDiagnostics.logStartupSelfCheckOnce(layoutOk(), ArcConfig.frameBetweenBlocked());
         if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
             retireFences();
@@ -116,13 +143,21 @@ public final class FrameStreamSync {
         long usedBytes = 0L;
         if (ensureLayout()) {
             try {
-                usedBytes = frameBytesField.getLong(null);
-                long sz = sizeField.getLong(null);
+                usedBytes = frameBytes();
+                long sz = size();
                 ArcDiagnostics.recordRingUsage(usedBytes, sz);
             } catch (Throwable e) {
                 if (!layoutFailed) System.out.println("[ArcFrame] FrameStream layout read failed: " + e);
                 layoutFailed = true;
             }
+        }
+        // The two-slot pool fences only on rotation, never on an ordinary frame.
+        if (pool != null && ArcConfig.alchemistPingPongActive()) {
+            if (Capture.captureArmed) {
+                var frame = Capture.active();
+                if (frame != null) frame.rotationFences = true;
+            }
+            return;
         }
         long start;
         try {
@@ -166,6 +201,22 @@ public final class FrameStreamSync {
         fenceCursor = 0;
     }
 
+    static int buffer() throws Throwable {
+        return bufferGetter != null ? (int) bufferGetter.invokeExact() : bufferField.getInt(null);
+    }
+
+    static long head() throws Throwable {
+        return headGetter != null ? (long) headGetter.invokeExact() : headField.getLong(null);
+    }
+
+    static long size() throws Throwable {
+        return sizeGetter != null ? (long) sizeGetter.invokeExact() : sizeField.getLong(null);
+    }
+
+    private static long frameBytes() throws Throwable {
+        return frameBytesGetter != null ? (long) frameBytesGetter.invokeExact() : frameBytesField.getLong(null);
+    }
+
     private static boolean ensureLayout() {
         if (layoutFailed) {
             return false;
@@ -186,6 +237,15 @@ public final class FrameStreamSync {
             sizeField = s;
             headField = h;
             frameBytesField = f;
+            try {
+                var lookup = MethodHandles.privateLookupIn(fs, MethodHandles.lookup());
+                bufferGetter = lookup.findStaticGetter(fs, "buffer", int.class);
+                sizeGetter = lookup.findStaticGetter(fs, "size", long.class);
+                headGetter = lookup.findStaticGetter(fs, "head", long.class);
+                frameBytesGetter = lookup.findStaticGetter(fs, "frameBytes", long.class);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                // A restricted lookup can still use the accessible fields above.
+            }
             bufferField = b;
             return true;
         } catch (Throwable t) {

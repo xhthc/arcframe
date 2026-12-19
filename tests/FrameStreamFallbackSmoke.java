@@ -269,6 +269,23 @@ public final class FrameStreamFallbackSmoke {
             upload.invoke(null, ArcDiagnostics.P_FRAMESTREAM_WRITE);
             check(calls.equals(List.of(0x2049, 0x224d)), "B580 barrier sequence: " + calls);
             calls.clear();
+            var sky = loader.loadClass("viewpoint_arc017.Patch_AirLutsSkyLight");
+            sky.getMethod("enter").invoke(null);
+            check(Arrays.stream(sky.getDeclaredMethods()).noneMatch(m -> m.getName().equals("exit")), "duplicate skyLight exit");
+            loader.loadClass("viewpoint_arc017.Patch_AirLutsDraw").getMethod("exit").invoke(null);
+            check(loader.getResource("viewpoint_arc017/Patch_LivePoseReceive.class") == null, "duplicate live receive exit");
+            loader.loadClass("viewpoint_arc017.Patch_BakedPoseReceive").getMethod("exit").invoke(null);
+            check(calls.equals(List.of(0x068c, 0x068c, 0x2200)), "sky and pose barriers: " + calls);
+            calls.clear();
+            var putBarrier = field(config, "frameStreamPutBarrier");
+            check(putBarrier.getBoolean(null), "put barrier default");
+            putBarrier.setBoolean(null, false);
+            put.invoke(null, ArcDiagnostics.P_FRAMESTREAM_PUT);
+            upload.invoke(null, ArcDiagnostics.P_FRAMESTREAM_WRITE);
+            check(calls.equals(List.of(0x224d)), "put toggle changed upload: " + calls);
+            check((long) sync.getMethod("minimumCapacity", long.class).invoke(null, 1L) == 256L << 20, "put toggle changed ring");
+            putBarrier.setBoolean(null, true);
+            calls.clear();
             field(gl, "fail").setBoolean(null, true);
             barrier.invoke(null, ArcConfig.GRP_WORLD, ArcDiagnostics.P_FLOOR_BAKER, 1);
             put.invoke(null, ArcDiagnostics.P_FRAMESTREAM_PUT);
@@ -282,6 +299,47 @@ public final class FrameStreamFallbackSmoke {
             barrier.invoke(null, ArcConfig.GRP_SKY, ArcDiagnostics.P_CLOUD_TRACE, 8);
             check(calls.equals(List.of(1, 0x2049, 8)), "barrier isolation: " + calls);
             check(field(loader.loadClass("org.lwjgl.opengl.GL11"), "binds").getInt(null) == 1, "unbind retried");
+        }
+    }
+
+    private static void platform(URL[] urls) throws Exception {
+        var saved = System.getProperties();
+        System.setProperties((java.util.Properties) saved.clone());
+        try {
+            for (String os : List.of("Windows 11", "Linux", "Mac OS X")) {
+                System.setProperty("os.name", os);
+                for (boolean override : new boolean[]{false, true}) {
+                    System.setProperty("arcframe.allowNonWindowsGl", Boolean.toString(override));
+                    System.setProperty("arcframe.putBarrier", "false");
+                    try (var loader = new ChildFirstLoader(urls)) {
+                        Class<?> config = enableB580(loader);
+                        boolean active = os.startsWith("Windows") || override;
+                        check((boolean) config.getMethod("glActive").invoke(null) == active, os + " GL gate");
+                        field(config, "intelOnly").setBoolean(null, false);
+                        check((boolean) config.getMethod("glActive").invoke(null) == active, os + " intelOnly=false");
+                        var inactive = loader.loadClass("viewpoint_arc017.Capture").getDeclaredMethod("inactive");
+                        inactive.setAccessible(true);
+                        check((inactive.invoke(null) == null) == active, os + " manual GL probes");
+                        var setPut = config.getDeclaredMethod("setPutBarrier", boolean.class);
+                        setPut.setAccessible(true);
+                        check(!field(config, "frameStreamPutBarrier").getBoolean(null), "boot put override");
+                        setPut.invoke(null, true);
+                        check(!field(config, "frameStreamPutBarrier").getBoolean(null), "-Darcframe.putBarrier=false");
+                        if (!os.startsWith("Windows")) {
+                            var icd = loader.loadClass("viewpoint_arc017.ArcGpu").getDeclaredMethod("icd");
+                            icd.setAccessible(true);
+                            check(icd.invoke(null).equals("n/a"), "non-Windows ICD");
+                        }
+                        var status = loader.loadClass("viewpoint_arc017.ArcBridge").getDeclaredMethod("reportStatus",
+                                boolean.class, String.class, boolean.class);
+                        status.setAccessible(true);
+                        if (!active && os.equals("Linux"))
+                            check(status.invoke(null, true, "", true).equals("BYPASSED (GL) - Linux/Mesa"), "Mesa status");
+                    }
+                }
+            }
+        } finally {
+            System.setProperties(saved);
         }
     }
 
@@ -299,6 +357,8 @@ public final class FrameStreamFallbackSmoke {
             Path doubles = compileDoubles(tmp);
             URL hookLocation = FrameStreamSync.class.getProtectionDomain().getCodeSource().getLocation();
             URL[] urls = {doubles.toUri().toURL(), hookLocation};
+            platform(urls);
+            System.setProperty("arcframe.allowNonWindowsGl", "true");
             try (var loader = new ChildFirstLoader(urls)) {
                 Class<?> gl11 = loader.loadClass("org.lwjgl.opengl.GL11");
                 Class<?> gl32 = loader.loadClass("org.lwjgl.opengl.GL32");
@@ -346,6 +406,7 @@ public final class FrameStreamFallbackSmoke {
                     checkWaitInvariants(1L, waitsStarted, wrapCount, waitStartedNs);
 
                     // 2. Normal timeout fallback: exactly 1 glFinish, layoutFailed=false, waitFailed=false.
+                    field(arcConfig, "frameStreamPutBarrier").setBoolean(null, false);
                     waitCalls.setInt(null, 0);
                     finishCalls.setInt(null, 0);
                     waitResult.setInt(null, GL_TIMEOUT_EXPIRED);
@@ -413,7 +474,17 @@ public final class FrameStreamFallbackSmoke {
                     check(!(boolean) layoutFailed.invoke(null), "layoutFailed must remain false after recovery");
                     checkWaitInvariants(6L, waitsStarted, wrapCount, waitStartedNs);
 
-                    // 6. Genuine reflection/layout error still sets layoutFailed=true.
+                    // 6. Fall back to the original fields when the fast getters are unavailable.
+                    for (String name : List.of("bufferGetter", "sizeGetter", "headGetter", "frameBytesGetter")) {
+                        Field getter = field(sync, name);
+                        check(getter.get(null) instanceof java.lang.invoke.MethodHandle, "missing " + name);
+                        getter.set(null, null);
+                    }
+                    beforeReserve.invoke(null, 64L, 4);
+                    check(waitCalls.getInt(null) == 2, "fallback missed wrap");
+                    checkWaitInvariants(7L, waitsStarted, wrapCount, waitStartedNs);
+
+                    // 7. Genuine reflection/layout error still sets layoutFailed=true.
                     Object buffer = field(sync, "bufferField").get(null);
                     field(sync, "bufferField").set(null, arcConfig.getDeclaredField("debugScope"));
                     beforeReserve.invoke(null, 64L, 4);
@@ -421,8 +492,8 @@ public final class FrameStreamFallbackSmoke {
                     check(!(boolean) layoutOk.invoke(null), "layoutOk must become false after reflection error");
                     field(sync, "bufferField").set(null, buffer);
                     beforeReserve.invoke(null, 64L, 4);
-                    check(waitCalls.getInt(null) == 1, "cached field bypassed layout failure");
-                    checkWaitInvariants(6L, waitsStarted, wrapCount, waitStartedNs);
+                    check(waitCalls.getInt(null) == 2, "cached field bypassed layout failure");
+                    checkWaitInvariants(7L, waitsStarted, wrapCount, waitStartedNs);
                 } finally {
                     ((ExecutorService) field(arcDiag, "IO").get(null)).close();
                 }

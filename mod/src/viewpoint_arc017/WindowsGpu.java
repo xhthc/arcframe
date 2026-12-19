@@ -3,15 +3,51 @@ package viewpoint_arc017;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
+import com.sun.jna.platform.win32.Kernel32;
 import com.sun.jna.platform.win32.Pdh;
+import com.sun.jna.platform.win32.Psapi;
+import com.sun.jna.platform.win32.VersionUtil;
 import com.sun.jna.platform.win32.WinNT.HANDLE;
 import com.sun.jna.platform.win32.WinNT.HANDLEByReference;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.W32APIOptions;
 import java.lang.reflect.Method;
+import java.util.StringJoiner;
+import java.util.function.Function;
 
 /** PZ already ships JNA. No external tools, overlay or GL calls on the worker. */
 final class WindowsGpu implements GpuTelemetry.Sampler {
+    static String loadedIcd() {
+        return loadedIcd(WindowsGpu::loadedVersion);
+    }
+
+    static String loadedIcd(Function<String, String> version) {
+        var modules = new StringJoiner(", ").setEmptyValue("n/a");
+        for (String name : new String[]{"igxe2hpgicd64.dll", "igxehpgicd64.dll", "ig12icd64.dll", "ig11icd64.dll", "ig9icd64.dll"}) {
+            String value = version.apply(name);
+            if (value != null) modules.add(name + " " + value);
+        }
+        return modules.toString();
+    }
+
+    private static String loadedVersion(String name) {
+        var kernel = Kernel32.INSTANCE;
+        var module = kernel.GetModuleHandle(name);
+        if (module == null) return null;
+        try {
+            char[] path = new char[32768];
+            int length = Psapi.INSTANCE.GetModuleFileNameExW(kernel.GetCurrentProcess(), module, path, path.length);
+            if (length > 0 && length < path.length) {
+                var v = VersionUtil.getFileVersionInfo(new String(path, 0, length));
+                return v.getFileVersionMajor() + "." + v.getFileVersionMinor() + "."
+                        + v.getFileVersionRevision() + "." + v.getFileVersionBuild();
+            }
+        } catch (RuntimeException | LinkageError unavailable) {
+            // A missing version resource does not invalidate the loaded module name.
+        }
+        return "(version n/a)";
+    }
+
     interface Counters extends Pdh {
         int PdhGetFormattedCounterArrayW(HANDLE counter, int format, IntByReference bytes, IntByReference count, Pointer data);
     }

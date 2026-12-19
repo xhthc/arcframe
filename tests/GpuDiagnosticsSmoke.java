@@ -11,7 +11,7 @@ public final class GpuDiagnosticsSmoke {
         for (String name : names) {
             var gpu = ArcGpu.identify("INTEL", "Intel(R) Arc(TM) " + name + " Graphics");
             check(gpu.family() == family && gpu.model().equals(name), name + ": " + gpu);
-            check(gpu.label().equals(name + " · " + family.label) && gpu.statusLabel().startsWith(name + " · "), "label: " + name);
+            check(gpu.label().equals(name + " \u00b7 " + family.label) && gpu.statusLabel().startsWith(name + " \u00b7 "), "label: " + name);
             check(gpu.family().isArc(), name + " bypassed intelOnly");
         }
     }
@@ -26,9 +26,24 @@ public final class GpuDiagnosticsSmoke {
         models(ArcGpu.Family.XE_LPG_PLUS, "130T", "140T");
         models(ArcGpu.Family.XE2, "130V", "140V");
         models(ArcGpu.Family.XE3, "B370", "B390", "Pro B370", "Pro B390");
-        check(ArcGpu.identify("Intel", "Intel® Arc™ a770 8GB").model().equals("A770"), "8 GB");
+        check(ArcGpu.identify("Intel", "Intel\u00ae Arc\u2122 a770 8GB").model().equals("A770"), "8 GB");
         check(ArcGpu.identify("Intel", "Intel(R) Arc(TM) A770 16GB").model().equals("A770"), "16 GB");
         check(ArcGpu.identify("Intel", "Arc Graphics 140V").family() == ArcGpu.Family.XE2, "model after Graphics");
+        check(ArcGpu.identify("Intel", "Core Ultra 7 Intel(R) Arc(TM) 140V GPU").family() == ArcGpu.Family.XE2, "Core Ultra");
+        check(ArcGpu.identify("Intel", "Mesa Intel(R) Graphics (BMG G21)").family() == ArcGpu.Family.B, "Mesa Battlemage");
+        check(ArcGpu.identify("Mesa", "BMG G21").family() == ArcGpu.Family.B, "Mesa BMG code only");
+        check(ArcGpu.identify("Mesa/X.org", "DG2").family() == ArcGpu.Family.A, "Mesa DG2 code only");
+        check(ArcGpu.identify("Mesa/X.org", "AMD Radeon RX 7900").family() == ArcGpu.Family.OTHER, "Mesa Radeon");
+        check(ArcGpu.identify("Mesa/X.org", "Mesa Intel(R) Graphics (DG2)").family() == ArcGpu.Family.A, "Mesa Alchemist");
+        check(ArcGpu.identify("Intel", "Mesa Intel(R) Graphics (DG2 G10)").family() == ArcGpu.Family.A, "DG2 G10");
+        check(ArcGpu.identify("AMD/ATI", "Mesa Intel(R) Graphics (BMG G21)").family() == ArcGpu.Family.OTHER, "non-Intel Mesa");
+        check(ArcGpu.identify("Intel", "Mesa Intel Graphics (DG20)").family() == ArcGpu.Family.OTHER, "DG2 boundary");
+        for (String text : new String[]{"Mesa/X.org", "AMD/ATI", "Intel(R) Arc(TM) B580", "Mesa 25.1: LLVM 20.1.0"})
+            check(ArcDiagnostics.safe(text).equals(text), "driver field: " + text);
+        check(ArcDiagnostics.safe("Intel\u00ae Arc\u2122").equals("Intel(R) Arc(TM)"), "ASCII trademarks");
+        check(ArcDiagnostics.safe(System.getProperty("user.home").replace('\\', '/')).equals("unavailable"), "user home in report");
+        for (String text : new String[]{"GPU\nspoof", "/private", "driver: /private", "GPU\\secret", "x".repeat(121)})
+            check(ArcDiagnostics.safe(text).equals("unavailable"), "unsafe field: " + text);
         check(ArcGpu.identify("Intel", "Arc Alchemist").family() == ArcGpu.Family.A, "Alchemist");
         check(ArcGpu.identify("Intel", "Arc Battlemage").family() == ArcGpu.Family.B, "Battlemage");
         check(ArcGpu.identify("Intel", "Arc Pro A40M").family() == ArcGpu.Family.A, "legacy Pro A40M string");
@@ -42,6 +57,7 @@ public final class GpuDiagnosticsSmoke {
         check(ArcGpu.identify(null, null).family() == ArcGpu.Family.UNKNOWN, "no context");
         check(ArcGpu.Family.ARC.isArc() && !ArcGpu.Family.UNKNOWN.isArc() && !ArcGpu.Family.OTHER.isArc(), "intelOnly");
         check(!ArcGpu.isAlchemist() && !ArcGpu.isBattlemage(), "no probe on worker");
+        testIcd();
 
         long luid = 0x8000000112345678L;
         String adapter = "luid_0x80000001_0x12345678_phys_0";
@@ -89,6 +105,23 @@ public final class GpuDiagnosticsSmoke {
         check(GpuTelemetry.conflictNames(true) == null, "do not reuse a previous visit");
         testPdhRecovery();
         System.out.println("PASS: Arc families, adapter/PID isolation, busiest engine, unavailable and stale readings, peaks, PDH handle recovery");
+    }
+
+    private static void testIcd() {
+        String version = "32.0.101.9261";
+        String first = "igxe2hpgicd64.dll " + version;
+        check(WindowsGpu.loadedIcd(name -> null).equals("n/a"), "no ICD");
+        check(WindowsGpu.loadedIcd(name -> name.equals("igxe2hpgicd64.dll") ? version : null).equals(first), "single ICD");
+        var modules = java.util.Map.of("igxe2hpgicd64.dll", version, "igxehpgicd64.dll", "32.0.101.9175",
+                "ig12icd64.dll", "(version n/a)", "ig11icd64.dll", "31.0.101.1", "ig9icd64.dll", "30.0.101.2");
+        check(WindowsGpu.loadedIcd(modules::get).equals(first + ", igxehpgicd64.dll 32.0.101.9175, ig12icd64.dll (version n/a), "
+                + "ig11icd64.dll 31.0.101.1, ig9icd64.dll 30.0.101.2"), "multiple ICDs");
+        var other = ArcGpu.identify("NVIDIA Corporation", "GeForce");
+        check(ArcGpu.intelIcd("NVIDIA Corporation", other, () -> { throw new AssertionError("queried inactive iGPU"); })
+                .equals("n/a"), "non-Intel ICD");
+        for (String name : new String[]{"Arc B580", "UHD Graphics"})
+            check(ArcGpu.intelIcd("Intel", ArcGpu.identify("Intel", name), () -> first).equals(first), name);
+        System.out.println("PASS: Intel ICD selection and single/multi-module formatting");
     }
 
     private static void testPdhRecovery() throws Exception {

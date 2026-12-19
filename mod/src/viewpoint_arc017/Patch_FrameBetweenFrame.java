@@ -7,6 +7,7 @@ import net.bytebuddy.asm.Advice;
 public final class Patch_FrameBetweenFrame {
     @Patch.OnEnter
     public static void enter(@Advice.Argument(value = 0, readOnly = false) boolean drawBetween) {
+        ArcDiagnostics.hit(ArcDiagnostics.P_FRAME_BETWEEN_FRAME);
         if (drawBetween && ArcConfig.frameBetweenBlocked()) {
             drawBetween = false;
         }

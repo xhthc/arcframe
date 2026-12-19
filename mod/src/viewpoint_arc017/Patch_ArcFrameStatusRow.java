@@ -21,7 +21,7 @@ public final class Patch_ArcFrameStatusRow {
         if (view == null || item == null || !"intel-arc-fix".equals(id) || !"Patch status".equals(item.text())) return false;
         String text = view.value(id, index);
         if (text == null || text.isEmpty()) return false;
-        if (text.startsWith("ACTIVE · OK")) ImGui.pushStyleColor(ImGuiCol.Text, 76, 194, 122, 255);
+        if (text.startsWith("ACTIVE \u00b7 OK")) ImGui.pushStyleColor(ImGuiCol.Text, 76, 194, 122, 255);
         else if (text.startsWith("INACTIVE")) ImGui.pushStyleColor(ImGuiCol.Text, 255, 90, 90, 255);
         else ImGui.pushStyleColor(ImGuiCol.Text, 249, 194, 48, 255);
         return true;

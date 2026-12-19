@@ -67,14 +67,6 @@ public final class Patch_Capture {
         @Patch.OnExit public static void exit(@Patch.Return int selected) { if (Capture.captureArmed) Capture.event(14,null,selected); }
     }
 
-    @Patch(className="viewpoint.render.ModelBatches", methodName="issue")
-    public static final class Issue {
-        @Patch.OnEnter public static void enter(@Patch.This Object batch) { if (Capture.captureArmed) Capture.event(15,batch,0); }
-        @Patch.OnExit(onThrowable=Throwable.class) public static void exit(@Patch.Thrown Throwable thrown) {
-            if (Capture.captureArmed) Capture.event(-15,thrown,0);
-        }
-    }
-
     @Patch(className="viewpoint.render.VehiclePass", methodName="material")
     public static final class Material {
         @Patch.OnExit public static void exit() { if (Capture.captureArmed) Capture.event(16,null,0); }

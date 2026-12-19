@@ -20,7 +20,7 @@ final class FrameSnapshot {
     private final boolean[] observed = new boolean[COUNT];
     String[] shaders;
     boolean streamOn = ArcConfig.frameStreamSync;
-    boolean iris, glStopped, fgSkipped, upscaleSeen;
+    boolean iris, glStopped, fgSkipped, upscaleSeen, rotationFences;
     long readNs, glNs, otherNs, waitNs;
     int waitResult;
     private final LinkedHashSet<String> problems = new LinkedHashSet<>();
@@ -108,13 +108,13 @@ final class FrameSnapshot {
         streamInfo = "frameBytes=" + value("render.FrameStream","frameBytes") + " ringBytes=" + value("render.FrameStream","size");
         if (streamInfo.contains(NA)) missing("FrameStream fields");
         streamOn &= ArcConfig.frameStreamSync;
-        if (streamOn && ns[7]<0) missing("fence hook not observed");
+        if (streamOn && !rotationFences && ns[7]<0) missing("fence hook not observed");
         otherNs += System.nanoTime()-start;
     }
 
     static void print(PrintWriter w, FrameSnapshot f, String reason) {
         for (String section : new String[]{"Viewpoint Runtime", "Shadow Cascade FBOs", "Surface / G-buffer", "Vehicles / SSBO / MDI",
-                "CPU Timings", "Capture Overhead", "FrameStream — Captured Frame", "Upscaling / Frame Generation", "Observed Passes",
+                "CPU Timings", "Capture Overhead", "FrameStream \u2014 Captured Frame", "Upscaling / Frame Generation", "Observed Passes",
                 "Capture Completeness"}) {
             w.println("\n[" + section + "]");
             if (f == null) { w.println("unavailable (" + reason + ")"); continue; }
@@ -134,12 +134,13 @@ final class FrameSnapshot {
                 }
                 case "CPU Timings" -> {
                     for (int i=0;i<TIMES.length;i++) w.println(TIMES[i] + "=" + (f.ns[i]>=0 ? f.ns[i] + " ns" :
-                            i==7 && !f.streamOn ? "skipped (disabled)" : f.iris && i>=1 && i<=4 ? "skipped (Iris)" : "incomplete / unavailable"));
+                            i==7 && !f.streamOn ? "skipped (disabled)" : i==7 && f.rotationFences ? "skipped (ping-pong fences on rotation)" :
+                            f.iris && i>=1 && i<=4 ? "skipped (Iris)" : "incomplete / unavailable"));
                     w.println("begin includes nested passes. Fence submission is CPU time, not GPU waiting.");
                 }
                 case "Capture Overhead" -> w.println("readback=" + f.readNs + " ns GL inspection=" + f.glNs + " ns other measured=" + f.otherNs
                         + " ns; glReadPixels can stall subsequent work. Do not benchmark this frame.");
-                case "FrameStream — Captured Frame" -> {
+                case "FrameStream \u2014 Captured Frame" -> {
                     w.println(f.streamInfo);
                     if (!f.streamOn) w.println("wrap/clientWait/finishFallback unavailable (group disabled)");
                     else w.println("wrap=" + (f.stream[0]>0) + " wraps=" + f.stream[0] + " clientWait=" + f.stream[1]

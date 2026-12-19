@@ -8,14 +8,13 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 
 **English** · [Русский](README.ru.md)
 
-[Release 1.1.1](https://github.com/xhthc/arcframe/releases/tag/v1.1.1-pz42.23.0-vp0.1.7.2) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Download ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.1-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.1-42.23.0.zip) · [What It Fixes](#what-arcframe-fixes-and-improves) · [Installation](#installation) · [Diagnostics](#diagnostics) · [Alchemist Notes](docs/ALCHEMIST_INVESTIGATION.md) · [Roadmap](#roadmap) · [Changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md) · [Report a bug](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
+[Release 1.1.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.2-pz42.23.0-vp0.1.7.2) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Download ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.2-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.2-42.23.0.zip) · [What It Fixes](#what-arcframe-fixes-and-improves) · [Installation](#installation) · [Diagnostics](#diagnostics) · [Alchemist Notes](docs/ALCHEMIST_INVESTIGATION.md) · [Roadmap](#roadmap) · [Changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md) · [Report a bug](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
 
 </div>
 
 > [!WARNING]
-> **Intel Arc A750 / A770 (Alchemist): no rendering fixes in 1.1.1.**
-> The whole PC can freeze about 10 seconds into 3D, near the first `FrameStream` ring wrap on A750.
-> Walls, floors and ceilings can disappear with `igxehpgicd64.dll`. Car bodies remain unverified.
+> **Intel Arc A580 / A750 / A770: experimental support in 1.1.2.**
+> Earlier A750/A770 runs produced reports of missing surfaces and full-PC freezes about 10 seconds into 3D. The new path still needs confirmation on A-series hardware.
 > **If your PC froze, needed a hard reboot or lost video output, do not repeat the test.**
 >
 > [Alchemist investigation: ruled-out causes and active hypotheses](docs/ALCHEMIST_INVESTIGATION.md).
@@ -24,12 +23,11 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 
 **Client only.** Use **Project Zomboid 42.23.0** (Build ID `bda9fe80f6`), **Project Viewpoint 0.1.7.2** and **ZombieBuddy 2.3.4**. ArcFrame checks the exact SHA-256 of `Viewpoint.jar`. Later game builds are unsupported. For 42.22.2, use [archived v1.0.0](https://github.com/xhthc/arcframe/releases/tag/v1.0.0).
 
-| GPU | Status | In-game results |
+| GPU | Status | Evidence |
 |---|---|---|
-| B580 (Battlemage) | **Verified in-game (1.1.1)** | Stable 3D in single-player and multiplayer on Windows driver `32.0.101.9261`. Both Steam launch options worked: Play Project Zomboid and Alternate Launch. We checked walls, shadows and vehicles across 6 live 3D captures: 2,223 frames, 6/6 wraps, `glFinish=0/0`. |
-| B570 (Battlemage) | Recognized, untested | We still need an in-game report. |
-| A750 (Alchemist) | Open issues (1.1.1 untested) | In 1.1.0 tests without other rendering patches, the PC froze near the first wrap. Most G-buffer samples were empty with `igxehpgicd64.dll`. No clean capture with a car in view. |
-| A770 (Alchemist) | Open issues (1.1.1 untested) | Players report missing surfaces and full-PC freezes after 10–15 seconds. No clean 1.1.x capture yet. |
+| B580 (Battlemage) | **[LIVE-VERIFIED]** | Windows `32.0.101.9261`: 9.5 hours, 667,295 frames, 811/811 wrap waits, `glFinish=0/0`. A separate 1.1.2 run reached 5,829 frames and 9/9 waits. |
+| B570 (Battlemage) | **[VERIFIED]** | Same validated Battlemage path. Offline tests cover detection, the 256 MiB ring and all five draw hooks. Live numbers are from B580. |
+| A580 / A750 / A770 (Alchemist) | **EXPERIMENTAL** | Automatic on Windows with 1.1.2. Forced mode ran on B580; stability and rendering of Modern walls, floors and vehicles still need physical A-series confirmation. |
 | Other Arc and Xe iGPUs | Detection only | [Recognized models](#gpu-models) |
 
 On B580, the first switch from 2D to 3D can pause while the shader cache builds. One test took 38 seconds cold and 1.2 seconds with a warm cache.
@@ -39,25 +37,31 @@ On B580, the first switch from 2D to 3D can pause while the shader cache builds.
 > ArcPatch caused flickering shadows on B580. Stream Fix increased memory use.
 > ArcFrame flags conflicts but leaves the other mods enabled.
 
+### B580 / B570 performance tip
+
+**[LIVE-VERIFIED] Try `Upscaler = Off` at native 1080p with `SMAA T2x`.** On B580 this skipped Viewpoint's XeSS OpenGL/Vulkan `vkWaitForFences` wait. CPU time in `WorldRenderer.finish` fell from **6.2–7.6 ms to 3.2–3.7 ms**. Game VRAM use fell by about **300 MiB** in the long run.
+
+The reported gain was **+20–25 FPS**. Separate snapshots show estimated world FPS as low as **53 with XeSS** and **81–87 at native resolution**. These samples cover different runs; results depend on the scene.
+
 ## What ArcFrame fixes and improves
 
 - **Shader errors, stretched models and flashes.** ArcFrame fixes compilation errors in `epipolar.glsl` and Iris tessellation shaders (`#version 330` with or without `compatibility`). It rejects invalid bone indices and NaN/Inf vertex coordinates. It also filters bad depth and motion values in `upscale_inputs.frag` to prevent flashes.
-- **Memory use.** Three GPU fences tell Viewpoint when it can reuse the `FrameStream` ring (256 MiB by default). Reusing the buffer avoids allocating gigabytes of replacements.
+- **Memory use.** Battlemage reuses a 256 MiB `FrameStream` ring with three GPU fences. Alchemist rotates two fenced buffers (128 MiB each by default) at 75% capacity.
 - **OpenGL on Intel Arc.** Memory barriers keep shadows, lighting, clouds, world baking, post-processing and compute passes from reading unfinished GPU work. A failure disables only the affected barrier group (`DEGRADED`) or FrameStream sync (`INACTIVE`). 3D keeps running.
 - **Right-click crashes and startup.** ArcFrame prevents a crash when you right-click an object with an unnamed sprite. It respects `-cachedir` and retries the SHA-256 check if Viewpoint loads later. Unknown JARs leave it inactive. On NVIDIA and AMD, it skips GL barriers by default (`BYPASSED (GL)`).
 - **Arc Safe.** Under **Viewpoint → Settings → Advanced → Addons → ArcFrame → General**, turn on **Arc Safe** and restart to disable FrameBetween and FSR Frame Generation. XeSS Native AA remains available.
 - **In-game diagnostics.** The Addons panel shows live status, conflicting patches, **Build SHA** and optional Windows GPU load and VRAM readings. You can export one frame to TXT. Capture adds no diagnostic GL calls to ordinary frames.
 
-### What's new in 1.1.1
+### What's new in 1.1.2
 
-Iris tessellation shaders now compile with either GLSL 330 header. Your settings survive a multiplayer Lua reset.<br>
-If GPU synchronization fails, 3D stays on. Reports identify the failed group and save readings from the captured frame.<br>
-[Release 1.1.1](https://github.com/xhthc/arcframe/releases/tag/v1.1.1-pz42.23.0-vp0.1.7.2) · [Full changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md)
+- [VERIFIED] The warmed pose cache reuses memory. Manual captures no longer skew gameplay percentiles or spike counts. Reports list loaded Intel OpenGL drivers on Windows and check active hooks after 120 world frames.
+- [VERIFIED] Alchemist gets four `glass_water.comp` guards and direct draws at five sites. For A/B testing on a stable system, `-Darcframe.alchemistIndirect=dedicated_bo` keeps indirect draws in a separate command buffer. These changes stay off on Battlemage by default.
+- [BYTECODE-VERIFIED] Offline tests cover **77/77 `@Patch` classes** and reflection contracts for 55 classes, 118 fields and 29 methods. [Full changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md)
 
 ## Installation
 
 1. Subscribe to [Project Viewpoint](https://steamcommunity.com/sharedfiles/filedetails/?id=3809306528) and [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853). **Follow ZombieBuddy's installation instructions. Subscribing alone is not enough.**
-2. Subscribe to ArcFrame on [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) or install [ArcFrame-1.1.1-42.23.0.zip](https://github.com/xhthc/arcframe/releases/download/v1.1.1-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.1-42.23.0.zip). **Enable only one copy.** Remove any manual copy before using Workshop.
+2. Subscribe to ArcFrame on [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) or install [ArcFrame-1.1.2-42.23.0.zip](https://github.com/xhthc/arcframe/releases/download/v1.1.2-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.2-42.23.0.zip). **Enable only one copy.** Remove any manual copy before using Workshop.
 3. Enable **ZombieBuddy → Project Viewpoint → ArcFrame** in that order. Restart the game, then review and accept the ZombieBuddy and Viewpoint prompts. Viewpoint may show `Amber` because the add-on calls the companion Java patch.
 
 <details>
@@ -68,7 +72,7 @@ Close the game. In your Zomboid user directory, move the old `Viewpoint_ArcB580_
 Alternatively, put the ZIP in the repository root and run [scripts/install.ps1](scripts/install.ps1) there:
 
 ```powershell
-powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.1-42.23.0.zip
+powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.2-42.23.0.zip
 ```
 
 Add `-WhatIf` to preview the destination or `-Sha256 <hash>` to check the ZIP against its entry in `SHA256SUMS.txt`. The installer refuses to overwrite an existing copy.
@@ -79,7 +83,7 @@ Add `-WhatIf` to preview the destination or `-Sha256 <hash>` to check the ZIP ag
 
 **Capture only if the game is stable.** After a full-PC freeze, reboot or loss of video, send only the files you already have.
 
-1. Open **Viewpoint → Settings → Advanced → Addons → ArcFrame → Diagnostics**. Check for `Other patches: None detected` and `Build SHA: 1.1.1 · ae9fa1c5cbed`.
+1. Open **Viewpoint → Settings → Advanced → Addons → ArcFrame → Diagnostics**. Check for `Other patches: None detected` and `Build SHA: 1.1.2 · 3def7141979a`.
 2. With the problem visible in 3D, keep the camera still and rendering unpaused. Click **Capture & export report** once. Wait for `saved` in **Report**.
 3. Attach `viewpoint-arc-report-*.txt` from your Zomboid user directory and a screenshot from the same angle to a [GitHub bug report](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml). Include your GPU, driver, versions and game mode. Remove personal details before posting.
 
@@ -104,9 +108,10 @@ In 3D, ArcFrame samples the next world frame. In 2D, it saves a basic report. De
 | `ACTIVE · OK` | ArcFrame recognized the Arc family, verified the FrameStream layout and observed a hook. |
 | `WAITING 3D` | Waiting for 3D or the check named in the status line. |
 | `CONFLICT` | ArcFrame detected another rendering patch. |
-| `BYPASSED (GL)` | The default Intel-only filter skipped GL hooks on a non-Arc GPU. |
+| `EXPERIMENTAL` | ArcFrame detected Alchemist. Hardware validation is pending. |
+| `BYPASSED (GL)` | The default filters skip GL barriers on non-Arc GPUs and outside Windows, including Linux/Mesa. |
 | `BYPASSED` | FrameStream sync is off. |
-| `DEGRADED` | The named barrier group failed. Other groups can still run. |
+| `DEGRADED` | A barrier group failed or an expected hook recorded zero hits. Check `Runtime hook check` in the report. |
 | `INACTIVE` | FrameStream failed, a compatibility check failed or the patch is off. |
 
 **Other patches: WARNING** means ArcFrame found a known patch class. It can't tell whether the patch ran. You can turn off the four-second 3D entry notification in **General**.
@@ -142,17 +147,14 @@ If the driver reports only `Intel Arc Graphics`, the status stays yellow: `ACTIV
 |---|---|
 | v1.0.0 | Core B580 compatibility for PZ 42.22.2, later ported to PZ 42.23.0 and Viewpoint 0.1.7.2. |
 | v1.1.0 | One-frame TXT export, Intel Arc series detection, Windows PDH GPU/VRAM telemetry and conflict detection. |
-| **v1.1.1 (current)** | ZombieBuddy weaving passed for 19/19 methods, including startup and context menus. Fixed tessellation for bare `#version 330` and `#version 330 compatibility`, made settings sync thread-safe, honored `-cachedir` and preserved settings across multiplayer Lua resets. GL exceptions stay isolated. Background reports preserve `Failed GL groups` and counters at capture time. Probes track GL errors per operation. |
+| v1.1.1 | Iris tessellation fixes, thread-safe settings sync, multiplayer Lua reset support, GL failure isolation and consistent frame reports. |
+| **v1.1.2 (current)** | Lower render-thread overhead, runtime hook checks, Intel ICD diagnostics and experimental Alchemist rendering. |
 
 ### v1.2.x · Research
 
-**[A750 / A770](docs/ALCHEMIST_INVESTIGATION.md) (Alchemist, `igxehpgicd64.dll`).** Any workaround will apply only to Alchemist and leave B580 unchanged.
+**[A750 / A770](docs/ALCHEMIST_INVESTIGATION.md).** Confirm long-run stability and Modern surfaces on physical hardware. Check vehicle captures with `selected > 0`. If direct draws still miss surfaces, examine texture compression and array copies.
 
-- Find and fix the full-PC freeze near the first `FrameStream` wrap (`wraps=1`, about 10 seconds) without Stream Fix's memory growth. The cause is unknown.
-- Trace why `SurfacePass.gbuffer` samples are mostly empty before lighting and restore missing walls, floors and ceilings. Changing sun shadows didn't resolve the A750 issue.
-- Check car bodies in `VehiclePass` once a clean Viewpoint 0.1.7.2 capture shows `selected > 0`. Fix any confirmed rendering fault.
-
-**B580 (Battlemage).** Compare `Default` and `Vivid` pass times with Viewpoint's `GpuParts` profiler to locate Xe2 bottlenecks. No FPS gain has been measured.
+**B580 (Battlemage).** Compare `Default` and `Vivid` pass times with Viewpoint's `GpuParts` profiler.
 
 ### Future · Planned
 
@@ -177,8 +179,8 @@ powershell -NoProfile -File .\scripts\build.ps1 `
 lua tests/SettingsSyncSmoke.lua
 ```
 
-The build runs the [offline Java tests](tests/README.md), Viewpoint scanner and ZombieBuddy weaving checks, then writes `build/ArcFrame-1.1.1-42.23.0.zip`. The Lua check runs separately.
+The build runs the [offline Java tests](tests/README.md), Viewpoint scanner and ZombieBuddy weaving checks, then writes `build/ArcFrame-1.1.2-42.23.0.zip`. The Lua check runs separately.
 
 </details>
 
-ArcFrame by **fs0x1337**. Thanks to the players who supplied captures and driver details. This unofficial patch has no affiliation with Intel, The Indie Stone, Project Viewpoint or ZombieBuddy.
+Thanks to **Visok** for Arc A750 testing and Windows Event Log data, and to everyone who shared captures and driver details. This unofficial patch has no affiliation with Intel, The Indie Stone, Project Viewpoint or ZombieBuddy.

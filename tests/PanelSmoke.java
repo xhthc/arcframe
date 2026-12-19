@@ -22,6 +22,7 @@ public final class PanelSmoke {
     }
 
     public static void main(String[] args) throws Exception {
+        System.setProperty("arcframe.allowNonWindowsGl", "true");
         Path exports = Files.createDirectory(Path.of(System.getProperty("user.home"), "Zomboid"));
         List<Supplier<?>> patchStatusRows = new ArrayList<>();
         List<Supplier<?>> otherPatchesRows = new ArrayList<>();
@@ -89,9 +90,9 @@ public final class PanelSmoke {
         String prevSha = ArcBuildInfo.patchSha;
         try {
             ArcBuildInfo.patchSha = ArcBuildInfo.UNKNOWN;
-            expect(ArcDiagnostics.VERSION + " · unavailable", buildShaRows.getFirst());
+            expect(ArcDiagnostics.VERSION + " \u00b7 unavailable", buildShaRows.getFirst());
             ArcBuildInfo.patchSha = "5094c574ec906308dfdad8fbba67c63ba7dbbb2364f1647093fa43772082c485";
-            expect(ArcDiagnostics.VERSION + " · 5094c574ec90", buildShaRows.getFirst());
+            expect(ArcDiagnostics.VERSION + " \u00b7 5094c574ec90", buildShaRows.getFirst());
         } finally {
             ArcBuildInfo.patchSha = prevSha;
         }
@@ -151,7 +152,7 @@ public final class PanelSmoke {
                     + ArcDiagnostics.count(ArcDiagnostics.P_FRAMESTREAM_PUT) - 1L);
             conflictsField.set(null, "StreamFix");
             for (Supplier<?> row : otherPatchesRows) expect("WARNING: StreamFix", row);
-            for (Supplier<?> row : patchStatusRows) expect("ACTIVE · OK · B580 · Battlemage", row);
+            for (Supplier<?> row : patchStatusRows) expect("ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage", row);
         } finally {
             conflictsField.set(null, "");
             runtimeCurrent.set(null, prevRuntime);
@@ -194,6 +195,15 @@ public final class PanelSmoke {
         // Validate the real schema -> HostPage publication, queued dispatch and value refresh.
         var schema = viewpoint.addons.settings.SettingsSchema.parse(Files.readString(Path.of(args[0])));
         var names = schema.defs().stream().map(def -> def.name()).toList();
+        if (!schema.find("suppressWarning").label().contains("[Battlemage only]")) throw new AssertionError("warning label");
+        for (String key : List.of("alchemistPingPong", "alchemistGlassWaterGuard")) {
+            var def = schema.find(key);
+            if (def == null || !def.label().contains("[Alchemist only]") || !def.fallback().equals("true")
+                    || !def.apply().name().equals("RESTART")) throw new AssertionError(key);
+        }
+        if (schema.defs().stream().noneMatch(d -> d.name().equals("frameStreamPutBarrier") && d.lua()
+                && d.fallback().equals("true") && d.apply().name().equals("LIVE")))
+            throw new AssertionError("Expected a live, default-on FrameStream.put toggle visible to HostSettings.luaValue");
         if (names.contains("dumpReport")) throw new AssertionError("legacy command in current schema");
         var type = Class.forName("viewpoint.addons.settings.HostPage");
         var ctor = type.getDeclaredConstructors()[0];

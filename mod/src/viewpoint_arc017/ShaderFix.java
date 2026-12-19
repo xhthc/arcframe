@@ -22,7 +22,7 @@ public final class ShaderFix {
             + "        r2 += uPalettes[at + 2] * w;\n"
             + "      }";
 
-    // Note: never skip zero-scale bone matrices — ViewpointBloodFX collapses cut limbs via zeroed matrices.
+    // Never skip zero-scale bone matrices: ViewpointBloodFX collapses cut limbs via zeroed matrices.
     private static final String VERTEX_GUARD =
             "\n  if (isnan(gl_Position.x) || isinf(gl_Position.x) || isnan(gl_Position.y) || isinf(gl_Position.y)"
             + " || isnan(gl_Position.z) || isinf(gl_Position.z) || abs(gl_Position.x) > 100000.0"
@@ -173,6 +173,50 @@ public final class ShaderFix {
         if (guard>=0) observed(guard,ArcConfig.modelSkinFix,!source.contains(VERTEX_GUARD) && out.contains(VERTEX_GUARD),source.contains("isnan(gl_Position.x)"));
         if (file.equals("upscale_inputs.frag")) observed(5,ArcConfig.modelSkinFix,upscaleChanged,source.contains("isnan(fragDepth)"));
         return out;
+    }
+
+    public static String patchGlassWater(String source) {
+        // AheadPlan expands on a worker. Only the render thread may publish a new GPU probe.
+        if (!ArcGpu.isProbed()) {
+            if (Capture.currentContext() == 0L) return source;
+            ArcGpu.ensureProbed();
+            if (!ArcGpu.isProbed()) return source;
+        }
+        if (!ArcConfig.alchemistGlassWaterActive()) {
+            if (ArcGpu.isAlchemist() || ArcConfig.FORCE_ALCHEMIST) ArcDiagnostics.glassWaterStatus = "SKIPPED";
+            return source;
+        }
+
+        String merge = "        uint j = imageLoad(uLists, ivec2(b.x, b.y * SLOTS + int(s))).r - 1u;";
+        String wipe = "  int reach = int(ceil(d.size.x / WIPE_CELL));";
+        String append = "  glassTexels[at] = uint(t.x) | uint(t.y) << 16u;";
+        String trail = "  uint at = uint(from + count - ring) + atomicAdd(taken[total + region], 1u) % uint(ring);";
+        String text = source == null ? "" : source.replace("\r\n", "\n");
+        for (String anchor : new String[]{merge, wipe, append, trail,
+                merge + "\n        if (j == i) continue;\n        Drop o = drops[j];",
+                "          atomicAdd(taken[j], units(d.size.x));", wipe + "\n  for (int dy = -reach; dy <= reach; dy++) {",
+                "  uint at = atomicAdd(glassCount, 1u);\n" + append, "  if (ring == 0) return;\n" + trail}) {
+            int at = text.indexOf(anchor);
+            if (at < 0 || text.lastIndexOf(anchor) != at) {
+                ArcDiagnostics.glassWaterStatus = "SKIPPED";
+                return source;
+            }
+        }
+        String fixed = text.replace(merge,
+                "        uint raw = imageLoad(uLists, ivec2(b.x, b.y * SLOTS + int(s))).r;\n"
+              + "        if (raw == 0u) continue;\n"
+              + "        uint j = raw - 1u;\n"
+              + "        if (j >= uint(drops.length())) continue;\n"
+              + "        if (j >= uint(taken.length())) continue;")
+            .replace(wipe, "  float cells = ceil(d.size.x / WIPE_CELL);\n"
+              + "  if (isnan(cells) || isinf(cells)) return;\n"
+              + "  int reach = int(clamp(cells, 0.0, 32.0));")
+            .replace(append, "  if (at < uint(glassTexels.length())) " + append.trim() + "\n"
+              + "  else atomicMin(glassCount, uint(glassTexels.length()));")
+            .replace(trail, "  if (ring < 0 || uint(total + region) >= uint(taken.length())) return;\n" + trail + "\n"
+              + "  if (at >= uint(drops.length()) || at >= uint(taken.length())) return;");
+        ArcDiagnostics.glassWaterStatus = "APPLIED";
+        return fixed;
     }
 
     public static String patchTessellation(String source, int patchId) {

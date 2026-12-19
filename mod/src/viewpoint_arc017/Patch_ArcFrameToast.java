@@ -63,7 +63,7 @@ public final class Patch_ArcFrameToast {
                 until = now + 4000;
             }
             text = "ArcFrame  |  " + line;
-            boolean ok = line.startsWith("ACTIVE · OK"), inactive = line.startsWith("INACTIVE ");
+            boolean ok = line.startsWith("ACTIVE \u00b7 OK"), inactive = line.startsWith("INACTIVE ");
             red = ok ? 0.38 : 1;
             green = ok ? 0.96 : inactive ? 0.39 : 0.81;
             blue = ok ? 0.55 : inactive ? 0.39 : 0.25;

@@ -29,7 +29,9 @@ public final class ArcFixAddon implements Addon {
 
             tab(page, "Barriers & Sync", "Ring Buffer")
                 .setting("frameStreamSync")
+                .setting("frameStreamPutBarrier")
                 .setting("ringSizeMiB")
+                .setting("alchemistPingPong")
                 .setting("disableFrameBetween")
                 .section("Shadows & Lamps")
                 .setting("shadowBarriers")
@@ -43,7 +45,8 @@ public final class ArcFixAddon implements Addon {
             tab(page, "Shaders", "GLSL Fixes (applied on shader load / pack switch)")
                 .setting("epipolarFix")
                 .setting("tessellationFix")
-                .setting("modelSkinFix");
+                .setting("modelSkinFix")
+                .setting("alchemistGlassWaterGuard");
 
             tab(page, "Diagnostics", "Debug Telemetry & Bug Reports")
                 .value("Build SHA", () -> ArcBridge.gpuValue("buildSha"))

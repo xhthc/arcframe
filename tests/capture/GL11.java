@@ -7,6 +7,7 @@ import java.util.*;
 public class GL11 {
     public static final Map<Integer,Integer> state = new HashMap<>(), selection = new HashMap<>();
     public static final List<String> calls = new ArrayList<>();
+    public static String renderer = "Intel Arc B580";
     public static int reads, changed, failAt, samples, incomplete, badLayer, badTexture, failure, error;
     public static Runnable whileReading;
     public static void reset() {
@@ -18,6 +19,14 @@ public class GL11 {
         changed = 9;
         whileReading = null;
     }
+    public static String glGetString(int p) {
+        return switch (p) {
+            case 0x1F00 -> "Intel";
+            case 0x1F01 -> renderer;
+            case 0x1F02 -> "4.6";
+            default -> throw new AssertionError(p);
+        };
+    }
     public static int glGetInteger(int p) {
         calls.add("get:" + p);
         if (failure==4 && p==0xD03) throw new IllegalStateException("pack query");
@@ -25,8 +34,8 @@ public class GL11 {
             case 0xC02 -> selection.get(state.get(0x8CAA));
             case 0x80A9 -> samples;
             case 0x90DF -> 256;
-            case 0x8F43 -> 1303;
-            case 0x85B5,0x8895,0x8B8D -> 10;
+            case 0x8F43 -> state.getOrDefault(p,1303);
+            case 0x85B5,0x8895,0x8B8D -> state.getOrDefault(p,10);
             case 0x8B4D -> 192;
             case 0x90DD -> 32;
             case 0xB74 -> 0x201;

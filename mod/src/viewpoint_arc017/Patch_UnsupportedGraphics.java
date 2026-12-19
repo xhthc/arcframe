@@ -8,7 +8,7 @@ import java.util.Locale;
 public final class Patch_UnsupportedGraphics {
     @Patch.OnExit
     public static void exit(@Advice.Return(readOnly = false) String returned) {
-        if (!ArcConfig.isEnabled() || !ArcConfig.suppressWarning || returned == null) {
+        if (!ArcConfig.suppressWarning || returned == null || !ArcGpu.isBattlemage() || !ArcConfig.glActive()) {
             return;
         }
         String low = returned.toLowerCase(Locale.ROOT);

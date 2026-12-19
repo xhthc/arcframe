@@ -2,6 +2,8 @@ package viewpoint_arc017;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.util.ConcurrentModificationException;
 import java.util.List;
@@ -30,7 +32,7 @@ public final class PatchStatusSmoke {
                      "carLampBarriers", "skyCloudBarriers", "worldBarriers", "postBarriers",
                      "computeBarriers", "disableFrameBetween", "epipolarFix", "tessellationFix",
                      "modelSkinFix" -> Boolean.TRUE;
-                case "suppressWarning", "debugLog", "dumpReport" -> Boolean.FALSE;
+                case "suppressWarning", "debugLog", "dumpReport", "frameStreamPutBarrier" -> Boolean.FALSE;
                 case "ringSizeMiB" -> fakeRingSize;
                 case "debugIntervalSec" -> 15.0;
                 case "debugScope" -> "all";
@@ -69,11 +71,11 @@ public final class PatchStatusSmoke {
     }
 
     private static void testBuildSha() {
-        expect("1.1.1 · 5094c574ec90",
+        expect("1.1.2 \u00b7 5094c574ec90",
                 ArcBridge.buildSha(ArcDiagnostics.VERSION, "5094c574ec906308dfdad8fbba67c63ba7dbbb2364f1647093fa43772082c485"));
-        expect("1.1.1 · unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.UNKNOWN));
-        expect("1.1.1 · unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, null));
-        expect("1.1.1 · unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, "short"));
+        expect("1.1.2 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.UNKNOWN));
+        expect("1.1.2 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, null));
+        expect("1.1.2 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, "short"));
     }
 
     private static void testPollAddonSettingsCme() throws Exception {
@@ -113,6 +115,7 @@ public final class PatchStatusSmoke {
         boolean prevSuppressWarning = ArcConfig.suppressWarning;
         boolean prevCorpseNpeFix = ArcConfig.corpseNpeFix;
         boolean prevFrameStreamSync = ArcConfig.frameStreamSync;
+        boolean prevPut = ArcConfig.frameStreamPutBarrier;
         int prevRing = ArcConfig.ringSizeMiB;
         boolean prevShadowBarriers = ArcConfig.shadowBarriers;
         boolean prevCarLampBarriers = ArcConfig.carLampBarriers;
@@ -133,13 +136,13 @@ public final class PatchStatusSmoke {
             lookupFailed.setBoolean(null, false);
             linked.setBoolean(null, false);
             pollFailures.setInt(null, 0);
-            mCurrent.set(null, PatchStatusSmoke.class.getMethod("fakeCurrent"));
-            fLoader.set(null, field(FakeSys.class, "loader"));
-            var settingsMethod = FakeLoader.class.getDeclaredMethod("settings");
-            settingsMethod.setAccessible(true);
-            mSettings.set(null, settingsMethod);
-            fVisible.set(null, field(FakeHub.class, "visible"));
-            mLuaValue.set(null, FakeHost.class.getMethod("luaValue", String.class));
+            var lookup = MethodHandles.lookup();
+            mCurrent.set(null, lookup.unreflect(PatchStatusSmoke.class.getMethod("fakeCurrent")));
+            fLoader.set(null, lookup.unreflectGetter(field(FakeSys.class, "loader")));
+            mSettings.set(null, lookup.unreflect(FakeLoader.class.getDeclaredMethod("settings")));
+            fVisible.set(null, lookup.unreflectGetter(field(FakeHub.class, "visible")));
+            mLuaValue.set(null, lookup.unreflect(FakeHost.class.getMethod("luaValue", String.class))
+                    .asType(MethodType.methodType(Object.class, Object.class, String.class)));
 
             // 1. Mid-poll ConcurrentModificationException on ringSizeMiB must leave earlier settings and addonLinked untouched.
             ArcConfig.enabled = false;
@@ -152,7 +155,8 @@ public final class PatchStatusSmoke {
             ArcBridge.pollAddonSettings();
             if (lookupFailed.getBoolean(null)) throw new AssertionError("CME permanently disabled Direct AddonSystem sync");
             if (ArcBridge.addonSyncOk()) throw new AssertionError("CME must not mark addonLinked=true");
-            if (ArcConfig.enabled || !ArcConfig.suppressWarning || ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 256) {
+            if (ArcConfig.enabled || !ArcConfig.suppressWarning || ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 256
+                    || ArcConfig.frameStreamPutBarrier != prevPut) {
                 throw new AssertionError("Mid-poll CME partially mutated ArcConfig");
             }
 
@@ -162,7 +166,7 @@ public final class PatchStatusSmoke {
             ArcBridge.pollAddonSettings();
             if (lookupFailed.getBoolean(null) || !ArcBridge.addonSyncOk()
                     || !ArcConfig.enabled || ArcConfig.suppressWarning
-                    || !ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 320) {
+                    || !ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 320 || ArcConfig.frameStreamPutBarrier) {
                 throw new AssertionError("Direct AddonSystem sync failed to recover after CME");
             }
 
@@ -233,6 +237,7 @@ public final class PatchStatusSmoke {
             ArcConfig.suppressWarning = prevSuppressWarning;
             ArcConfig.corpseNpeFix = prevCorpseNpeFix;
             ArcConfig.frameStreamSync = prevFrameStreamSync;
+            ArcConfig.frameStreamPutBarrier = prevPut;
             ArcConfig.ringSizeMiB = prevRing;
             ArcConfig.shadowBarriers = prevShadowBarriers;
             ArcConfig.carLampBarriers = prevCarLampBarriers;
@@ -293,15 +298,15 @@ public final class PatchStatusSmoke {
             telemetryCheckedAt.setLong(null, System.nanoTime());
             telemetryWasIn3D.setBoolean(null, true);
             Patch_ArcFrameToast.update(1000L, true, true, () -> ArcBridge.status(supported, true, B, true, false, ""));
-            expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
+            expect("ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
             // Leaving 3D while View.enabled is still true (player == null) must reset both hook baseline and conflict tracking.
             Patch_ArcFrameToast.update(1500L, false, true, () -> ArcBridge.status(supported, true, B, true, false, ""));
-            expect("WAITING 3D · no hook yet", ArcBridge.status(supported, true, B, true, false, ""));
+            expect("WAITING 3D \u00b7 no hook yet", ArcBridge.status(supported, true, B, true, false, ""));
             if (GpuTelemetry.conflictNames(true) != null) {
                 throw new AssertionError("Leaving 3D via toast did not reset conflict tracking");
             }
             ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
-            expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
+            expect("ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
         } finally {
             ArcConfig.enabled = prevEnabled;
             ArcConfig.intelOnly = prevIntelOnly;
@@ -367,70 +372,147 @@ public final class PatchStatusSmoke {
         }
     }
 
+    private static void warningAndTiming() throws Exception {
+        var current = field(Class.forName("viewpoint_arc017.ArcCompatibility$Runtime"), "current");
+        current.set(null, CANDIDATE_42_23_0172);
+        Field adapter = field(ArcGpu.class, "adapter"), probed = field(ArcGpu.class, "probed");
+        ArcConfig.suppressWarning = true;
+        adapter.set(null, B);
+        probed.setBoolean(null, false);
+        Patch_UnsupportedGraphics.exit("Viewpoint does not support Intel Arc graphics cards.");
+        if (ArcDiagnostics.count(ArcDiagnostics.P_UNSUPPORTED_GPU) != 0) throw new AssertionError("unprobed warning");
+        for (String name : List.of("Arc A750", "Arc A770", "Arc B999", "Arc Graphics", "Arc B390", "Arc B570", "Arc B580", "Arc 140V")) {
+            adapter.set(null, ArcGpu.identify("Intel", name));
+            probed.setBoolean(null, true);
+            long before = ArcDiagnostics.count(ArcDiagnostics.P_UNSUPPORTED_GPU);
+            Patch_UnsupportedGraphics.exit("Viewpoint does not support Intel Arc graphics cards.");
+            Patch_UnsupportedGraphics.exit("Viewpoint does not support the graphics of macOS.");
+            boolean hide = List.of("Arc B570", "Arc B580", "Arc 140V").contains(name);
+            if (ArcDiagnostics.count(ArcDiagnostics.P_UNSUPPORTED_GPU) != before + (hide ? 1 : 0))
+                throw new AssertionError("warning gate: " + name);
+        }
+        ArcConfig.suppressWarning = false;
+        long before = ArcDiagnostics.count(ArcDiagnostics.P_UNSUPPORTED_GPU);
+        Patch_UnsupportedGraphics.exit("Viewpoint does not support Intel Arc graphics cards.");
+        if (ArcDiagnostics.count(ArcDiagnostics.P_UNSUPPORTED_GPU) != before) throw new AssertionError("opt-in warning");
+        var stamp = field(ArcDiagnostics.class, "phaseStartedNs");
+        ArcConfig.debugLog = true;
+        ArcDiagnostics.phase("debug");
+        if (stamp.getLong(null) == 0) throw new AssertionError("debug timing");
+        ArcConfig.debugLog = false;
+        ArcDiagnostics.phase("idle");
+        if (stamp.getLong(null) != 0) throw new AssertionError("stale phase timing");
+        Capture.captureArmed = true;
+        ArcDiagnostics.phase("capture");
+        Capture.captureArmed = false;
+        if (stamp.getLong(null) == 0) throw new AssertionError("capture timing");
+    }
+
+    private static void frameBetween() throws Exception {
+        field(ArcGpu.class, "adapter").set(null, B);
+        field(ArcGpu.class, "probed").setBoolean(null, true);
+        var safe = field(ArcConfig.class, "safeAtBoot");
+        safe.setBoolean(null, true);
+        ArcBridge.setDisableFrameBetween(false);
+        ArcBridge.setGeneral(false, true, false, true);
+        if (ArcConfig.arcSafe() || ArcConfig.frameBetweenBlocked()) throw new AssertionError("disabled ArcSafe");
+        ArcBridge.setGeneral(true, true, false, true);
+        if (!ArcConfig.arcSafe() || !ArcConfig.frameBetweenBlocked()) throw new AssertionError("lost boot ArcSafe");
+        safe.setBoolean(null, false);
+        ArcBridge.setDisableFrameBetween(false);
+        if (ArcConfig.frameBetweenBlocked()) throw new AssertionError("disabled FrameBetween guard");
+        ArcBridge.setDisableFrameBetween(true);
+        if (!ArcConfig.frameBetweenBlocked()) throw new AssertionError("Arc guard");
+        field(ArcGpu.class, "adapter").set(null, OTHER);
+        ArcBridge.setGeneral(true, true, false, true);
+        if (ArcConfig.frameBetweenBlocked()) throw new AssertionError("non-Arc guard");
+        ArcBridge.setGeneral(true, false, false, true);
+        if (!ArcConfig.frameBetweenBlocked()) throw new AssertionError("intelOnly override");
+        ArcBridge.setGeneral(false, false, false, true);
+        if (ArcConfig.frameBetweenBlocked()) throw new AssertionError("disabled guard");
+        System.out.println("PASS: ArcSafe boot gate, enabled, intelOnly and FrameBetween settings");
+    }
+
+    private static void sharedCounters() throws InterruptedException {
+        int[] ids = {ArcDiagnostics.P_SHADER_EPIPOLAR, ArcDiagnostics.P_BAKED_POSES_SKINNED,
+                ArcDiagnostics.P_CORPSE_NPE, ArcDiagnostics.P_FRAME_BETWEEN_FRAME, ArcDiagnostics.P_FRAME_BETWEEN_TAKEN};
+        Runnable record = () -> {
+            for (int i = 0; i < 10_000; i++) for (int id : ids) ArcDiagnostics.hit(id);
+        };
+        Thread other = Thread.ofPlatform().start(record);
+        record.run();
+        other.join();
+        for (int id : ids) if (ArcDiagnostics.count(id) != 20_000) throw new AssertionError(ArcDiagnostics.NAMES[id]);
+    }
+
     public static void main(String[] args) throws Exception {
+        System.setProperty("arcframe.allowNonWindowsGl", "true");
         ArcConfig.enabled = true;
         ArcConfig.intelOnly = true;
         ArcConfig.frameStreamSync = true;
         var supported = CANDIDATE_42_23_0172;
-        expect("INACTIVE · PZ version unsupported", ArcBridge.status(GAME_UNSUPPORTED, false, null, false, false, null));
-        expect("INACTIVE · PZ version unavailable", ArcBridge.status(VERSION_UNAVAILABLE, false, null, false, false, null));
-        expect("INACTIVE · Viewpoint SHA mismatch", ArcBridge.status(VIEWPOINT_UNSUPPORTED, false, null, false, false, null));
-        expect("INACTIVE · Viewpoint SHA unavailable", ArcBridge.status(ArcCompatibility.check(42, 23, 0, ArcBuildInfo.UNKNOWN), false, null, false, false, null));
+        expect("INACTIVE \u00b7 PZ version unsupported", ArcBridge.status(GAME_UNSUPPORTED, false, null, false, false, null));
+        expect("INACTIVE \u00b7 PZ version unavailable", ArcBridge.status(VERSION_UNAVAILABLE, false, null, false, false, null));
+        expect("INACTIVE \u00b7 Viewpoint SHA mismatch", ArcBridge.status(VIEWPOINT_UNSUPPORTED, false, null, false, false, null));
+        expect("INACTIVE \u00b7 Viewpoint SHA unavailable", ArcBridge.status(ArcCompatibility.check(42, 23, 0, ArcBuildInfo.UNKNOWN), false, null, false, false, null));
         expect("WAITING 3D", ArcBridge.status(supported, false, null, false, false, ""));
         ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_WRITE);
-        expect("WAITING 3D · no hook yet", ArcBridge.status(supported, true, A, true, false, ""));
+        expect("WAITING 3D \u00b7 no hook yet", ArcBridge.status(supported, true, A, true, false, ""));
         ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_PUT);
-        expect("WAITING 3D · GPU probe", ArcBridge.status(supported, true, null, true, false, ""));
-        expect("WAITING 3D · GPU probe", ArcBridge.status(supported, true, UNKNOWN, true, false, ""));
-        expect("WAITING 3D · FrameStream layout", ArcBridge.status(supported, true, A, false, false, ""));
-        expect("ACTIVE · OK · A750 · Alchemist", ArcBridge.status(supported, true, A, true, false, null));
+        expect("WAITING 3D \u00b7 GPU probe", ArcBridge.status(supported, true, null, true, false, ""));
+        expect("WAITING 3D \u00b7 GPU probe", ArcBridge.status(supported, true, UNKNOWN, true, false, ""));
+        expect("WAITING 3D \u00b7 FrameStream layout", ArcBridge.status(supported, true, A, false, false, ""));
+        expect("EXPERIMENTAL \u00b7 A750 \u00b7 Alchemist", ArcBridge.status(supported, true, A, true, false, null));
         expect("Not checked", ArcBridge.otherPatches(null));
         expect("None detected", ArcBridge.otherPatches(""));
         expect("WARNING: StreamFix", ArcBridge.otherPatches("StreamFix"));
         expect("WARNING: ArcPatch + StreamFix", ArcBridge.otherPatches("ArcPatch + StreamFix"));
         for (String code : new String[]{"A310", "A380", "A580", "A750", "A770"}) {
             var gpu = ArcGpu.identify("Intel", "Intel(R) Arc(TM) " + code + " Graphics");
-            expect("ACTIVE · OK · " + code + " · Alchemist", ArcBridge.status(supported, true, gpu, true, false, ""));
+            expect("EXPERIMENTAL \u00b7 " + code + " \u00b7 Alchemist", ArcBridge.status(supported, true, gpu, true, false, ""));
         }
-        expect("ACTIVE · OK · B390 · Integrated Xe3", ArcBridge.status(supported, true, ArcGpu.identify("Intel", "Arc B390"), true, false, ""));
+        expect("ACTIVE \u00b7 OK \u00b7 B390 \u00b7 Integrated Xe3", ArcBridge.status(supported, true, ArcGpu.identify("Intel", "Arc B390"), true, false, ""));
         for (String name : new String[]{"Intel(R) Arc(TM) Graphics", "Arc A780", "Arc A750 B580"}) {
-            expect("ACTIVE · Arc (series unknown)", ArcBridge.status(supported, true, ArcGpu.identify("Intel", name), true, false, ""));
+            expect("ACTIVE \u00b7 Arc (series unknown)", ArcBridge.status(supported, true, ArcGpu.identify("Intel", name), true, false, ""));
         }
-        expect("BYPASSED (GL) · intelOnly: non-Arc", ArcBridge.status(supported, true, OTHER, true, false, "StreamFix"));
+        expect("BYPASSED (GL) \u00b7 intelOnly: non-Arc", ArcBridge.status(supported, true, OTHER, true, false, "StreamFix"));
         ArcConfig.intelOnly = false;
-        expect("ACTIVE · Non-Arc", ArcBridge.status(supported, true, OTHER, true, false, ""));
+        expect("ACTIVE \u00b7 Non-Arc", ArcBridge.status(supported, true, OTHER, true, false, ""));
         ArcConfig.intelOnly = true;
-        expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, "ArcPatch + StreamFix"));
+        expect("ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage", ArcBridge.status(supported, true, B, true, false, "ArcPatch + StreamFix"));
         expect("WAITING 3D", ArcBridge.status(supported, false, null, false, false, "StreamFix"));
-        expect("WAITING 3D · no hook yet", ArcBridge.status(supported, true, B, true, false, "ArcPatch + StreamFix"));
+        expect("WAITING 3D \u00b7 no hook yet", ArcBridge.status(supported, true, B, true, false, "ArcPatch + StreamFix"));
         ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
-        expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, "ArcPatch + StreamFix"));
-        expect("INACTIVE · FrameStream layout failed", ArcBridge.status(supported, true, B, true, true, "StreamFix"));
+        expect("ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage", ArcBridge.status(supported, true, B, true, false, "ArcPatch + StreamFix"));
+        expect("INACTIVE \u00b7 FrameStream layout failed", ArcBridge.status(supported, true, B, true, true, "StreamFix"));
         ArcConfig.enabled = false;
-        expect("INACTIVE · enabled=false", ArcBridge.status(supported, true, B, true, false, "ArcPatch"));
+        expect("INACTIVE \u00b7 enabled=false", ArcBridge.status(supported, true, B, true, false, "ArcPatch"));
         ArcConfig.enabled = true;
         expect("WAITING 3D", ArcBridge.status(supported, false, B, true, false, ""));
-        expect("WAITING 3D · no hook yet", ArcBridge.status(supported, true, B, true, false, ""));
+        expect("WAITING 3D \u00b7 no hook yet", ArcBridge.status(supported, true, B, true, false, ""));
         ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
-        expect("ACTIVE · OK · B580 · Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
+        expect("ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage", ArcBridge.status(supported, true, B, true, false, ""));
         int savedFailures = ArcConfig.failedGroups();
         Field baseline = field(ArcBridge.class, "hitsBeforeView");
         long savedBaseline = baseline.getLong(null);
         try {
             ArcConfig.disableGroup(ArcConfig.GRP_WORLD, new IllegalStateException("glMemoryBarrier"));
-            expect("DEGRADED · world barriers failed", ArcBridge.status(supported, true, B, true, false, ""));
+            expect("DEGRADED \u00b7 world barriers failed", ArcBridge.status(supported, true, B, true, false, ""));
             ArcConfig.disableGroup(ArcConfig.GRP_FRAMESTREAM, new IllegalStateException("glFenceSync"));
-            expect("INACTIVE · FrameStream failed", ArcBridge.status(supported, true, B, true, false, ""));
+            expect("INACTIVE \u00b7 FrameStream failed", ArcBridge.status(supported, true, B, true, false, ""));
         } finally {
             field(ArcConfig.class, "failedGroups").setInt(null, savedFailures);
             baseline.setLong(null, savedBaseline);
         }
         ArcConfig.frameStreamSync = false;
-        expect("BYPASSED · FrameStream sync off", ArcBridge.status(supported, true, B, true, false, "StreamFix"));
+        expect("BYPASSED \u00b7 FrameStream sync off", ArcBridge.status(supported, true, B, true, false, "StreamFix"));
         testBuildSha();
         testPollAddonSettingsCme();
         testToastExitResetsBaselineWhileViewEnabled();
         testCaptureCompleteness();
+        warningAndTiming();
+        sharedCounters();
+        frameBetween();
         System.out.println("PASS: Patch status / Other patches separation, Build SHA, SettingsHub.visible sync + backoff recovery, Toast baseline reset, and Capture Completeness");
     }
 }

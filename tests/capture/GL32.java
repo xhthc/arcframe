@@ -17,7 +17,7 @@ public class GL32 extends GL11 {
         return switch(p) {
             case 0x90D4 -> 4294967296L;
             case 0x90D5 -> failure==3 ? 24479 : 24480;
-            case 0x82D7 -> failure==3 ? 0 : 4295016448L;
+            case 0x82D7 -> failure==3 || state.containsKey(0x8F4F) ? 0 : 4295016448L;
             default -> throw new AssertionError();
         };
     }

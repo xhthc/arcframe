@@ -3,6 +3,7 @@ package viewpoint_arc017;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Locale;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.EXTMemoryObject;
@@ -35,10 +36,12 @@ public final class ArcGpu {
             });
         }
 
-        private String withModel(String series) { return model.isEmpty() ? series : model + " · " + series; }
+        private String withModel(String series) { return model.isEmpty() ? series : model + " \u00b7 " + series; }
     }
 
     private static final Pattern ARC_BRAND = Pattern.compile("\\bARC\\b");
+    private static final Pattern DG2 = Pattern.compile("\\bDG2\\b");
+    private static final Pattern BMG = Pattern.compile("\\bBMG\\s+G21\\b");
     private static final Pattern MODEL = Pattern.compile("\\b([AB]\\d{2,3}[A-Z]?|1[34]0[VT])\\b(?:\\s+(LP|SUPER)\\b)?");
     private static volatile boolean probed;
     private static volatile Adapter adapter = new Adapter(Family.UNKNOWN, "");
@@ -55,8 +58,11 @@ public final class ArcGpu {
     static Adapter identify(String vendor, String renderer) {
         if (vendor == null || renderer == null) return new Adapter(Family.UNKNOWN, "");
         String name = renderer.toUpperCase(Locale.ROOT);
-        boolean a = name.contains("ALCHEMIST"), b = name.contains("BATTLEMAGE");
-        if (!vendor.toLowerCase(Locale.ROOT).contains("intel") || (!ARC_BRAND.matcher(name).find() && !a && !b)) {
+        boolean a = name.contains("ALCHEMIST") || DG2.matcher(name).find();
+        boolean b = name.contains("BATTLEMAGE") || BMG.matcher(name).find();
+        String maker = vendor.toUpperCase(Locale.ROOT);
+        boolean intel = maker.contains("INTEL") || (maker.startsWith("MESA") && (name.contains("INTEL") || a || b));
+        if (!intel || (!ARC_BRAND.matcher(name).find() && !a && !b)) {
             return new Adapter(Family.OTHER, "");
         }
         var match = MODEL.matcher(name);
@@ -91,7 +97,7 @@ public final class ArcGpu {
 
     // Snapshot getters never try to acquire a GL context from a UI/diagnostics thread.
     public static boolean isAlchemist() { return adapter.family == Family.A; }
-    public static boolean isBattlemage() { return adapter.family == Family.B; }
+    public static boolean isBattlemage() { return probed && (adapter.family == Family.B || adapter.family == Family.XE2); }
     public static String family() { return adapter.label(); }
     static Adapter detected() { return isProbed() ? adapter : null; }
     static long luid() { return luid; }
@@ -130,12 +136,33 @@ public final class ArcGpu {
             adapter = identify(v, r);
             readDetails();
             probed = true;
-            System.out.println("[ArcFrame] GPU detected: " + renderer + " | vendor=" + vendor + " | family=" + family()
+            ArcConfig.refreshFrameBetweenBlocked();
+            String description = "[ArcFrame] GPU detected: " + renderer + " | vendor=" + vendor + " | family=" + family()
                     + " | GL=" + glVersion + " | texUnits=" + maxFragUnits + "/" + maxCombinedUnits
                     + " | " + limits + " | GL LUID=" + (luid == 0 ? "N/A" : "0x" + Long.toHexString(luid))
-                    + " | IntelArc=" + isIntelArc() + " | GL fixes=" + ArcConfig.glActive());
+                    + " | IntelArc=" + isIntelArc() + " | GL fixes=" + ArcConfig.glActive();
+            ArcDiagnostics.IO.execute(() -> System.out.println(description + " | Intel OpenGL ICD: " + icd()));
         } catch (Throwable ignored) {
             // GL context not current yet
+        }
+    }
+
+    // Both callers run on the diagnostics worker, after a current GL context loaded the ICD.
+    static String icd() {
+        if (!probed || !ArcConfig.WINDOWS) return "n/a";
+        return intelIcd(vendor, adapter, () -> Icd.VALUE);
+    }
+
+    static String intelIcd(String vendor, Adapter gpu, Supplier<String> lookup) {
+        return gpu.family.isArc() || vendor.toUpperCase(Locale.ROOT).contains("INTEL") ? lookup.get() : "n/a";
+    }
+
+    private static final class Icd {
+        static final String VALUE = detect();
+
+        private static String detect() {
+            try { return WindowsGpu.loadedIcd(); }
+            catch (RuntimeException | LinkageError unavailable) { return "n/a"; }
         }
     }
 
