@@ -3,20 +3,29 @@
 **English** · [Русский](ALCHEMIST_INVESTIGATION.ru.md) · [Back to README](../README.md)
 
 > [!WARNING]
-> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use existing evidence. The automatic Alchemist path in 1.1.2 remains **EXPERIMENTAL**. Physical A580 and A770 verification is pending.
+> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use the logs you already have. ArcFrame 1.1.2 enables the Alchemist fixes automatically on Windows. They remain **EXPERIMENTAL**. Tests on physical A580 and A770 cards are still pending.
 
 ## Post-release testing: Arc A750
 
-**[LIVE-VERIFIED] Physical A750, published ArcFrame 1.1.2** (`3def7141979a`), `igxehpgicd64.dll 32.0.101.9261`, Modern graphics, 4K XeSS. These results cover the A750 only.
+[LIVE-VERIFIED] The physical A750 ran the released ArcFrame 1.1.2 (`3def7141979a`) with `igxehpgicd64.dll 32.0.101.9261`, Modern graphics and 4K XeSS. The launcher skipped `ProjectZomboid64.json`, so every run used `direct`. We have no physical A750 result for `dedicated_bo` yet.
 
-- **Stability.** No crashes or hard-locks in the tested sessions. The longest ran for 24 min / 57,869 frames with 8 mods, about 17,000 3D models, rain and snow. Another session lasted 16 min / 39,210 frames and recorded 38 ping-pong rotations (2x128 MiB), `maxWait=0.00 ms`, `Ring Wraps=0`, `glFinish=0/0` and steady VRAM use of 3.0-3.7 GiB.
-- **Modern rendering.** The bypass ran at 5/5 sites (`mesh`, `slots`, `models`, `packs`, `shells`). Two runs recorded 57.5M and 30.6M direct draws. The 17 3D packs (9,343 models) accounted for 4.14M `packs` draws. `glass_water.comp` was `APPLIED`, `glError=0x0`, `disabled=none`. G-buffer coverage: 9/9. Walls, floors, furniture, vehicles and 3D packs rendered correctly with `textureCompression=true`, at about 54-60 FPS in the tested 4K XeSS scenes.
-- **Vehicles up close.** Standing next to a vehicle dropped the A750 to **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The slowdown scales with the vehicle's screen coverage independently of chunk baking. At the same position the B580 held 96 FPS with no drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). Profiling with `127.0.0.1:7381/summary` and Viewpoint toggles is ongoing to identify the A750 GPU pass responsible.
-- **8 GB VRAM.** At 4K with 17 packs, usage reached 7.01 / 8.10 GiB and peaked at 7.38 GiB. FPS can dip briefly when crossing chunk boundaries triggers 19x19 wall and floor baking.
-- **Draw mode.** The launcher bypassed `ProjectZomboid64.json`. All A750 runs used the default `direct`; `dedicated_bo` remains unverified on physical A750 hardware.
-- **Loading.** `WARNING: 0 hits: FrameBetween.frame` can appear before entering 3D. This temporary warning is harmless when it clears to `OK` in-game, as it did here.
+No session crashed or locked up the PC. The longest ran for 24 min / 57,869 frames with 8 mods, about 17,000 3D models, rain and snow. Another run lasted 16 min / 39,210 frames. The buffers rotated 38 times (ping-pong, 2x128 MiB) and VRAM stayed at 3.0-3.7 GiB. The report showed `maxWait=0.00 ms`, `Ring Wraps=0` and `glFinish=0/0`.
 
-Thanks to **Visok** for live testing 1.1.2 on a physical Arc A750, validating Modern graphics and 3D model packs, sharing diagnostic reports and Windows Event Logs, and documenting the vehicle slowdown and VRAM pressure.
+| Check | A750 result |
+|---|---|
+| Direct draws | 5/5 sites: `mesh`, `slots`, `models`, `packs`, `shells`. Two runs logged 57.5M and 30.6M direct draws. |
+| 3D packs | 4.14M `packs` draws across 17 packs (9,343 models). |
+| Shader and GL status | `glass_water.comp=APPLIED`, `glError=0x0`, `disabled=none`. |
+| Modern graphics | 9/9 G-buffer samples. Walls, floors, furniture, vehicles and 3D packs rendered correctly with `textureCompression=true`. The tested scenes ran at about 54-60 FPS. |
+| Loading | `WARNING: 0 hits: FrameBetween.frame` appeared before 3D and cleared to `OK` in-game. This temporary warning was harmless. |
+
+**Vehicle slowdown.** Standing next to a vehicle cut the A750 to **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The slowdown grew with the area the vehicle covered on screen, independently of chunk baking. At the same spot the B580 held 96 FPS without a drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). We're comparing `127.0.0.1:7381/summary` readings as we toggle Viewpoint settings to isolate the GPU pass on the A750.
+
+**VRAM pressure.** At 4K with 17 packs, the 8 GB A750 used 7.01 / 8.10 GiB, with a peak of 7.38 GiB. At chunk boundaries, baking walls and floors in a 19x19 area can cause brief FPS dips.
+
+Thanks to **Visok** for running 1.1.2 on his Arc A750 and checking Modern graphics and 3D model packs in-game. He sent diagnostic reports and Windows Event Logs and measured both the vehicle slowdown and VRAM pressure.
+
+**B580 baseline.** Across 9.5 hours and 667,295 frames, 811/811 wrap waits completed with `glFinish=0/0`. At native 1080p, `Upscaler = Off` with `SMAA T2x` avoided the XeSS fence wait. The reported gain was +20-25 FPS depending on the scene. The long run used about 300 MiB less VRAM.
 
 ## 2026-12-19 · ArcFrame 1.1.2: what changed
 
@@ -24,7 +33,7 @@ Thanks to **Visok** for live testing 1.1.2 on a physical Arc A750, validating Mo
 
 - [VERIFIED] **Earlier A750 hang.** The Windows Event Log corroborates the forced shutdown: `Kernel-Power 41`, `Bugcheck=0x0`, zero `Display 4101` TDR events. [TESTER-CLAIM] The entire PC stopped responding. This is consistent with a hang below the TDR recovery path; the events alone cannot identify the failing GPU command.
 - [LOG-VERIFIED] **Pre-release experiment.** Avoiding `FrameStream` wrap and guarding `glass_water.comp` together prevented the previous 10-second lock in a 20-minute A750 run: about 23,800 frames and 50+ rotations. The run did not isolate the two changes. [TESTER-CLAIM] With a fresh 256 MiB allocation per rotation, FPS deteriorated after about 10 minutes under WDDM.
-- [VERIFIED] **Memory use.** [AlchemistFrameStream](../mod/src/viewpoint_arc017/AlchemistFrameStream.java) now switches between two fenced slots (2 × 128 MiB by default) at 75% capacity in `frameStarted()`. The pool eliminates repeated allocations on steady-state rotations. The 38 rotations above used this pool.
+- [VERIFIED] **Memory use.** [AlchemistFrameStream](../mod/src/viewpoint_arc017/AlchemistFrameStream.java) switches between two fenced slots (2 × 128 MiB by default) at 75% capacity in `frameStarted()`. Normal rotations reuse the slots without allocating another buffer.
 - [GLSL-VERIFIED] **463 shaders in Viewpoint 0.1.7.2** (337 in `viewpoint/shaders`, 126 in `viewpoint/shaderpacks`): zero non-uniform sampler-array indices (literal `switch` cases), zero unpatched reserved keywords and zero unpatched version mismatches. The only HIGH/MED findings were four hazards in `glass_water.comp`. [ShaderFix](../mod/src/viewpoint_arc017/ShaderFix.java) guards `merge()` against `0u - 1u`, clamps `wipe()` reach to `0..32`, checks `glassTexels.length()` and bounds `trail()` accesses.
 - [BYTECODE-VERIFIED] **Draw commands.** CPU command buffers remain intact at all four indexed sites below and the fifth, non-indexed `MeshArena#multiDrawSlots`. [VERIFIED] [AlchemistIndirect](../mod/src/viewpoint_arc017/AlchemistIndirect.java) implements `direct` (default) and `dedicated_bo` at all five. `ModelBatches#issue` uses a private instance VBO. For A/B comparisons the JVM option is `-Darcframe.alchemistIndirect=dedicated_bo`; `stock` restores the original draw path.
 - [LIVE-VERIFIED] **B580 with `-Darcframe.forceAlchemist=true`.** 14,157,560 direct draws (over 14.15 million), 7 rotations, `maxWait=0.00 ms`, `Capture=COMPLETE`, `glError=0x0`. This was a separate Xe2 control.
@@ -54,6 +63,8 @@ The Xe HPG DLL contains 42 distinct ASCII strings absent from the Xe2 DLL that m
 - [TESTER-CLAIM] **Symptoms.** All three A750 runs reportedly froze the PC near the first wrap and required a forced reboot, with no `hs_err` or TDR Event 4101. Baked walls, floors and ceilings were missing in all four views. External A770 16 GB reports describe a full freeze after 10-15 seconds even on Potato or Vanilla. The logs cannot establish the exact freeze point.
 
 ### [TESTER-CLAIM] A750 with third-party changes
+
+The older community patch `1.7.9` used direct draws for 3 vehicle shaders plus a separate redraw. The other 4 MDI sites stayed indirect. Car bodies appeared with the vehicle workaround. That test didn't establish that stock indirect draws rendered them.
 
 - Switching to a fresh `FrameStream` buffer at 192 of 256 MiB before reuse of `offset=0`, plus guards in `glass_water.comp`, avoided the 10-second freeze. Committed memory grew by several GB. The changes were tested together.
 - On PZ `42.23` with Viewpoint `0.1.7.1` to `0.1.7.2`, walls, floors and ceilings stayed invisible. The report includes non-baked floors with `floors.baked=false` (no TXT). 3D doors, wheels and distant buildings flickered.
@@ -104,6 +115,6 @@ Each conclusion is limited to the condition shown. Shader line numbers refer to 
 
 **Earlier full-PC freeze.** The stable 1.1.2 sessions do not isolate the cause. Both early buffer reuse and invalid water compute accesses remain plausible. Do not remove individual guards to reproduce the hang.
 
-**Indirect reads.** An MDI flush hazard in `igxehpgicd64.dll` could explain earlier missing draws. A controlled `direct` versus `dedicated_bo` comparison is still pending. For a rendering regression, a useful vehicle capture needs `selected > 0`, valid SSBO ranges and intact commands. The current A750 issue is GPU time with a visible vehicle.
+**Indirect reads.** An MDI flush hazard in `igxehpgicd64.dll` could explain the earlier missing draws. A controlled `direct` versus `dedicated_bo` comparison is still pending. If car bodies disappear again, check the capture for `selected > 0`, valid SSBO ranges and intact commands.
 
 **Texture copies.** Modern walls and floors rendered on the A750 with compression enabled. Reserve `textureCompression=false` for a regression where surfaces disappear again. Check `Tiles2x` and `Tiles2x.floor` formats separately. `WallBaker` and `FloorBaker` generate mipmaps on RGBA8 scratch textures, then copy each level to `WallArray` or `FloorSlices` via `glCopyImageSubData` (`2D -> 2D_ARRAY`). Compare matching `4x4` regions with `glGetTextureSubImage` before and after the copy. `gfxGenMipMapUtility` is a driver string; its involvement is unproven.

@@ -14,7 +14,7 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 
 > [!WARNING]
 > **Intel Arc A580 / A750 / A770: experimental support in 1.1.2.**
-> Earlier A750/A770 runs produced reports of missing surfaces and full-PC freezes about 10 seconds into 3D. On a physical [A750](#arc-a750), 1.1.2 rendered Modern scenes without freezes in the tested sessions, but standing next to a vehicle dropped performance to **2-5 FPS**. A580 and A770 tests are pending.
+> In earlier versions, A750 and A770 users reported missing surfaces and freezes that locked up the PC about 10 seconds into 3D. On the [A750](#arc-a750), 1.1.2 ran Modern graphics without a freeze in these tests. Standing next to a vehicle still cut the frame rate to **2-5 FPS**.
 > **If your PC froze, needed a hard reboot or lost video output, do not repeat the test.**
 >
 > [Alchemist investigation: ruled-out causes and active hypotheses](docs/ALCHEMIST_INVESTIGATION.md).
@@ -27,8 +27,8 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 |---|---|---|
 | B580 (Battlemage) | **[LIVE-VERIFIED]** | Windows `32.0.101.9261`: 9.5 hours, 667,295 frames, 811/811 wrap waits, `glFinish=0/0`. A separate 1.1.2 run reached 5,829 frames and 9/9 waits. |
 | B570 (Battlemage) | **[VERIFIED]** | Same validated Battlemage path. Offline tests cover detection, the 256 MiB ring and all five draw hooks. Live numbers are from B580. |
-| A750 (Alchemist) | **EXPERIMENTAL** | [LIVE-VERIFIED] Automatic Windows path, default `direct`. [Results and limits](#arc-a750) |
-| A580 / A770 (Alchemist) | **EXPERIMENTAL** | Automatic on Windows. Physical verification of 1.1.2 is pending on both cards. |
+| A750 (Alchemist) | **EXPERIMENTAL** | [LIVE-VERIFIED] ArcFrame uses `direct` by default on Windows. [Test results](#arc-a750) |
+| A580 / A770 (Alchemist) | **EXPERIMENTAL** | ArcFrame enables the same fixes on Windows. Neither card has been tested with 1.1.2 yet. |
 | Other Arc and Xe iGPUs | Detection only | [Recognized models](#gpu-models) |
 
 On B580, the first switch from 2D to 3D can pause while the shader cache builds. One test took 38 seconds cold and 1.2 seconds with a warm cache.
@@ -40,20 +40,28 @@ On B580, the first switch from 2D to 3D can pause while the shader cache builds.
 
 ### Arc A750
 
-**[LIVE-VERIFIED] Physical A750, published ArcFrame 1.1.2** (`3def7141979a`), `igxehpgicd64.dll 32.0.101.9261`, Modern graphics, 4K XeSS. These results cover the A750 only.
+[LIVE-VERIFIED] On a physical A750, ArcFrame 1.1.2 (`3def7141979a`) ran at about **54-60 FPS** in the tested Modern scenes with 4K XeSS and `igxehpgicd64.dll 32.0.101.9261`. Walls, floors, furniture, vehicles and 3D packs rendered correctly with `textureCompression=true`.
 
-- **Stability.** No crashes or hard-locks in the tested sessions. The longest ran for 24 min / 57,869 frames with 8 mods, about 17,000 3D models, rain and snow. Another session lasted 16 min / 39,210 frames and recorded 38 ping-pong rotations (2x128 MiB), `maxWait=0.00 ms`, `Ring Wraps=0`, `glFinish=0/0` and steady VRAM use of 3.0-3.7 GiB.
-- **Modern rendering.** The bypass ran at 5/5 sites (`mesh`, `slots`, `models`, `packs`, `shells`). Two runs recorded 57.5M and 30.6M direct draws. The 17 3D packs (9,343 models) accounted for 4.14M `packs` draws. `glass_water.comp` was `APPLIED`, `glError=0x0`, `disabled=none`. G-buffer coverage: 9/9. Walls, floors, furniture, vehicles and 3D packs rendered correctly with `textureCompression=true`, at about 54-60 FPS in the tested 4K XeSS scenes.
-- **Vehicles up close.** Standing next to a vehicle dropped the A750 to **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The slowdown scales with the vehicle's screen coverage independently of chunk baking. At the same position the B580 held 96 FPS with no drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). Profiling with `127.0.0.1:7381/summary` and Viewpoint toggles is ongoing to identify the A750 GPU pass responsible.
-- **8 GB VRAM.** At 4K with 17 packs, usage reached 7.01 / 8.10 GiB and peaked at 7.38 GiB. FPS can dip briefly when crossing chunk boundaries triggers 19x19 wall and floor baking.
-- **Draw mode.** The launcher bypassed `ProjectZomboid64.json`. All A750 runs used the default `direct`; `dedicated_bo` remains unverified on physical A750 hardware.
-- **Loading.** `WARNING: 0 hits: FrameBetween.frame` can appear before entering 3D. This temporary warning is harmless when it clears to `OK` in-game, as it did here.
+**Standing next to a vehicle dropped the A750 to 2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The more of the screen the vehicle filled, the lower the frame rate. This happened independently of chunk baking. At the same spot the B580 held 96 FPS with no drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). We're using `127.0.0.1:7381/summary` and Viewpoint toggles to find which GPU pass slows down on the A750.
+
+With 17 packs at 4K, the 8 GB A750 used 7.01 / 8.10 GiB of VRAM, peaking at 7.38 GiB. FPS can also dip briefly at chunk boundaries while the game bakes walls and floors in a 19x19 area.
+
+None of the sessions crashed or locked up the PC.
+
+| Session | Observations |
+|---|---|
+| 24 min / 57,869 frames | Longest run: 8 mods, about 17,000 3D models, rain and snow. |
+| 16 min / 39,210 frames | 38 ping-pong rotations (2x128 MiB), `maxWait=0.00 ms`, `Ring Wraps=0`, `glFinish=0/0`. VRAM stayed at 3.0-3.7 GiB. |
+
+Direct draws ran at 5/5 sites: `mesh`, `slots`, `models`, `packs`, `shells`. Two runs logged 57.5M and 30.6M direct draws. The `packs` counter logged 4.14M draws across 17 packs (9,343 models). The reports showed `glass_water.comp=APPLIED`, `glError=0x0`, `disabled=none` and 9/9 G-buffer samples.
+
+The launcher skipped `ProjectZomboid64.json`, so every A750 run used the default `direct` mode. `dedicated_bo` is still untested on the A750.
 
 ### B580 / B570 performance tip
 
 **[LIVE-VERIFIED] Try `Upscaler = Off` at native 1080p with `SMAA T2x`.** On B580 this skipped Viewpoint's XeSS OpenGL/Vulkan `vkWaitForFences` wait. CPU time in `WorldRenderer.finish` fell from **6.2–7.6 ms to 3.2–3.7 ms**. Game VRAM use fell by about **300 MiB** in the long run.
 
-The reported gain was **+20–25 FPS**. Separate snapshots show estimated world FPS as low as **53 with XeSS** and **81–87 at native resolution**. These samples cover different runs; results depend on the scene.
+The reported gain was **+20–25 FPS**, depending on the scene. Separate runs showed estimated world FPS as low as **53 with XeSS** and **81–87 at native resolution**.
 
 ## What ArcFrame fixes and improves
 
@@ -69,6 +77,8 @@ The reported gain was **+20–25 FPS**. Separate snapshots show estimated world 
 - [VERIFIED] The warmed pose cache reuses memory. Manual captures no longer skew gameplay percentiles or spike counts. Reports list loaded Intel OpenGL drivers on Windows and check active hooks after 120 world frames.
 - [VERIFIED] Alchemist gets four `glass_water.comp` guards and direct draws at five sites. For A/B testing on a stable system, `-Darcframe.alchemistIndirect=dedicated_bo` keeps indirect draws in a separate command buffer. These changes stay off on Battlemage by default.
 - [BYTECODE-VERIFIED] Offline tests cover **77/77 `@Patch` classes** and reflection contracts for 55 classes, 118 fields and 29 methods. [Full changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md)
+
+The earlier community patch `1.7.9` reportedly used direct draws for 3 vehicle shaders plus a separate redraw. The other 4 MDI sites stayed indirect. Seeing car bodies in that test didn't establish that stock MDI worked.
 
 ## Installation
 
@@ -94,6 +104,8 @@ Add `-WhatIf` to preview the destination or `-Sha256 <hash>` to check the ZIP ag
 ## Diagnostics
 
 **Capture only if the game is stable.** After a full-PC freeze, reboot or loss of video, send only the files you already have.
+
+On the A750, `WARNING: 0 hits: FrameBetween.frame` sometimes appeared during loading, before 3D started. It's harmless if it clears to `OK` in-game, as it did in these runs.
 
 1. Open **Viewpoint → Settings → Advanced → Addons → ArcFrame → Diagnostics**. Check for `Other patches: None detected` and `Build SHA: 1.1.2 · 3def7141979a`.
 2. With the problem visible in 3D, keep the camera still and rendering unpaused. Click **Capture & export report** once. Wait for `saved` in **Report**.
@@ -164,7 +176,7 @@ If the driver reports only `Intel Arc Graphics`, the status stays yellow: `ACTIV
 
 ### v1.2.x · Research
 
-**[Alchemist](docs/ALCHEMIST_INVESTIGATION.md).** Identify the A750 GPU pass behind close-up vehicle slowdowns, measure VRAM pressure during baking and verify `dedicated_bo`. Physical A580 and A770 validation remains open.
+**[Alchemist](docs/ALCHEMIST_INVESTIGATION.md).** Profile the A750 near vehicles, measure VRAM use during baking, check `dedicated_bo` and test 1.1.2 on the A580 and A770.
 
 **B580 (Battlemage).** Compare `Default` and `Vivid` pass times with Viewpoint's `GpuParts` profiler.
 
@@ -195,4 +207,6 @@ The build runs the [offline Java tests](tests/README.md), Viewpoint scanner and 
 
 </details>
 
-Thanks to **Visok** for live testing 1.1.2 on a physical Arc A750, validating Modern graphics and 3D model packs, sharing diagnostic reports and Windows Event Logs, and documenting the vehicle slowdown and VRAM pressure. Thanks also to everyone who shared captures and driver details. This unofficial patch has no affiliation with Intel, The Indie Stone, Project Viewpoint or ZombieBuddy.
+Thanks to **Visok** for testing 1.1.2 in-game on his Arc A750. He checked Modern graphics and 3D model packs, sent diagnostic reports and Windows Event Logs, and measured the slowdown near vehicles and the rise in VRAM use. Thanks to everyone who shared captures and driver details.
+
+This unofficial patch has no affiliation with Intel, The Indie Stone, Project Viewpoint or ZombieBuddy.
