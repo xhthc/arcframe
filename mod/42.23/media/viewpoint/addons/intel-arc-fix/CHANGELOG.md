@@ -21,9 +21,20 @@ Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · `v1
 - [VERIFIED] On Windows these changes activate automatically on Alchemist and stay off on Battlemage. `FrameStream` alternates two fenced slots (2 × 128 MiB by default) at 75% capacity in `frameStarted()`. Steady-state rotation reuses storage without per-rotation allocations or memory spikes. Oversized writes can still grow a slot.
 - [GLSL-VERIFIED] Four `glass_water.comp` guards prevent `0u - 1u` out-of-bounds access in `merge()`, clamp `wipe()` reach to `0..32`, check `glassTexels.length()` and bound `trail()` indices. [VERIFIED] `ProgramsAhead.begin` probes the GPU on the GL thread before shader warmup. Changed source automatically invalidates the old `ProgramCache` SHA-256 key.
 - [BYTECODE-VERIFIED] Five sites retain CPU commands: `MeshArena#multiDraw`, `MeshArena#multiDrawSlots`, `ModelBatches#issue` (private instance VBO), `PackDraws#multiDraw` and `ShellArena#issue`. [VERIFIED] Default `direct` bypasses indirect draws. Compare `-Darcframe.alchemistIndirect=dedicated_bo` or `-Darcframe.alchemistIndirect=stock`. The warmed draw benchmark allocated 0 heap bytes over 1 million calls.
-- [LIVE-VERIFIED] B580 with `-Darcframe.forceAlchemist=true`: over 14.15 million direct draws, 7 rotations, `maxWait=0.00 ms`, `glError=0x0`. Physical A750/A770 verification of 1.1.2 is pending. **Do not repeat a test that froze the PC or caused loss of video.**
+- [LIVE-VERIFIED] B580 with `-Darcframe.forceAlchemist=true`: over 14.15 million direct draws, 7 rotations, `maxWait=0.00 ms`, `glError=0x0`. Alchemist remains **EXPERIMENTAL**. Physical A580 and A770 verification is pending. **Do not repeat a test that froze the PC, forced a reboot or caused loss of video.**
 
-Thanks to **Visok** for testing on Arc A750, collecting Windows Event Log data and working with the community to narrow down the causes.
+### Post-release testing: Arc A750
+
+**[LIVE-VERIFIED] Physical A750, published ArcFrame 1.1.2** (`3def7141979a`), `igxehpgicd64.dll 32.0.101.9261`, Modern graphics, 4K XeSS. These results cover the A750 only.
+
+- **Stability.** No crashes or hard-locks in the tested sessions. The longest ran for 24 min / 57,869 frames with 8 mods, about 17,000 3D models, rain and snow. Another session lasted 16 min / 39,210 frames and recorded 38 ping-pong rotations (2x128 MiB), `maxWait=0.00 ms`, `Ring Wraps=0`, `glFinish=0/0` and steady VRAM use of 3.0-3.7 GiB.
+- **Modern rendering.** The bypass ran at 5/5 sites (`mesh`, `slots`, `models`, `packs`, `shells`). Two runs recorded 57.5M and 30.6M direct draws. The 17 3D packs (9,343 models) accounted for 4.14M `packs` draws. `glass_water.comp` was `APPLIED`, `glError=0x0`, `disabled=none`. G-buffer coverage: 9/9. Walls, floors, furniture, vehicles and 3D packs rendered correctly with `textureCompression=true`, at about 54-60 FPS in the tested 4K XeSS scenes.
+- **Vehicles up close.** Standing next to a vehicle dropped the A750 to **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The slowdown scales with the vehicle's screen coverage independently of chunk baking. At the same position the B580 held 96 FPS with no drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). Profiling with `127.0.0.1:7381/summary` and Viewpoint toggles is ongoing to identify the A750 GPU pass responsible.
+- **8 GB VRAM.** At 4K with 17 packs, usage reached 7.01 / 8.10 GiB and peaked at 7.38 GiB. FPS can dip briefly when crossing chunk boundaries triggers 19x19 wall and floor baking.
+- **Draw mode.** The launcher bypassed `ProjectZomboid64.json`. All A750 runs used the default `direct`; `dedicated_bo` remains unverified on physical A750 hardware.
+- **Loading.** `WARNING: 0 hits: FrameBetween.frame` can appear before entering 3D. This temporary warning is harmless when it clears to `OK` in-game, as it did here.
+
+Thanks to **Visok** for live testing 1.1.2 on a physical Arc A750, validating Modern graphics and 3D model packs, sharing diagnostic reports and Windows Event Logs, and documenting the vehicle slowdown and VRAM pressure.
 
 ### Battlemage (B580 / B570): поток рендера и время кадра
 
@@ -44,9 +55,20 @@ Thanks to **Visok** for testing on Arc A750, collecting Windows Event Log data a
 - [VERIFIED] В Windows эти изменения включаются автоматически на Alchemist. На Battlemage они выключены. При заполнении на 75% `FrameStream` в `frameStarted()` переключается между двумя буферами с синхронизацией через GPU fence (по умолчанию 2 × 128 МиБ). В штатном режиме переключения проходят без повторного выделения памяти и скачков её расхода. Для особо крупной записи буфер может вырасти.
 - [GLSL-VERIFIED] Четыре проверки в `glass_water.comp` исключают выход за границы из-за `0u - 1u` в `merge()`, ограничивают радиус `wipe()` диапазоном `0..32`, проверяют `glassTexels.length()` и индексы `trail()`. [VERIFIED] `ProgramsAhead.begin` определяет GPU в потоке GL до прогрева шейдеров. При изменении исходника старый ключ SHA-256 `ProgramCache` автоматически теряет силу.
 - [BYTECODE-VERIFIED] Команды на CPU сохраняются в пяти точках: `MeshArena#multiDraw`, `MeshArena#multiDrawSlots`, `ModelBatches#issue` (отдельный VBO экземпляров), `PackDraws#multiDraw` и `ShellArena#issue`. [VERIFIED] По умолчанию `direct` заменяет косвенные вызовы прямыми. Для сравнения: `-Darcframe.alchemistIndirect=dedicated_bo` или `-Darcframe.alchemistIndirect=stock`. После прогрева за миллион вызовов тест выделил 0 байт в куче.
-- [LIVE-VERIFIED] B580 с `-Darcframe.forceAlchemist=true`: более 14,15 млн прямых вызовов, 7 переключений, `maxWait=0.00 ms`, `glError=0x0`. Проверка 1.1.2 на физических A750/A770 ещё предстоит. **Не повторяйте тест, после которого завис ПК или пропал видеосигнал.**
+- [LIVE-VERIFIED] B580 с `-Darcframe.forceAlchemist=true`: более 14,15 млн прямых вызовов, 7 переключений, `maxWait=0.00 ms`, `glError=0x0`. Статус Alchemist остаётся **EXPERIMENTAL**. Проверка на физических A580 и A770 ещё предстоит. **Не повторяйте тест, после которого завис ПК, потребовалась принудительная перезагрузка или пропал видеосигнал.**
 
-Спасибо **Visok** за тесты на Arc A750, данные журнала событий Windows и совместный с сообществом поиск причин сбоев.
+### Проверка Arc A750 после релиза
+
+**[LIVE-VERIFIED] Физическая A750, опубликованная версия ArcFrame 1.1.2** (`3def7141979a`), `igxehpgicd64.dll 32.0.101.9261`, графика Modern, 4K XeSS. Результаты относятся только к A750.
+
+- **Стабильность.** В тестовых сеансах не было вылетов и полных зависаний ПК. Самый длинный сеанс: 24 мин / 57 869 кадров, 8 модов, около 17 000 3D-моделей, дождь и снег. За 16 мин / 39 210 кадров в другом сеансе произошло 38 переключений буферов (ping-pong, 2x128 МиБ), `maxWait=0.00 ms`, `Ring Wraps=0`, `glFinish=0/0`. Расход VRAM держался в пределах 3,0-3,7 ГиБ.
+- **Графика Modern.** Прямые вызовы сработали во всех точках (5/5): `mesh`, `slots`, `models`, `packs`, `shells`. В двух запусках зафиксировано 57,5 млн и 30,6 млн прямых вызовов. На 17 пакетов 3D-моделей (9 343 модели) пришлось 4,14 млн вызовов `packs`. Статус `glass_water.comp` — `APPLIED`, `glError=0x0`, `disabled=none`. Проверку прошли 9/9 проб G-buffer. Стены, пол, мебель, машины и модели из пакетов отображались корректно при `textureCompression=true`. В проверенных сценах с 4K XeSS частота составляла около 54-60 FPS.
+- **Машины вблизи.** Вплотную к машине частота на A750 падала до **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). Чем больше места машина занимает на экране, тем сильнее падение, независимо от запекания чанков. В той же точке B580 держала 96 FPS без просадки при 1080p (`Reflections=Ultra`, `Raindrops=High`). С помощью `127.0.0.1:7381/summary` и переключателей Viewpoint выясняем, какой проход GPU замедляет отрисовку на A750.
+- **8 ГБ VRAM.** В 4K с 17 пакетами было занято 7,01 из 8,10 ГиБ, пик — 7,38 ГиБ. При переходе через границу чанка запекание стен и пола в области 19x19 может ненадолго снизить FPS.
+- **Режим отрисовки.** Лаунчер обошёл `ProjectZomboid64.json`. Все запуски на A750 прошли в штатном режиме `direct`. Режим `dedicated_bo` на физической A750 ещё не проверяли.
+- **Загрузка.** До входа в 3D возможно предупреждение `WARNING: 0 hits: FrameBetween.frame`. В этих тестах в игре оно сменялось на `OK`. Такое временное предупреждение безвредно.
+
+Спасибо **Visok** за игровые тесты 1.1.2 на физической Arc A750, проверку графики Modern и пакетов 3D-моделей, диагностические отчёты, журналы событий Windows и замеры падения FPS у машин и расхода VRAM.
 
 ## ArcFrame 1.1.1
 
