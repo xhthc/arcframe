@@ -19,7 +19,7 @@ The panel has 5 tabs and 27 settings. Under **Shaders > [Alchemist only] Vehicle
 - `Full` (`full`, default on Alchemist) includes Early-Z. For the body and glass passes, ArcFrame checks the fragment source and `lib/vehicle.glsl` against pinned SHA-256 hashes. The quarter-grid decoder uses 5 zone checks instead of 51. It removes `ZONES[27]`, `GUARDS[4]`, zone matrices and up to 48 dot products. It uses only constant indices, skips zero-weight HSV, rust, damage and blood work, and uses `textureGrad` for conditional samples.
 - `Off` keeps the original vehicle shaders. ArcFrame leaves unmatched sources alone. The B580 path made 0 vehicle rewrites.
 
-Offline on B580, driver `32.0.101.9261` compiled 60/60 shader variants. All 786,432/786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). These checks cover compilation and output. The FPS effect on the A750 is still unknown.
+Offline on B580, driver `32.0.101.9261` compiled 60/60 shader variants across five built-in packs. In the default pack, all 786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). The FPS effect on the A750 is still unknown.
 
 ### Draw modes and diagnostics
 
@@ -32,7 +32,12 @@ Thanks to **Visok** for testing Modern graphics and 3D packs on his A750, sendin
 
 ### Машины на Alchemist (экспериментальный режим)
 
-Visok сравнил два режима XeSS в 4K на своей Arc A750 с драйвером `32.0.101.9261`. В обоих случаях было 5 вызовов multi-draw и 0,03 млн треугольников. При переходе с Ultra Quality на Ultra Performance время `models` снизилось с 87,29 до 29,58 мс, а `glass models` со 159,00 до 51,76 мс. Геометрия не изменилась. Так удалось выделить затраты на обработку фрагментов кузова и стёкол.
+Visok сравнил два режима XeSS в 4K на своей Arc A750 с драйвером `32.0.101.9261`. В обоих случаях было 5 вызовов multi-draw и 0,03 млн треугольников. При меньшем внутреннем разрешении и той же геометрии GPU тратил меньше времени на обработку фрагментов кузова и стёкол.
+
+| Проход GPU | Ultra Quality | Ultra Performance |
+|---|---:|---:|
+| `models` | 87,29 мс | 29,58 мс |
+| `glass models` | 159,00 мс | 51,76 мс |
 
 **Время кадра с новым шейдером на A750 ещё не измеряли.** Если игра работает стабильно, пришлите два отчёта TXT для `Off` и `Full` с одного ракурса при одинаковой настройке XeSS. Если ПК завис, потребовалась принудительная перезагрузка или пропал видеосигнал, не повторяйте тест.
 
@@ -42,7 +47,7 @@ Visok сравнил два режима XeSS в 4K на своей Arc A750 с 
 - `Full` (`full`, по умолчанию на Alchemist) включает Early-Z. Для кузова и стёкол ArcFrame сверяет SHA-256 фрагментных шейдеров и `lib/vehicle.glsl`. Определение зоны по сетке с шагом 0,25 требует 5 проверок вместо 51. Убрали `ZONES[27]`, `GUARDS[4]`, матрицы зон и до 48 скалярных произведений. Все индексы постоянные. При нулевом весе шейдер пропускает расчёты HSV, ржавчины, повреждений и крови. Для выборок внутри условий использует `textureGrad`.
 - `Off` сохраняет исходные шейдеры машин. При несовпадении хешей ArcFrame оставляет исходники без изменений. На B580 замен шейдеров машин не было.
 
-Вне игры на B580 драйвер `32.0.101.9261` скомпилировал 60/60 вариантов. При сравнении `Off` и `Full` совпали все 786 432 пикселя синтетического теста (кузов RGBA8, стёкла RGBA16F). Влияние на FPS на A750 пока неизвестно.
+Вне игры на B580 драйвер `32.0.101.9261` скомпилировал 60/60 вариантов из пяти встроенных пакетов. При сравнении `Off` и `Full` в пакете по умолчанию совпали все 786 432 пикселя синтетического теста (кузов RGBA8, стёкла RGBA16F). Влияние на FPS на A750 пока неизвестно.
 
 ### Отрисовка и диагностика
 
@@ -93,7 +98,7 @@ Alchemist remains **EXPERIMENTAL**. We still need physical A580 and A770 results
 - Walls, floors, furniture, vehicles and 3D packs rendered correctly with `textureCompression=true`. Diagnostics: `glass_water.comp=APPLIED`, `glError=0x0`, `disabled=none`, 9/9 G-buffer samples.
 - The loading warning `WARNING: 0 hits: FrameBetween.frame` appeared before 3D and cleared to `OK` in-game. This temporary warning was harmless.
 
-**Vehicles up close:** Standing next to a vehicle dropped the A750 to **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The slowdown grew as the vehicle filled more of the screen, independently of chunk baking. At the same spot the B580 held 96 FPS without a drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). We're using `127.0.0.1:7381/summary` and Viewpoint toggles to identify the slow GPU pass on the A750.
+**Vehicles up close:** Standing next to a vehicle dropped the A750 to **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The slowdown grew as the vehicle filled more of the screen, independently of chunk baking. At the same spot the B580 held 96 FPS without a drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). At the time, we compared `127.0.0.1:7381/summary` readings while changing Viewpoint settings to isolate the slow GPU pass on the A750.
 
 **VRAM:** At 4K with 17 packs the 8 GB A750 used 7.01 / 8.10 GiB, peaking at 7.38 GiB. FPS can dip briefly at chunk boundaries while the game bakes walls and floors in a 19x19 area.
 
@@ -135,7 +140,7 @@ Thanks to **Visok** for testing 1.1.2 in-game on his Arc A750 with Modern graphi
 - Стены, пол, мебель, машины и 3D-модели из пакетов отображались правильно при `textureCompression=true`. В отчёте: `glass_water.comp=APPLIED`, `glError=0x0`, `disabled=none`. Проверку прошли 9/9 проб G-buffer.
 - До входа в 3D при загрузке появлялось `WARNING: 0 hits: FrameBetween.frame`. В игре оно сменялось на `OK`. Такое временное предупреждение безвредно.
 
-**Машины вблизи.** Вплотную к машине частота на A750 падала до **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). Чем больше места на экране занимала машина, тем ниже был FPS. От запекания чанков это не зависело. В той же точке B580 держала 96 FPS без просадки при 1080p (`Reflections=Ultra`, `Raindrops=High`). Меняем настройки Viewpoint и сверяем замеры из `127.0.0.1:7381/summary`, чтобы найти медленный проход GPU на A750.
+**Машины вблизи.** Вплотную к машине частота на A750 падала до **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). Чем больше места на экране занимала машина, тем ниже был FPS. От запекания чанков это не зависело. В той же точке B580 держала 96 FPS без просадки при 1080p (`Reflections=Ultra`, `Raindrops=High`). Чтобы найти медленный проход GPU на A750, меняли настройки Viewpoint и сравнивали замеры из `127.0.0.1:7381/summary`.
 
 **Видеопамять.** В 4K с 17 пакетами на A750 с 8 ГБ было занято 7,01 из 8,10 ГиБ, на пике 7,38 ГиБ. На границах чанков при запекании стен и пола в области 19x19 возможны краткие просадки FPS.
 
@@ -149,7 +154,7 @@ Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4
 
 **Intel Arc A750/A770 (Alchemist): no rendering fix. If your PC froze, needed a forced reboot or lost video output, do not repeat the test.**
 
-- The whole PC can freeze about 10 seconds into 3D. Clean A750 captures place the freeze near the first `FrameStream` wrap (`wraps=1`). It persisted at 4K and 1080p and with changes to XeSS and sun shadows. A770 users report similar freezes. The cause remains unknown.
+- The whole PC can freeze about 10 seconds into 3D. Two earlier A750 logs ended at the first `FrameStream` wrap (`wraps=1`), a third at `wraps=0`. All four TXT captures predated the first wrap. The exact freeze point is unknown. Players reported freezes at 4K and 1080p, even after changing XeSS and sun shadows. A770 users report similar freezes. The cause remains unknown.
 - Walls, floors and ceilings can disappear. With `igxehpgicd64.dll`, most G-buffer samples were already empty before lighting, even with valid `uFloorPages` bindings and `glError=0x0`.
 - Vehicle bodies remain unverified. No clean A750/A770 capture with Viewpoint 0.1.7.2 and ArcFrame has shown a car in view (`selected > 0`).
 - We haven't tested 1.1.1 on Alchemist. This release includes no B580 shader optimizations for `Default` or `Vivid`.
@@ -172,7 +177,7 @@ Offline: 11/11 Java smoke classes (12 runs), 19/19 methods woven by ZombieBuddy,
 
 **Intel Arc A750/A770 (Alchemist): исправлений рендера нет. Если ПК завис, потребовалась принудительная перезагрузка или пропал видеосигнал, не повторяйте тест.**
 
-- Примерно через 10 секунд в 3D может зависнуть вся система. На A750 без сторонних графических патчей это происходило около первого перехода `FrameStream` к началу буфера (`wraps=1`). Смена 4K на 1080p, настроек XeSS и солнечных теней не помогла. Владельцы A770 сообщают о похожих зависаниях. Причина пока неизвестна.
+- Примерно через 10 секунд в 3D может зависнуть вся система. Два прежних журнала A750 обрываются на первом переходе `FrameStream` к началу буфера (`wraps=1`), третий при `wraps=0`. Все четыре захвата TXT сделаны до первого перехода. Точный момент зависания неизвестен. Игроки сообщали о зависаниях в 4K и 1080p даже после смены настроек XeSS и солнечных теней. Владельцы A770 сообщают о похожих зависаниях. Причина пока неизвестна.
 - Могут пропадать стены, пол и потолок. С `igxehpgicd64.dll` большинство проб G-buffer пусты ещё до расчёта освещения, даже при корректных привязках `uFloorPages` и `glError=0x0`.
 - Отрисовку кузовов пока не проверили. Нет чистого захвата на A750/A770 с Viewpoint 0.1.7.2 и ArcFrame, где машина попала в кадр (`selected > 0`).
 - Версию 1.1.1 на Alchemist пока не проверяли. Оптимизация шейдеров B580 (`Default` и `Vivid`) в релиз не вошла.
@@ -205,15 +210,37 @@ Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4
 - Diagnostics → Build SHA shows the version and the first 12 digits of the loaded patch JAR's SHA-256.
 - FrameStreamSync attempts the `glFinish` fallback only once per failed wait, even if it throws. AddonSync reads settings as a group. A `ConcurrentModificationException` leaves the previous settings intact until the next sync.
 - ArcFrame warns when it finds ArcPatch, StreamFix or ArsOpenGLFix on the classpath. The warning doesn't disable any patch.
-- If ZombieBuddy loads ArcFrame first, ArcFrame retries the Viewpoint SHA-256 check at Viewpoint startup. Missing classes, unreadable hashes and mismatches have separate status messages.
+- Added a startup hook to retry the Viewpoint SHA-256 check when ZombieBuddy loads ArcFrame first. Version 1.1.1 corrected the hook's argument match for ZombieBuddy 2.3.4. Missing classes, unreadable hashes and mismatches have separate status messages.
 
 An earlier preview exported 2D and 3D reports on B580 (Windows driver 32.0.101.9261). Active sun shadows and the panel after a multiplayer Lua reset still need in-game checks.
 
-## 2026-12-17 — Project Zomboid 42.23.0 preview
+### Что изменилось в 1.1.0
+
+В 1.1.0 появились диагностика GPU и захват одного кадра для тестов на Intel Arc. Исправлений рендера для Alchemist (A750/A770) в этой версии ещё нет. Чтобы выяснить, почему пропадают кузова, стены, пол и потолки, нужны отчёты 1.1.0 без других графических патчей.
+
+- Diagnostics → Capture & export report сохраняет один TXT и показывает имя файла или причину ошибки. В 3D в отчёт попадают данные одного кадра, включая время CPU и ожидания FrameStream. В 2D сохраняется базовый отчёт. Захват может ненадолго задержать кадр и сбрасывает прочитанные флаги ошибок GL.
+- Патч берёт пробы G-buffer, проверяет три FBO каскадов теней и отдельно записывает привязки стен и пола на текстурном блоке 41. Для машин он записывает привязки буферов и проверяет на CPU до 16 косвенных команд суммарно по восьми группам.
+- Свободные слоты FloorSlices больше не вызывают ложный статус `partial`. Заголовок, число проходов и счётчики патчей берутся из одного снимка, даже если до записи файла начался следующий кадр.
+- Статус виден на каждой вкладке. Уведомление при входе в 3D длится четыре секунды. Его можно отключить в General. Панель читает данные прямо из Java-патча и работает без клиентского скрипта Lua.
+- Вкладка GPU показывает модель и серию Intel Arc. В Windows можно включить счётчики PDH для карты и игры: выделенная видеопамять, загрузка самого занятого движка и пиковые значения. По умолчанию они выключены. В отчёт попадают данные из кэша.
+- Diagnostics → Build SHA показывает версию и первые 12 знаков SHA-256 загруженного JAR патча.
+- После неудачного ожидания FrameStreamSync пробует вызвать `glFinish` только один раз, даже при исключении. AddonSync читает настройки группой. При `ConcurrentModificationException` прежние значения сохраняются до следующей синхронизации.
+- Если в classpath есть ArcPatch, StreamFix или ArsOpenGLFix, ArcFrame предупреждает об этом, но не отключает патчи.
+- Добавили хук запуска Viewpoint для повторной проверки SHA-256, если ZombieBuddy загрузил ArcFrame первым. В версии 1.1.1 исправили сопоставление аргумента хука в ZombieBuddy 2.3.4. Для отсутствующих классов, ошибки чтения хеша и несовпадения хешей предусмотрены разные сообщения.
+
+В предварительной сборке на B580 (Windows, драйвер 32.0.101.9261) удалось сохранить отчёты в 2D и 3D. На момент выпуска ещё предстояло проверить в игре активные солнечные тени и панель после сброса Lua в сетевой игре.
+
+## 2026-12-17: Project Zomboid 42.23.0 preview / Предварительная сборка
 
 - Tested in-game on Intel Arc B580 (driver 32.0.101.9261) with Project Zomboid 42.23.0 (bda9fe80f6), Project Viewpoint 0.1.7.2 and ZombieBuddy 2.3.4. Intel Arc A750 is unverified.
 - Added the exact Viewpoint 0.1.7.2 JAR to the allowlist. The previously checked 0.1.7.1 JAR remains accepted. Unknown JARs stay inactive.
 - The Workshop package now contains only the 42.23 folder and shared metadata. Support for 42.22.2 has ended. The previous 42.22.2 release is archived on GitHub.
+
+### Русский
+
+- Сборку проверили в игре на Intel Arc B580 (драйвер 32.0.101.9261) с Project Zomboid 42.23.0 (bda9fe80f6), Project Viewpoint 0.1.7.2 и ZombieBuddy 2.3.4. На Intel Arc A750 её ещё не проверяли.
+- В список разрешённых JAR добавили проверенный файл Viewpoint 0.1.7.2. Патч также принимает ранее проверенный JAR 0.1.7.1. С неизвестными JAR он неактивен.
+- В пакете Мастерской остались только папка 42.23 и общие метаданные. Поддержка 42.22.2 прекращена. Предыдущий релиз для 42.22.2 доступен в архиве GitHub.
 
 ## ArcFrame 1.0.0
 
@@ -221,38 +248,84 @@ An earlier preview exported 2D and 3D reports on B580 (Windows driver 32.0.101.9
 - Add the ArcFrame icon and cover. Rendering fixes and configuration are unchanged from the 2.5.2 baseline.
 - Existing mod and add-on IDs are unchanged.
 
+### Русский
 
-## 2.5.2 - Remove legacy indoor halo suppression
+- С версии 1.0.0 у ArcFrame своя нумерация релизов на GitHub.
+- Добавили значок и обложку ArcFrame. Исправления рендера и настройки остались такими же, как в версии 2.5.2.
+- Идентификаторы мода и аддона не изменились.
+
+## 2.5.2: Remove legacy indoor halo suppression / Удаление прежней коррекции ореолов в помещениях
 
 - Removed the broad indoor halo rewrites and their Shaders toggle. Existing saved keys are ignored; stock Viewpoint indoor scattering is restored.
 - Retained a compatibility signal for optional Viewpoint Light Fix 0.1.0. No changes to XeSS, GL sync/barriers, Arc Safe or BakedPoses behavior.
 
-## 2.5.1 — Stability candidate
+### Русский
+
+- Убрали общую правку ореолов в помещениях и её переключатель в Shaders. Патч игнорирует старые ключи настроек. Рассеяние света в помещениях снова рассчитывает Viewpoint.
+- Сохранили сигнал совместимости с необязательным Viewpoint Light Fix 0.1.0. XeSS, синхронизация и барьеры GL, Arc Safe и BakedPoses не изменились.
+
+## 2.5.1: Stability candidate / Проверка стабильности
 - Keep a bounded CPU world-frame interval window and worker-side p95/p99. Report completed long gaps, latest phase, existing fence outcomes and glFinish entered/returned with no new GL synchronization.
 - Validate the pooled BakedPoses model layout before reusing cached skin indices; preserve stable slots and invalidate after an interrupted result. No animation palette writes.
 - Add a restart-only legacy indoor halo switch (default on). Turning it off disables only the legacy wide rewrite and permits the standalone Light Fix handshake. No change to the XeSS or GL barrier policy.
 
-## 2.5.0 — Stability candidate (PZ 42.22.2 / Viewpoint 0.1.7)
+### Русский
+
+- Число сохранённых интервалов между кадрами мира на CPU ограничено. Фоновый поток считает p95/p99. Отчёт показывает завершившиеся длинные паузы, последнюю фазу, результаты ожиданий и вход в `glFinish` и выход из него. Новых точек синхронизации GL нет.
+- Перед повторным использованием индексов скиннинга патч проверяет структуру моделей в пуле BakedPoses. Стабильные слоты сохраняются, после прерывания результат сбрасывается. Патч не пишет в палитру анимации.
+- В этой версии появился переключатель прежней коррекции ореолов в помещениях. По умолчанию он включён и требует перезапуска. Отключение убирает только общую правку и разрешает обмен с отдельным Light Fix. Поведение XeSS и барьеров GL прежнее.
+
+## 2.5.0: Stability candidate / Проверка стабильности (PZ 42.22.2 / Viewpoint 0.1.7)
 - Guard Viewpoint FrameBetween during normal Arc operation without writing the upstream sticky failure flag.
 - Offer an opt-in, restart-only Arc Safe preset that disables FrameBetween and FSR Frame Generation for the process. It leaves XeSS Native AA and saved Viewpoint settings alone.
 - Show the original Intel Arc warning by default with fresh settings. Existing explicit warning preference is preserved.
 - Report actual JAR SHA-256, driver build when advertised, last coarse render phase, and FrameStream wait outcomes. Summary and uniquely named manual reports use a worker, with no added GL calls or changes to waits/barrier masks.
 - Align package metadata and both JAR manifest versions. No shader, Vulkan interop, or skinning cache changes.
 
+### Русский
+
+- На Arc патч ограничивает работу FrameBetween, не меняя флаг постоянной ошибки Viewpoint.
+- После перезапуска выбранный пользователем режим Arc Safe отключает FrameBetween и FSR Frame Generation до выхода из игры. XeSS Native AA и сохранённые настройки Viewpoint не меняются.
+- При первом запуске видно штатное предупреждение Intel Arc. Если пользователь уже выбрал, показывать ли его, патч сохраняет этот выбор.
+- Отчёт показывает фактические SHA-256 JAR, сборку драйвера при наличии, последнюю фазу рендера и результаты ожиданий FrameStream. Фоновый поток готовит сводку и сохраняет ручные отчёты с уникальными именами. Новых вызовов GL нет, ожидания и маски барьеров прежние.
+- Обновили номера версий в метаданных пакета и манифестах обоих JAR. Шейдеры, взаимодействие с Vulkan и кэш скиннинга не менялись.
+
 ## 2.0.3
 - Added ZombieBuddy cryptographic ZBS signature support (`Viewpoint_ArcB580_017.jar.zbs`) for verified author identity.
 - Added missing Intel Arc GL synchronization barriers on `FloorPlan.write` (`uFloorPlan` 3D texture), `LampLists.upload` (SSBO), and `FrameGeneration.generate` (OpenGL <-> Vulkan FSR 3 Frame Generation handoff).
 - Optimized hot-path `FrameStream.put` barrier mask (~78x/frame) by removing redundant `UNIFORM` and `BUFFER_UPDATE` flushes while preserving all active VBO/TBO/Indirect/SSBO barriers.
 
+### Русский
+
+- Добавили поддержку подписи ZombieBuddy ZBS (`Viewpoint_ArcB580_017.jar.zbs`) для проверки авторства.
+- Добавили недостающие барьеры GL на Intel Arc в `FloorPlan.write` (трёхмерная текстура `uFloorPlan`), `LampLists.upload` (SSBO) и `FrameGeneration.generate` (обмен OpenGL и Vulkan при генерации кадров FSR 3).
+- В `FrameStream.put` (около 78 вызовов за кадр) убрали лишние сбросы `UNIFORM` и `BUFFER_UPDATE`. Все действующие барьеры VBO, TBO, Indirect и SSBO сохранены.
+
 ## 2.0.2
 - Fixed native LWJGL abort on `MainThread` when `dumpReport=true` was persisted from a prior session (`ArcGpu.hasCurrentGlContext()` guard via `GL.getCapabilities()` + `GLFW.glfwGetCurrentContext()`).
 - Added live `Point-light halo glow (0-100%)` slider in the General tab (`Tuning.lampHalo` / `Tuning.airLampHalo`).
 
+### Русский
+
+- Исправили аварийное завершение LWJGL в `MainThread`, если с прошлого запуска сохранилось `dumpReport=true`. `ArcGpu.hasCurrentGlContext()` проверяет контекст через `GL.getCapabilities()` и `GLFW.glfwGetCurrentContext()`.
+- На вкладке General появился ползунок `Point-light halo glow (0-100%)`. Он меняет `Tuning.lampHalo` и `Tuning.airLampHalo` без перезапуска.
+
 ## 2.0.1
 - Marked 5 early-loaded patches with `warmUp = true` and verified 35/35 patches load with zero stack traces.
+
+### Русский
+
+- Для пяти патчей с ранней загрузкой задали `warmUp = true`. Загрузились 35/35 патчей, в журнале не было трассировок исключений.
 
 ## 2.0.0
 - Added native Viewpoint 0.1.7 Addon settings menu (Options > Advanced > Addons > Intel Arc Fix & Diagnostics).
 - Added Intel Arc GPU auto-detection (safe to include in shared collections; auto-bypasses GL barriers on NVIDIA/AMD).
 - Added live per-subsystem toggles for every barrier group (FrameStream, Shadows, Car Lamps, Sky/Clouds, World, Post/XeSS).
 - Added per-patch debug telemetry logging with scope filter and one-click diagnostic report export (Zomboid/viewpoint-arc-report.txt).
+
+### Русский
+
+- Добавили меню настроек аддона Viewpoint 0.1.7 (Options > Advanced > Addons > Intel Arc Fix & Diagnostics).
+- Патч автоматически определяет Intel Arc. Его можно включать в общие коллекции: на NVIDIA и AMD барьеры GL по умолчанию пропускаются.
+- Для каждой группы барьеров появились переключатели без перезапуска: FrameStream, Shadows, Car Lamps, Sky/Clouds, World и Post/XeSS.
+- Добавили журнал отладки по патчам с фильтром групп и сохранение отчёта в один клик (`Zomboid/viewpoint-arc-report.txt`).

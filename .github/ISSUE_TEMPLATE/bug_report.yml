@@ -1,55 +1,69 @@
-name: Bug report
-description: Report a crash, freeze, missing textures, flickering, or a performance problem.
+name: Bug report / Ошибка
+description: Crashes, freezes, rendering or performance / Вылеты, зависания, графика или производительность
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
         If the PC froze, restarted or lost video output, don't repeat the test. Report what you already saw.
+
+        Если ПК завис, перезагрузился или пропал видеосигнал, не повторяйте тест. Опишите, что произошло.
   - type: input
     id: versions
     attributes:
-      label: Game and mod versions
-      description: "List Project Zomboid, Project Viewpoint, ZombieBuddy, and ArcFrame. Say whether ArcFrame is from Workshop or a local install."
-      placeholder: "PZ 42.23.0, Viewpoint 0.1.7.2, ZombieBuddy 2.3.4, ArcFrame (Workshop)"
+      label: Game and mod versions / Версии игры и модов
+      description: |
+        List the four versions below and say whether you installed ArcFrame manually or through Workshop.
+
+        Укажите версии всех четырёх компонентов из примера и способ установки ArcFrame: вручную или через Мастерскую.
+      placeholder: "PZ 42.23.0, Viewpoint 0.1.7.2, ZombieBuddy 2.3.4, ArcFrame 1.1.3 (Workshop)"
     validations:
       required: true
   - type: input
     id: gpu
     attributes:
-      label: GPU and driver version
-      placeholder: "Intel Arc A750, 32.0.101.9175"
+      label: GPU and driver version / Видеокарта и версия драйвера
+      placeholder: "Intel Arc A750, 32.0.101.9261"
     validations:
       required: true
   - type: dropdown
     id: launch
     attributes:
-      label: How did you launch the game?
+      label: How did you launch the game? / Как вы запустили игру?
       options:
-        - "Steam: Play Project Zomboid"
-        - "Steam: Alternate Launch"
-        - "Steam: Compatibility Mode"
-        - Other or not sure
+        - "Steam: Play Project Zomboid / Обычный запуск"
+        - "Steam: Alternate Launch / Альтернативный запуск"
+        - "Steam: Compatibility Mode / Режим совместимости"
+        - Other or not sure / Другой вариант или не знаю
     validations:
       required: true
   - type: textarea
     id: repro
     attributes:
-      label: What happened, and when?
+      label: What happened, and when? / Что и когда произошло?
       description: |
         Describe what you did and what you saw. For a crash, say whether the game closed, stopped responding, or the whole PC froze or restarted.
         For a rendering issue, include single-player or multiplayer, Modern or Vanilla Graphics, the Sun shadows setting and what disappeared or flickered. If a vehicle body is missing, are the wheels and glass still visible?
+
+        Опишите ваши действия и результат. Если произошёл сбой, уточните, закрылась игра, перестала отвечать или завис либо перезагрузился весь ПК.
+        Если проблема с графикой, укажите режим игры (одиночный или сетевой), Modern или Vanilla Graphics, настройку Sun shadows и что пропало или мерцало. Если пропал кузов, видны ли колёса и стёкла?
     validations:
       required: true
   - type: textarea
     id: mod_setup
     attributes:
-      label: Other mods and checks
-      description: "Were ArcPatch, A750 Stream Fix, ArsOpenGLFix or other rendering patches enabled? If you already tried Viewpoint with ArcFrame off, what happened? Don't rerun an unsafe test."
+      label: Other mods and checks / Другие моды и проверки
+      description: |
+        Were ArcPatch, A750 Stream Fix, ArsOpenGLFix or other rendering patches enabled? If you already tried Viewpoint with ArcFrame off, what happened? Don't rerun an unsafe test.
+
+        Были ли включены ArcPatch, A750 Stream Fix, ArsOpenGLFix или другие графические патчи? Если уже запускали Viewpoint без ArcFrame, что произошло? Не повторяйте опасный тест.
   - type: textarea
     id: logs
     attributes:
-      label: Frame report, log excerpts and screenshots
+      label: Frame report, logs and screenshots / Отчёт о кадре, журналы и скриншоты
       description: |
         If the game is stable, wait at least 10 seconds in 3D, then use ArcFrame 1.1.3 → Diagnostics → Capture & export report. Attach the TXT named in the Report row and a screenshot from the same angle if available. For vehicle slowdowns, include the Vehicle shader and Indirect mode settings. If export failed, paste the Report message and matching [ArcFrame][Report] lines from DebugLog.txt.
         For other builds or a crash, include the relevant log excerpt if available. Remove personal paths, server details and secrets before posting.
+
+        Если игра стабильна, подождите хотя бы 10 секунд в 3D и нажмите ArcFrame 1.1.3 → Diagnostics → Capture & export report. Приложите TXT из строки Report и по возможности скриншот с того же ракурса. При просадках у машин укажите настройки Vehicle shader и Indirect mode. Если отчёт не сохранился, скопируйте сообщение из Report и соответствующие строки [ArcFrame][Report] из DebugLog.txt.
+        Для других сборок или при вылете приложите фрагмент журнала, если он есть. Перед публикацией удалите личные пути, данные сервера и секреты.

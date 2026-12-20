@@ -44,7 +44,7 @@ On B580, the first switch from 2D to 3D can pause while the shader cache builds.
 
 **Standing next to a vehicle dropped the A750 to 2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The more of the screen the vehicle filled, the lower the frame rate. This happened independently of chunk baking. At the same spot the B580 held 96 FPS at 1080p (`Reflections=Ultra`, `Raindrops=High`).
 
-Visok compared 4K XeSS **Ultra Quality** and **Ultra Performance** on his A750 before the shader change. With the same 5 multi-draws and 0.03 M triangles, `models` fell from 87.29 to 29.58 ms and `glass models` from 159.00 to 51.76 ms. The times tracked the number of pixels shaded. That led to the vehicle fragment changes in 1.1.3.
+Before the shader change, Visok compared 4K XeSS **Ultra Quality** and **Ultra Performance** on his A750 (driver `32.0.101.9261`). With the same 5 multi-draws and 0.03 M triangles, `models` fell from 87.29 to 29.58 ms and `glass models` from 159.00 to 51.76 ms. The times tracked the number of pixels shaded. That led to the body and glass fragment shader changes in 1.1.3.
 
 With 17 packs at 4K, the 8 GB A750 used 7.01 / 8.10 GiB of VRAM, peaking at 7.38 GiB. FPS can also dip briefly at chunk boundaries while the game bakes walls and floors in a 19x19 area.
 
@@ -85,7 +85,7 @@ The panel has 5 tabs and 27 settings. The two new controls apply only to Alchemi
 
 `Full` includes Early-Z and checks the SHA-256 of the body and glass sources and `lib/vehicle.glsl` before rewriting them. The quarter-grid decoder cuts zone checks from 51 to 5, removes `ZONES[27]`, `GUARDS[4]`, zone matrices and up to 48 dot products, and uses constant indices only. The shader skips zero-weight HSV, rust, damage and blood work and uses `textureGrad` for conditional samples. The default B580 path rewrites 0 vehicle shaders.
 
-Offline on B580, driver `32.0.101.9261` compiled 60/60 variants. All 786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). **A750 frame times with the new shader are still pending.** If your game is stable, please [send reports](#diagnostics) for `Off` and `Full` at the same camera angle and XeSS preset.
+Offline on B580, driver `32.0.101.9261` compiled 60/60 variants across five built-in packs. In the default pack, all 786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). **A750 frame times with the new shader are still pending.** If your game is stable, please [send reports](#diagnostics) for `Off` and `Full` at the same camera angle and XeSS preset.
 
 The build checked 77/77 `@Patch` classes and reflection contracts for 69 classes, 125 fields and 36 methods. [Full changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md)
 
@@ -180,7 +180,7 @@ If the driver reports only `Intel Arc Graphics`, the status stays yellow: `ACTIV
 
 | Version | Shipped |
 |---|---|
-| v1.0.0 | Core B580 compatibility for PZ 42.22.2, later ported to PZ 42.23.0 and Viewpoint 0.1.7.2. |
+| v1.0.0 | B580 compatibility for [PZ 42.22.2 and Viewpoint 0.1.7](https://github.com/xhthc/arcframe/releases/tag/v1.0.0), later ported to [PZ 42.23.0 and Viewpoint 0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.0.0-pz42.23.0-vp0.1.7.2). |
 | v1.1.0 | One-frame TXT export, Intel Arc series detection, Windows PDH GPU/VRAM telemetry and conflict detection. |
 | v1.1.1 | Iris tessellation fixes, thread-safe settings sync, multiplayer Lua reset support, GL failure isolation and consistent frame reports. |
 | v1.1.2 | Lower render-thread overhead, runtime hook checks, Intel ICD diagnostics and experimental Alchemist rendering. |

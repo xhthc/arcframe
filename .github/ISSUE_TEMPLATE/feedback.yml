@@ -1,13 +1,19 @@
-name: Compatibility feedback
-description: Tell us how ArcFrame runs on your setup, or suggest an improvement.
+name: Compatibility feedback / Совместимость
+description: Report compatibility or suggest a change / Расскажите о совместимости или предложите изменение
 body:
   - type: markdown
     attributes:
-      value: Use **Bug report** for a crash, freeze, or rendering problem you want investigated.
+      value: |
+        For crashes, freezes or rendering problems, use **Bug report**.
+
+        Для сообщений о вылетах, зависаниях и проблемах с графикой выберите **Ошибка**.
   - type: textarea
     id: feedback
     attributes:
-      label: What did you try, or what would you like to see?
-      description: "For a compatibility report, include your GPU and driver, PZ and Viewpoint versions, and whether you used Modern or Vanilla Graphics. Tell us whether you got into 3D and how long you played. A short report is fine."
+      label: What did you try or want to change? / Что вы проверили или хотите изменить?
+      description: |
+        For compatibility, include your GPU, driver, PZ, Viewpoint, ZombieBuddy and ArcFrame versions. Did you use Modern or Vanilla Graphics? Did 3D start, and how long did you play?
+
+        Для проверки совместимости укажите видеокарту, драйвер и версии PZ, Viewpoint, ZombieBuddy и ArcFrame. Какой режим графики выбрали: Modern или Vanilla Graphics? Удалось ли войти в 3D и сколько времени вы играли?
     validations:
       required: true
