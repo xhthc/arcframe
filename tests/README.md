@@ -6,6 +6,8 @@ The build script runs `FrameIntervalsSmoke` (sample window, percentiles and paus
 
 Run `lua tests/SettingsSyncSmoke.lua` from the repository root with Lua 5.1 to check the optional settings sync, its polling interval and the missing bridge case.
 
+`ViewpointProfilerBridgeSmoke` checks the cached profiler sample, decimal commas and missing data. `ReportSmoke` checks the TXT and console against the current FrameBetween mode and hook counts. `AlchemistIndirectSmoke` switches modes, checks VBO cleanup and measures warmed allocations. `VehicleShaderFixSmoke` tests shader loading, pack overrides, zone decoding and material blends. `PanelSmoke` checks 5 tabs and 27 settings. The build uses simulated adapters. Driver compilation, pixel comparisons and in-game frame times require separate runs.
+
 ## One-frame checks
 
 Run `scripts/build.ps1` in a disposable copy of `mod`, `assets`, `scripts` and `tests`, including untracked files. Use the pinned game 42.23.0, Viewpoint 0.1.7.2 and ZombieBuddy 2.3.4 JARs with JDK 25. This replaces the ZIP in that copy. Lua is a separate check.

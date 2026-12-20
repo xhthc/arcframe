@@ -74,11 +74,11 @@ public final class PatchStatusSmoke {
     }
 
     private static void testBuildSha() {
-        expect("1.1.2 \u00b7 5094c574ec90",
+        expect("1.1.3 \u00b7 5094c574ec90",
                 ArcBridge.buildSha(ArcDiagnostics.VERSION, "5094c574ec906308dfdad8fbba67c63ba7dbbb2364f1647093fa43772082c485"));
-        expect("1.1.2 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.UNKNOWN));
-        expect("1.1.2 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, null));
-        expect("1.1.2 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, "short"));
+        expect("1.1.3 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.UNKNOWN));
+        expect("1.1.3 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, null));
+        expect("1.1.3 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, "short"));
     }
 
     private static void testPollAddonSettingsCme() throws Exception {

@@ -19,7 +19,11 @@ public final class ReportSmoke {
     }
 
     private static String debugLine() throws Exception {
-        var print = ArcDiagnostics.class.getDeclaredMethod("printSummary");
+        return logLine("printSummary", "[ArcFrame][DEBUG] ");
+    }
+
+    private static String logLine(String method, String prefix) throws Exception {
+        var print = ArcDiagnostics.class.getDeclaredMethod(method);
         print.setAccessible(true);
         var output = new java.io.ByteArrayOutputStream();
         var saved = System.out;
@@ -29,7 +33,7 @@ public final class ReportSmoke {
         } finally {
             System.setOut(saved);
         }
-        return output.toString().lines().filter(line -> line.startsWith("[ArcFrame][DEBUG] ")).findFirst().orElseThrow();
+        return output.toString().lines().filter(line -> line.startsWith(prefix)).findFirst().orElseThrow();
     }
 
     private static void inactive(Path dir, String mode) throws Exception {
@@ -376,6 +380,9 @@ public final class ReportSmoke {
         zombie.network.GameClient.client = true;
         inactive(dir, "multiplayer");
         zombie.network.GameClient.client = false;
+        zombie.network.GameServer.server = true;
+        inactive(dir, "multiplayer-server");
+        zombie.network.GameServer.server = false;
         decoupled.setBoolean(null, false);
         inactive(dir, "debug-frameBetween-off");
         decoupled.setBoolean(null, true);
@@ -385,16 +392,19 @@ public final class ReportSmoke {
         io.submit(ArcDiagnostics::checkRuntimeHooks).get(5, TimeUnit.SECONDS);
         expect(ArcBridge.statusLine(), "DEGRADED - 0 hits: FrameBetween.frame");
         expect(export(dir, "missing-frame"), "Runtime hook check: WARNING: 0 hits: FrameBetween.frame");
-        Patch_FrameBetweenFrame.enter(false);
-        Patch_FrameBetweenFrame.enter(true);
+        String cleared = io.submit(() -> {
+            Patch_FrameBetweenFrame.enter(false);
+            Patch_FrameBetweenFrame.enter(true);
+            zombie.core.opengl.RenderThread.setWaitForRenderState(true);
+            return logLine("checkRuntimeHooks", "[ArcFrame] Runtime hook check:");
+        }).get(5, TimeUnit.SECONDS);
+        if (!cleared.equals("[ArcFrame] Runtime hook check: OK")) throw new AssertionError(cleared);
         if (ArcDiagnostics.count(ArcDiagnostics.P_FRAME_BETWEEN_FRAME) != 2) throw new AssertionError("frame entries");
         ArcBridge.setDisableFrameBetween(false);
         if (Patch_FrameBetweenTaken.enter(null) || ArcDiagnostics.count(ArcDiagnostics.P_FRAME_BETWEEN_TAKEN) != 2)
             throw new AssertionError("FrameBetween.taken must count blocked and unblocked entries");
         ArcBridge.setDisableFrameBetween(true);
-        io.submit(ArcDiagnostics::checkRuntimeHooks).get(5, TimeUnit.SECONDS);
         if (!ArcDiagnostics.missingHooks().isEmpty()) throw new AssertionError("hook warning did not clear");
-        zombie.core.opengl.RenderThread.setWaitForRenderState(true);
         String woven = export(dir, "woven");
         expect(woven, "Runtime hook check: OK");
         if (woven.contains("FrameBetween.frame: inactive")) throw new AssertionError("FrameBetween.frame already recorded two hits");

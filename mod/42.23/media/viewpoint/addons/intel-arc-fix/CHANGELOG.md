@@ -1,3 +1,58 @@
+## ArcFrame 1.1.3
+
+Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · `v1.1.3-pz42.23.0-vp0.1.7.2`
+
+### Vehicle rendering on Alchemist (experimental)
+
+Visok compared two 4K XeSS presets on his Arc A750 with driver `32.0.101.9261`. Both runs used 5 multi-draws and 0.03 M triangles. With the geometry unchanged, the GPU spent less time shading the vehicle at the lower internal resolution.
+
+| GPU pass | Ultra Quality | Ultra Performance |
+|---|---:|---:|
+| `models` | 87.29 ms | 29.58 ms |
+| `glass models` | 159.00 ms | 51.76 ms |
+
+That comparison identified the vehicle fragment bottleneck. **We have no A750 frame times for the new shader yet.** On a stable A750, please send a TXT for `Off` and `Full` at the same camera angle and XeSS preset. Never repeat a test that froze the PC, forced a reboot or cut video output.
+
+The panel has 5 tabs and 27 settings. Under **Shaders > [Alchemist only] Vehicle shader**, choose a mode, then reload shaders or restart. `-Darcframe.alchemistVehicleShader=full|early_z|off` overrides the selection.
+
+- `Early-Z` (`early_z`) adds `layout(early_fragment_tests) in;` only to `vehicle_glass.frag`. The glass pass reads depth with depth writes disabled.
+- `Full` (`full`, default on Alchemist) includes Early-Z. For the body and glass passes, ArcFrame checks the fragment source and `lib/vehicle.glsl` against pinned SHA-256 hashes. The quarter-grid decoder uses 5 zone checks instead of 51. It removes `ZONES[27]`, `GUARDS[4]`, zone matrices and up to 48 dot products. It uses only constant indices, skips zero-weight HSV, rust, damage and blood work, and uses `textureGrad` for conditional samples.
+- `Off` keeps the original vehicle shaders. ArcFrame leaves unmatched sources alone. The B580 path made 0 vehicle rewrites.
+
+Offline on B580, driver `32.0.101.9261` compiled 60/60 shader variants. All 786,432/786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). These checks cover compilation and output. The FPS effect on the A750 is still unknown.
+
+### Draw modes and diagnostics
+
+- **Barriers & Sync > [Alchemist only] Indirect mode** switches live between `Direct` (default), `Dedicated BO` (separate command buffer) and `Stock` (Viewpoint). No restart required. `-Darcframe.alchemistIndirect=direct|dedicated_bo|stock` takes precedence. `ModelBatches#issue` now detaches its private VBO from binding 6 in `finally`, including on failure. Offline tests measured 0 B allocated per million warmed hook calls per mode and 0 replacement GL calls on Battlemage.
+- Click **Diagnostics > Capture & export report** once. The TXT now includes `[Viewpoint GPU Parts]`. The writer reads the latest cached 10-second sample from `Profile.report()` without locking, even with `profiler.serve=false` and `-debug` off. It converts decimal commas to decimal points. The profiler bridge adds no work to the render loop.
+- `WARNING: 0 hits: FrameBetween.frame` no longer appears during loading (`FP.ahead`), in isometric view (`frame(false)`), in multiplayer (`GameClient.client` or `GameServer.server`) or with FrameBetween off. The console and TXT omit `inactive in current mode` once the hook has hits. The separate `FrameBetween.taken` check remains.
+- On Alchemist, periodic `[ArcFrame][DEBUG]` lines now end with `alchemistIndirect=... rot=... waitMax=...ms` and list disabled sites if any. The Battlemage log format stays the same.
+
+Thanks to **Visok** for testing Modern graphics and 3D packs on his A750, sending reports and Windows Event Logs, measuring VRAM use and the slowdown near cars, and comparing GPU pass times across XeSS presets. His measurements guided the shader changes.
+
+### Машины на Alchemist (экспериментальный режим)
+
+Visok сравнил два режима XeSS в 4K на своей Arc A750 с драйвером `32.0.101.9261`. В обоих случаях было 5 вызовов multi-draw и 0,03 млн треугольников. При переходе с Ultra Quality на Ultra Performance время `models` снизилось с 87,29 до 29,58 мс, а `glass models` со 159,00 до 51,76 мс. Геометрия не изменилась. Так удалось выделить затраты на обработку фрагментов кузова и стёкол.
+
+**Время кадра с новым шейдером на A750 ещё не измеряли.** Если игра работает стабильно, пришлите два отчёта TXT для `Off` и `Full` с одного ракурса при одинаковой настройке XeSS. Если ПК завис, потребовалась принудительная перезагрузка или пропал видеосигнал, не повторяйте тест.
+
+На панели 5 вкладок и 27 настроек. Выберите режим в **Shaders > [Alchemist only] Vehicle shader** и перезагрузите шейдеры или перезапустите игру. Параметр JVM `-Darcframe.alchemistVehicleShader=full|early_z|off` имеет приоритет.
+
+- `Early-Z` (`early_z`) добавляет `layout(early_fragment_tests) in;` только в `vehicle_glass.frag`. При отрисовке стёкол запись в буфер глубины выключена.
+- `Full` (`full`, по умолчанию на Alchemist) включает Early-Z. Для кузова и стёкол ArcFrame сверяет SHA-256 фрагментных шейдеров и `lib/vehicle.glsl`. Определение зоны по сетке с шагом 0,25 требует 5 проверок вместо 51. Убрали `ZONES[27]`, `GUARDS[4]`, матрицы зон и до 48 скалярных произведений. Все индексы постоянные. При нулевом весе шейдер пропускает расчёты HSV, ржавчины, повреждений и крови. Для выборок внутри условий использует `textureGrad`.
+- `Off` сохраняет исходные шейдеры машин. При несовпадении хешей ArcFrame оставляет исходники без изменений. На B580 замен шейдеров машин не было.
+
+Вне игры на B580 драйвер `32.0.101.9261` скомпилировал 60/60 вариантов. При сравнении `Off` и `Full` совпали все 786 432 пикселя синтетического теста (кузов RGBA8, стёкла RGBA16F). Влияние на FPS на A750 пока неизвестно.
+
+### Отрисовка и диагностика
+
+- **Barriers & Sync > [Alchemist only] Indirect mode** переключает режим без перезапуска: `Direct` (по умолчанию), `Dedicated BO` (отдельный буфер команд) или `Stock` (код Viewpoint). Приоритет у `-Darcframe.alchemistIndirect=direct|dedicated_bo|stock`. В `ModelBatches#issue` блок `finally` снимает привязку VBO с позиции 6 даже при ошибке. После прогрева тест зафиксировал 0 байт выделений на миллион вызовов хука в каждом режиме. На Battlemage подмен вызовов GL не было.
+- Одно нажатие **Diagnostics > Capture & export report** добавляет в TXT раздел `[Viewpoint GPU Parts]`. При записи отчёта ArcFrame без блокировок читает из `Profile.report()` последнюю сводку за 10 секунд, даже при `profiler.serve=false` и без `-debug`. Десятичные запятые заменяет точками. В цикле рендера дополнительной работы нет.
+- Убрали ложное `WARNING: 0 hits: FrameBetween.frame` при загрузке (`FP.ahead`), в изометрии (`frame(false)`), в сетевой игре (`GameClient.client` или `GameServer.server`) и при выключенном FrameBetween. Если хук уже срабатывал, в консоли и TXT нет приписки `inactive in current mode`. Проверка `FrameBetween.taken` остаётся отдельной.
+- На Alchemist в конце периодических строк `[ArcFrame][DEBUG]` видны `alchemistIndirect=... rot=... waitMax=...ms` и отключённые точки вызова, если они есть. Формат журнала Battlemage прежний.
+
+Спасибо **Visok** за проверку Modern и пакетов 3D-моделей на своей A750, отчёты, журналы событий Windows, замеры расхода VRAM и просадки FPS у машин. По его сравнению проходов GPU в двух режимах XeSS мы выбрали, что изменить в шейдерах.
+
 ## ArcFrame 1.1.2
 
 Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · `v1.1.2-pz42.23.0-vp0.1.7.2`

@@ -3,9 +3,17 @@
 **English** · [Русский](ALCHEMIST_INVESTIGATION.ru.md) · [Back to README](../README.md)
 
 > [!WARNING]
-> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use the logs you already have. ArcFrame 1.1.2 enables the Alchemist fixes automatically on Windows. They remain **EXPERIMENTAL**. Tests on physical A580 and A770 cards are still pending.
+> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use the logs you already have. ArcFrame 1.1.3 enables the experimental Alchemist fixes automatically on Windows. Tests on physical A580 and A770 cards are still pending.
 
-## Post-release testing: Arc A750
+## ArcFrame 1.1.3: vehicle fragment cost
+
+Visok compared 4K XeSS Ultra Quality and Ultra Performance on his A750 (`32.0.101.9261`). Geometry stayed at 5 multi-draws and 0.03 M triangles. With fewer pixels to shade, `models` fell from 87.29 to 29.58 ms and `glass models` from 159.00 to 51.76 ms. The two columns in the [changelog](../CHANGELOG.md) refer to XeSS presets. Both measurements predate the shader change.
+
+`Shaders > [Alchemist only] Vehicle shader` defaults to `Full`. It reduces work per fragment on the body and glass. `Early-Z` isolates the glass depth change. `Off` uses the original shaders. Reload shaders or restart after each change. The offline B580 test on driver `32.0.101.9261` compiled 60/60 variants and found zero differences across 786,432 RGBA8/RGBA16F test pixels. Live frame times on A750 are still pending.
+
+On a stable system, keep the same scene, camera, XeSS preset and draw mode. Wait at least 10 seconds after each change. Click **Diagnostics > Capture & export report** once per mode. Compare `models` and `glass models` in `[Viewpoint GPU Parts]` and include the rewrite counters `vehicleGlassEarlyZ` and `vehicleMaterialOpt`. The GPU figures come from Viewpoint's latest interval and can include earlier frames.
+
+## ArcFrame 1.1.2: A750 results
 
 [LIVE-VERIFIED] The physical A750 ran the released ArcFrame 1.1.2 (`3def7141979a`) with `igxehpgicd64.dll 32.0.101.9261`, Modern graphics and 4K XeSS. The launcher skipped `ProjectZomboid64.json`, so every run used `direct`. We have no physical A750 result for `dedicated_bo` yet.
 
@@ -19,7 +27,7 @@ No session crashed or locked up the PC. The longest ran for 24 min / 57,869 fram
 | Modern graphics | 9/9 G-buffer samples. Walls, floors, furniture, vehicles and 3D packs rendered correctly with `textureCompression=true`. The tested scenes ran at about 54-60 FPS. |
 | Loading | `WARNING: 0 hits: FrameBetween.frame` appeared before 3D and cleared to `OK` in-game. This temporary warning was harmless. |
 
-**Vehicle slowdown.** Standing next to a vehicle cut the A750 to **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The slowdown grew with the area the vehicle covered on screen, independently of chunk baking. At the same spot the B580 held 96 FPS without a drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). We're comparing `127.0.0.1:7381/summary` readings as we toggle Viewpoint settings to isolate the GPU pass on the A750.
+**Vehicle slowdown.** Standing next to a vehicle cut the A750 to **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The slowdown grew with the area the vehicle covered on screen, independently of chunk baking. At the same spot the B580 held 96 FPS without a drop at 1080p (`Reflections=Ultra`, `Raindrops=High`).
 
 **VRAM pressure.** At 4K with 17 packs, the 8 GB A750 used 7.01 / 8.10 GiB, with a peak of 7.38 GiB. At chunk boundaries, baking walls and floors in a 19x19 area can cause brief FPS dips.
 

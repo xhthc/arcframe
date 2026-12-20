@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.lwjgl.opengl.GL32;
 
 public final class ArcDiagnostics {
-    public static final String VERSION = "1.1.2";
+    public static final String VERSION = "1.1.3";
 
     // Patch telemetry IDs
     public static final int P_SHADER_EPIPOLAR = 0;
@@ -259,7 +259,8 @@ public final class ArcDiagnostics {
         try {
             // frame(Z)V publishes !decoupled via this volatile flag. PZ also clears it during Lua reload.
             return !zombie.core.opengl.RenderThread.isWaitForRenderState()
-                    && viewpoint.core.View.enabled && !viewpoint.core.View.thirdPerson && !zombie.network.GameClient.client
+                    && viewpoint.core.View.enabled && !viewpoint.core.View.thirdPerson
+                    && !zombie.network.GameClient.client && !zombie.network.GameServer.server
                     && zombie.GameWindow.states.current instanceof zombie.gameStates.IngameState
                     && Boolean.TRUE.equals(FrameFields.get("FrameBetween", "decoupled"));
         } catch (LinkageError | RuntimeException unavailable) {
@@ -328,6 +329,10 @@ public final class ArcDiagnostics {
             return frames < CHECK_FRAMES && hits[P_WORLD_BEGIN] < CHECK_FRAMES;
         }
 
+        boolean frameInactive(long[] hits) {
+            return build.supported && !frameExpected && hits[P_FRAME_BETWEEN_FRAME] == 0;
+        }
+
         String missingHooks(long[] hits) {
             if (warmingUp(hits)) return "";
             var missing = new StringJoiner(", ");
@@ -385,12 +390,13 @@ public final class ArcDiagnostics {
     static void checkRuntimeHooks() {
         if (frameCount < CHECK_FRAMES && count(P_WORLD_BEGIN) < CHECK_FRAMES) return;
         ReportState state = ReportState.capture();
-        String missing = state.missingHooks(readHits());
+        long[] hits = readHits();
+        String missing = state.missingHooks(hits);
         if (missing.equals(missingHooks)) return;
         missingHooks = missing;
         if (!missing.isEmpty()) System.out.println("[ArcFrame] Runtime hook check: " + hookWarning(missing));
         else if (state.glActive() || state.arcSafe) System.out.println("[ArcFrame] Runtime hook check: OK"
-                + (state.frameExpected ? "" : "; " + FRAME_INACTIVE));
+                + (state.frameInactive(hits) ? "; " + FRAME_INACTIVE : ""));
     }
 
     private static ReportState takeFrozenState(long[] hits) {
@@ -580,7 +586,7 @@ public final class ArcDiagnostics {
         w.println("Runtime hook check: " + (!state.glActive() && !state.arcSafe ? "inactive"
                 : state.warmingUp(request.hits) ? "pending (need " + CHECK_FRAMES + " world frames)"
                 : missing.isEmpty() ? "OK (active groups)" : hookWarning(missing)));
-        if (state.build.supported && !state.frameExpected && request.hits[P_FRAME_BETWEEN_FRAME] == 0) w.println(FRAME_INACTIVE);
+        if (state.frameInactive(request.hits)) w.println(FRAME_INACTIVE);
         w.println("ArcFrame hits (session): world_finish=" + request.hits[P_WORLD_FINISH] + "; framestream:put=" + request.hits[P_FRAMESTREAM_PUT]);
         if (conflicts == null) w.println("Other patches on classpath: check unavailable");
         else if (conflicts.isEmpty()) w.println("Other patches on classpath: None detected (ArcPatch, StreamFix, ArsOpenGLFix only; other patches may be present)");

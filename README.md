@@ -6,15 +6,15 @@
 
 ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics for [Project Viewpoint 0.1.7.2](https://steamcommunity.com/sharedfiles/filedetails/?id=3809306528) on Project Zomboid 42.23.0.
 
-**English** · [Русский](README.ru.md)
+**English** · [Русский](README_RU.md)
 
-[Release 1.1.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.2-pz42.23.0-vp0.1.7.2) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Download ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.2-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.2-42.23.0.zip) · [What It Fixes](#what-arcframe-fixes-and-improves) · [Installation](#installation) · [Diagnostics](#diagnostics) · [Alchemist Notes](docs/ALCHEMIST_INVESTIGATION.md) · [Roadmap](#roadmap) · [Changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md) · [Report a bug](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
+[Release 1.1.3](https://github.com/xhthc/arcframe/releases/tag/v1.1.3-pz42.23.0-vp0.1.7.2) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Download ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.3-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.3-42.23.0.zip) · [What It Fixes](#what-arcframe-fixes-and-improves) · [Installation](#installation) · [Diagnostics](#diagnostics) · [Alchemist Notes](docs/ALCHEMIST_INVESTIGATION.md) · [Roadmap](#roadmap) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
 
 </div>
 
 > [!WARNING]
-> **Intel Arc A580 / A750 / A770: experimental support in 1.1.2.**
-> In earlier versions, A750 and A770 users reported missing surfaces and freezes that locked up the PC about 10 seconds into 3D. On the [A750](#arc-a750), 1.1.2 ran Modern graphics without a freeze in these tests. Standing next to a vehicle still cut the frame rate to **2-5 FPS**.
+> **Intel Arc A580 / A750 / A770: experimental support in 1.1.3.**
+> Earlier A750 and A770 reports described missing surfaces and PC freezes about 10 seconds into 3D. The [A750 tests](#arc-a750) on 1.1.2 ran without a freeze, but standing next to a car cut the frame rate to **2-5 FPS**. The new vehicle shader targets that slowdown. Its effect on A750 frame times is still unknown.
 > **If your PC froze, needed a hard reboot or lost video output, do not repeat the test.**
 >
 > [Alchemist investigation: ruled-out causes and active hypotheses](docs/ALCHEMIST_INVESTIGATION.md).
@@ -27,8 +27,8 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 |---|---|---|
 | B580 (Battlemage) | **[LIVE-VERIFIED]** | Windows `32.0.101.9261`: 9.5 hours, 667,295 frames, 811/811 wrap waits, `glFinish=0/0`. A separate 1.1.2 run reached 5,829 frames and 9/9 waits. |
 | B570 (Battlemage) | **[VERIFIED]** | Same validated Battlemage path. Offline tests cover detection, the 256 MiB ring and all five draw hooks. Live numbers are from B580. |
-| A750 (Alchemist) | **EXPERIMENTAL** | [LIVE-VERIFIED] ArcFrame uses `direct` by default on Windows. [Test results](#arc-a750) |
-| A580 / A770 (Alchemist) | **EXPERIMENTAL** | ArcFrame enables the same fixes on Windows. Neither card has been tested with 1.1.2 yet. |
+| A750 (Alchemist) | **EXPERIMENTAL** | [In-game results for 1.1.2](#arc-a750). Windows defaults in 1.1.3: `Direct` and `Full`. |
+| A580 / A770 (Alchemist) | **EXPERIMENTAL** | Same Windows defaults. Tests on both cards are pending. |
 | Other Arc and Xe iGPUs | Detection only | [Recognized models](#gpu-models) |
 
 On B580, the first switch from 2D to 3D can pause while the shader cache builds. One test took 38 seconds cold and 1.2 seconds with a warm cache.
@@ -42,7 +42,9 @@ On B580, the first switch from 2D to 3D can pause while the shader cache builds.
 
 [LIVE-VERIFIED] On a physical A750, ArcFrame 1.1.2 (`3def7141979a`) ran at about **54-60 FPS** in the tested Modern scenes with 4K XeSS and `igxehpgicd64.dll 32.0.101.9261`. Walls, floors, furniture, vehicles and 3D packs rendered correctly with `textureCompression=true`.
 
-**Standing next to a vehicle dropped the A750 to 2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The more of the screen the vehicle filled, the lower the frame rate. This happened independently of chunk baking. At the same spot the B580 held 96 FPS with no drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). We're using `127.0.0.1:7381/summary` and Viewpoint toggles to find which GPU pass slows down on the A750.
+**Standing next to a vehicle dropped the A750 to 2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The more of the screen the vehicle filled, the lower the frame rate. This happened independently of chunk baking. At the same spot the B580 held 96 FPS at 1080p (`Reflections=Ultra`, `Raindrops=High`).
+
+Visok compared 4K XeSS **Ultra Quality** and **Ultra Performance** on his A750 before the shader change. With the same 5 multi-draws and 0.03 M triangles, `models` fell from 87.29 to 29.58 ms and `glass models` from 159.00 to 51.76 ms. The times tracked the number of pixels shaded. That led to the vehicle fragment changes in 1.1.3.
 
 With 17 packs at 4K, the 8 GB A750 used 7.01 / 8.10 GiB of VRAM, peaking at 7.38 GiB. FPS can also dip briefly at chunk boundaries while the game bakes walls and floors in a 19x19 area.
 
@@ -72,18 +74,27 @@ The reported gain was **+20–25 FPS**, depending on the scene. Separate runs sh
 - **Arc Safe.** Under **Viewpoint → Settings → Advanced → Addons → ArcFrame → General**, turn on **Arc Safe** and restart to disable FrameBetween and FSR Frame Generation. XeSS Native AA remains available.
 - **In-game diagnostics.** The Addons panel shows live status, conflicting patches, **Build SHA** and optional Windows GPU load and VRAM readings. You can export one frame to TXT. Capture adds no diagnostic GL calls to ordinary frames.
 
-### What's new in 1.1.2
+### What's new in 1.1.3
 
-- [VERIFIED] The warmed pose cache reuses memory. Manual captures no longer skew gameplay percentiles or spike counts. Reports list loaded Intel OpenGL drivers on Windows and check active hooks after 120 world frames.
-- [VERIFIED] Alchemist gets four `glass_water.comp` guards and direct draws at five sites. For A/B testing on a stable system, `-Darcframe.alchemistIndirect=dedicated_bo` keeps indirect draws in a separate command buffer. These changes stay off on Battlemage by default.
-- [BYTECODE-VERIFIED] Offline tests cover **77/77 `@Patch` classes** and reflection contracts for 55 classes, 118 fields and 29 methods. [Full changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md)
+**Diagnostics > Capture & export report** adds `[Viewpoint GPU Parts]` to the TXT in one click. The report writer reads Viewpoint's cached `Profile.report()` sample without locking. It works with `profiler.serve=false` and `-debug` off, converts decimal commas to points and adds no work to the render loop.
+
+The panel has 5 tabs and 27 settings. The two new controls apply only to Alchemist:
+
+- **Barriers & Sync > [Alchemist only] Indirect mode** switches live between `Direct` (default), `Dedicated BO` (separate command buffer) and `Stock` (Viewpoint). No restart required. `-Darcframe.alchemistIndirect=direct|dedicated_bo|stock` overrides the menu. `ModelBatches#issue` now detaches its VBO from binding 6 in `finally`. Offline tests measured 0 B per million warmed hook calls per mode and 0 replacement GL calls on Battlemage.
+- **Shaders > [Alchemist only] Vehicle shader** offers `Full` (default), `Early-Z` and `Off`. Reload shaders or restart to apply. JVM override: `-Darcframe.alchemistVehicleShader=full|early_z|off`. `Early-Z` adds `layout(early_fragment_tests) in;` only to `vehicle_glass.frag`, where depth writes are off. `Off` keeps the original shaders.
+
+`Full` includes Early-Z and checks the SHA-256 of the body and glass sources and `lib/vehicle.glsl` before rewriting them. The quarter-grid decoder cuts zone checks from 51 to 5, removes `ZONES[27]`, `GUARDS[4]`, zone matrices and up to 48 dot products, and uses constant indices only. The shader skips zero-weight HSV, rust, damage and blood work and uses `textureGrad` for conditional samples. The default B580 path rewrites 0 vehicle shaders.
+
+Offline on B580, driver `32.0.101.9261` compiled 60/60 variants. All 786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). **A750 frame times with the new shader are still pending.** If your game is stable, please [send reports](#diagnostics) for `Off` and `Full` at the same camera angle and XeSS preset.
+
+The build checked 77/77 `@Patch` classes and reflection contracts for 69 classes, 125 fields and 36 methods. [Full changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md)
 
 The earlier community patch `1.7.9` reportedly used direct draws for 3 vehicle shaders plus a separate redraw. The other 4 MDI sites stayed indirect. Seeing car bodies in that test didn't establish that stock MDI worked.
 
 ## Installation
 
 1. Subscribe to [Project Viewpoint](https://steamcommunity.com/sharedfiles/filedetails/?id=3809306528) and [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853). **Follow ZombieBuddy's installation instructions. Subscribing alone is not enough.**
-2. Subscribe to ArcFrame on [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) or install [ArcFrame-1.1.2-42.23.0.zip](https://github.com/xhthc/arcframe/releases/download/v1.1.2-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.2-42.23.0.zip). **Enable only one copy.** Remove any manual copy before using Workshop.
+2. Subscribe to ArcFrame on [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) or install [ArcFrame-1.1.3-42.23.0.zip](https://github.com/xhthc/arcframe/releases/download/v1.1.3-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.3-42.23.0.zip). **Enable only one copy.** Remove any manual copy before using Workshop.
 3. Enable **ZombieBuddy → Project Viewpoint → ArcFrame** in that order. Restart the game, then review and accept the ZombieBuddy and Viewpoint prompts. Viewpoint may show `Amber` because the add-on calls the companion Java patch.
 
 <details>
@@ -94,7 +105,7 @@ Close the game. In your Zomboid user directory, move the old `Viewpoint_ArcB580_
 Alternatively, put the ZIP in the repository root and run [scripts/install.ps1](scripts/install.ps1) there:
 
 ```powershell
-powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.2-42.23.0.zip
+powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.3-42.23.0.zip
 ```
 
 Add `-WhatIf` to preview the destination or `-Sha256 <hash>` to check the ZIP against its entry in `SHA256SUMS.txt`. The installer refuses to overwrite an existing copy.
@@ -105,10 +116,10 @@ Add `-WhatIf` to preview the destination or `-Sha256 <hash>` to check the ZIP ag
 
 **Capture only if the game is stable.** After a full-PC freeze, reboot or loss of video, send only the files you already have.
 
-On the A750, `WARNING: 0 hits: FrameBetween.frame` sometimes appeared during loading, before 3D started. It's harmless if it clears to `OK` in-game, as it did in these runs.
+ArcFrame 1.1.3 suppresses the false `WARNING: 0 hits: FrameBetween.frame` during loading (`FP.ahead`), in isometric view (`frame(false)`), in multiplayer (`GameClient.client` or `GameServer.server`) and when FrameBetween is off. Once the hook has hits, the TXT and console omit `inactive in current mode`. Only Alchemist adds `alchemistIndirect=... rot=... waitMax=...ms` to periodic `[ArcFrame][DEBUG]` lines. The Battlemage format stays the same.
 
-1. Open **Viewpoint → Settings → Advanced → Addons → ArcFrame → Diagnostics**. Check for `Other patches: None detected` and `Build SHA: 1.1.2 · 3def7141979a`.
-2. With the problem visible in 3D, keep the camera still and rendering unpaused. Click **Capture & export report** once. Wait for `saved` in **Report**.
+1. Open **Viewpoint → Settings → Advanced → Addons → ArcFrame → Diagnostics**. Check for `Other patches: None detected` and `Build SHA: 1.1.3 · 7264e048b2ed`.
+2. With the problem visible in 3D, keep the camera still and rendering unpaused. Allow at least 10 seconds for a profiler sample. Click **Capture & export report** once. Wait for `saved` in **Report**. GPU pass times cover the latest profiler interval and can include earlier frames.
 3. Attach `viewpoint-arc-report-*.txt` from your Zomboid user directory and a screenshot from the same angle to a [GitHub bug report](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml). Include your GPU, driver, versions and game mode. Remove personal details before posting.
 
 If a car body is missing, say whether you can see the wheels and glass. If export fails, include the **Report** message, the time you clicked and the matching `[ArcFrame][Report]` lines from `DebugLog.txt`.
@@ -172,11 +183,12 @@ If the driver reports only `Intel Arc Graphics`, the status stays yellow: `ACTIV
 | v1.0.0 | Core B580 compatibility for PZ 42.22.2, later ported to PZ 42.23.0 and Viewpoint 0.1.7.2. |
 | v1.1.0 | One-frame TXT export, Intel Arc series detection, Windows PDH GPU/VRAM telemetry and conflict detection. |
 | v1.1.1 | Iris tessellation fixes, thread-safe settings sync, multiplayer Lua reset support, GL failure isolation and consistent frame reports. |
-| **v1.1.2 (current)** | Lower render-thread overhead, runtime hook checks, Intel ICD diagnostics and experimental Alchemist rendering. |
+| v1.1.2 | Lower render-thread overhead, runtime hook checks, Intel ICD diagnostics and experimental Alchemist rendering. |
+| **v1.1.3 (current)** | GPU pass times in TXT, live draw selection, experimental vehicle shaders and corrected FrameBetween warnings. |
 
 ### v1.2.x · Research
 
-**[Alchemist](docs/ALCHEMIST_INVESTIGATION.md).** Profile the A750 near vehicles, measure VRAM use during baking, check `dedicated_bo` and test 1.1.2 on the A580 and A770.
+**[Alchemist](docs/ALCHEMIST_INVESTIGATION.md).** Compare vehicle shader modes on A750, measure VRAM use during baking, check `dedicated_bo` and test on A580 and A770.
 
 **B580 (Battlemage).** Compare `Default` and `Vivid` pass times with Viewpoint's `GpuParts` profiler.
 
@@ -203,10 +215,10 @@ powershell -NoProfile -File .\scripts\build.ps1 `
 lua tests/SettingsSyncSmoke.lua
 ```
 
-The build runs the [offline Java tests](tests/README.md), Viewpoint scanner and ZombieBuddy weaving checks, then writes `build/ArcFrame-1.1.2-42.23.0.zip`. The Lua check runs separately.
+The build runs the [offline Java tests](tests/README.md), Viewpoint scanner and ZombieBuddy weaving checks, then writes `build/ArcFrame-1.1.3-42.23.0.zip`. The Lua check runs separately.
 
 </details>
 
-Thanks to **Visok** for testing 1.1.2 in-game on his Arc A750. He checked Modern graphics and 3D model packs, sent diagnostic reports and Windows Event Logs, and measured the slowdown near vehicles and the rise in VRAM use. Thanks to everyone who shared captures and driver details.
+Thanks to **Visok** for testing 1.1.2 on his Arc A750. He checked Modern graphics and 3D packs, sent diagnostic reports and Windows Event Logs, and measured VRAM use and the slowdown near cars. His comparison of XeSS presets showed where the vehicle shaders were spending GPU time.
 
 This unofficial patch has no affiliation with Intel, The Indie Stone, Project Viewpoint or ZombieBuddy.

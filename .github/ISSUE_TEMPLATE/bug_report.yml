@@ -51,5 +51,5 @@ body:
     attributes:
       label: Frame report, log excerpts and screenshots
       description: |
-        If the game is stable, use ArcFrame 1.1.2 → Diagnostics → Capture & export report. Attach the TXT named in the Report row and a screenshot from the same angle if available. If export failed, paste the Report message and matching [ArcFrame][Report] lines from DebugLog.txt.
+        If the game is stable, wait at least 10 seconds in 3D, then use ArcFrame 1.1.3 → Diagnostics → Capture & export report. Attach the TXT named in the Report row and a screenshot from the same angle if available. For vehicle slowdowns, include the Vehicle shader and Indirect mode settings. If export failed, paste the Report message and matching [ArcFrame][Report] lines from DebugLog.txt.
         For other builds or a crash, include the relevant log excerpt if available. Remove personal paths, server details and secrets before posting.

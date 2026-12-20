@@ -209,6 +209,7 @@ public final class HookAbiSmoke {
         checkField(loader, classes, fields, "viewpoint.core.View", "enabled", "boolean", true, true);
         checkField(loader, classes, fields, "viewpoint.core.View", "thirdPerson", "boolean", true, true);
         checkField(loader, classes, fields, "zombie.network.GameClient", "client", "boolean", true, true);
+        checkField(loader, classes, fields, "zombie.network.GameServer", "server", "boolean", true, true);
         checkField(loader, classes, fields, "zombie.GameWindow", "states", "zombie.gameStates.GameStateMachine", true, true);
         checkField(loader, classes, fields, "zombie.gameStates.GameStateMachine", "current", "zombie.gameStates.GameState", false, true);
         checkMethod(loader, classes, methods, "zombie.core.opengl.RenderThread", "isWaitForRenderState", new String[0], "boolean", true, true);
