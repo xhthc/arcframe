@@ -4,22 +4,31 @@ Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · `v1
 
 ### Vehicle rendering on Alchemist (experimental)
 
-Visok compared two 4K XeSS presets on his Arc A750 with driver `32.0.101.9261`. Both runs used 5 multi-draws and 0.03 M triangles. With the geometry unchanged, the GPU spent less time shading the vehicle at the lower internal resolution.
+[LIVE-VERIFIED] Visok tested both versions on one Intel Arc A750 (driver `32.0.101.9261`) while standing next to a vanilla car. XeSS Ultra Quality rendered at 2560x1440 (67%) for 4K output.
 
-| GPU pass | Ultra Quality | Ultra Performance |
+| Near a vanilla car | 1.1.2 | 1.1.3 · `Full` (default) |
 |---|---:|---:|
-| `models` | 87.29 ms | 29.58 ms |
-| `glass models` | 159.00 ms | 51.76 ms |
+| `models` | 87.29 ms | 0.38 ms |
+| `glass models` | 159.00 ms | 0.10 ms |
+| Both passes | 246.29 ms | 0.48 ms |
+| Reflections | Off | On (3.16 ms) |
+| FPS in the report | 3 | 48–52 |
 
-That comparison identified the vehicle fragment bottleneck. **We have no A750 frame times for the new shader yet.** On a stable A750, please send a TXT for `Off` and `Full` at the same camera angle and XeSS preset. Never repeat a test that froze the PC, forced a reboot or cut video output.
+The 1.1.3 report covered 5,366 frames. It recorded `gpu_total = 18.43 ms`, `P99 = 26.26 ms`, `glError = 0x0` and `maxWait = 0.00 ms`. Frames over 33.33 ms: 0/256. FrameBetween showed `OK (active groups)` without the false `0 hits` warning.
+
+Visok reported a steady 40–60 FPS near vehicles, no lag and the same visuals as stock. He felt FPS was slightly lower with `Early-Z` alone than with `Full`. He did not capture a separate `Early-Z` TXT.
+
+In a separate 1.1.2 test, Visok switched from XeSS Ultra Quality to Ultra Performance. With the same 5 multi-draws and 0.03 M triangles, `models` fell to 29.58 ms and `glass models` to 51.76 ms. That pointed to the cost of shading each pixel of the body and glass.
+
+Never repeat a test that froze the PC, forced a reboot or cut video output.
 
 The panel has 5 tabs and 27 settings. Under **Shaders > [Alchemist only] Vehicle shader**, choose a mode, then reload shaders or restart. `-Darcframe.alchemistVehicleShader=full|early_z|off` overrides the selection.
 
 - `Early-Z` (`early_z`) adds `layout(early_fragment_tests) in;` only to `vehicle_glass.frag`. The glass pass reads depth with depth writes disabled.
 - `Full` (`full`, default on Alchemist) includes Early-Z. For the body and glass passes, ArcFrame checks the fragment source and `lib/vehicle.glsl` against pinned SHA-256 hashes. The quarter-grid decoder uses 5 zone checks instead of 51. It removes `ZONES[27]`, `GUARDS[4]`, zone matrices and up to 48 dot products. It uses only constant indices, skips zero-weight HSV, rust, damage and blood work, and uses `textureGrad` for conditional samples.
-- `Off` keeps the original vehicle shaders. ArcFrame leaves unmatched sources alone. The B580 path made 0 vehicle rewrites.
+- `Off` keeps the original vehicle shaders. ArcFrame leaves unmatched sources alone. The default B580 path made 0 vehicle rewrites.
 
-Offline on B580, driver `32.0.101.9261` compiled 60/60 shader variants across five built-in packs. In the default pack, all 786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). The FPS effect on the A750 is still unknown.
+Offline on B580, driver `32.0.101.9261` compiled 60/60 shader variants across five built-in packs. In the default pack, all 786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass).
 
 ### Draw modes and diagnostics
 
@@ -28,26 +37,35 @@ Offline on B580, driver `32.0.101.9261` compiled 60/60 shader variants across fi
 - `WARNING: 0 hits: FrameBetween.frame` no longer appears during loading (`FP.ahead`), in isometric view (`frame(false)`), in multiplayer (`GameClient.client` or `GameServer.server`) or with FrameBetween off. The console and TXT omit `inactive in current mode` once the hook has hits. The separate `FrameBetween.taken` check remains.
 - On Alchemist, periodic `[ArcFrame][DEBUG]` lines now end with `alchemistIndirect=... rot=... waitMax=...ms` and list disabled sites if any. The Battlemage log format stays the same.
 
-Thanks to **Visok** for testing Modern graphics and 3D packs on his A750, sending reports and Windows Event Logs, measuring VRAM use and the slowdown near cars, and comparing GPU pass times across XeSS presets. His measurements guided the shader changes.
+Thanks to **Visok** for testing Modern graphics and 3D packs on his A750, sending reports and Windows Event Logs, and measuring VRAM use. He helped trace the slowdown near cars to the vehicle shaders and checked the result in 1.1.3.
 
 ### Машины на Alchemist (экспериментальный режим)
 
-Visok сравнил два режима XeSS в 4K на своей Arc A750 с драйвером `32.0.101.9261`. В обоих случаях было 5 вызовов multi-draw и 0,03 млн треугольников. При меньшем внутреннем разрешении и той же геометрии GPU тратил меньше времени на обработку фрагментов кузова и стёкол.
+[LIVE-VERIFIED] Visok проверил обе версии на одной Intel Arc A750 (драйвер `32.0.101.9261`), стоя рядом с машиной из базовой игры. Разрешение на выходе 4K, рендер в режиме XeSS Ultra Quality: 2560x1440 (67%).
 
-| Проход GPU | Ultra Quality | Ultra Performance |
+| Рядом с машиной | 1.1.2 | 1.1.3 · `Full` (по умолчанию) |
 |---|---:|---:|
-| `models` | 87,29 мс | 29,58 мс |
-| `glass models` | 159,00 мс | 51,76 мс |
+| `models` | 87,29 мс | 0,38 мс |
+| `glass models` | 159,00 мс | 0,10 мс |
+| Оба прохода | 246,29 мс | 0,48 мс |
+| Reflections | Выкл. | Вкл. (3,16 мс) |
+| FPS в отчёте | 3 | 48–52 |
 
-**Время кадра с новым шейдером на A750 ещё не измеряли.** Если игра работает стабильно, пришлите два отчёта TXT для `Off` и `Full` с одного ракурса при одинаковой настройке XeSS. Если ПК завис, потребовалась принудительная перезагрузка или пропал видеосигнал, не повторяйте тест.
+В отчёте 1.1.3 за 5 366 кадров: `gpu_total = 18.43 ms`, `P99 = 26.26 ms`, `glError = 0x0`, `maxWait = 0.00 ms`. Кадров дольше 33,33 мс: 0/256. Статус FrameBetween: `OK (active groups)`. Ложное предупреждение `0 hits` исчезло.
+
+По словам Visok, рядом с машинами стабильно держалось 40–60 FPS без подтормаживаний. Машины выглядели так же, как со штатными шейдерами. По его ощущениям, в режиме `Early-Z` частота кадров была чуть ниже, чем в `Full`. Отдельный TXT для `Early-Z` он не снимал.
+
+В отдельном тесте 1.1.2 Visok переключил XeSS с Ultra Quality на Ultra Performance. При тех же 5 вызовах multi-draw и 0,03 млн треугольников время `models` снизилось до 29,58 мс, а `glass models` до 51,76 мс. Это помогло найти причину просадки: GPU тратил слишком много времени на обработку каждого пикселя кузова и стёкол.
+
+Если ПК завис, потребовалась принудительная перезагрузка или пропал видеосигнал, не повторяйте тест.
 
 На панели 5 вкладок и 27 настроек. Выберите режим в **Shaders > [Alchemist only] Vehicle shader** и перезагрузите шейдеры или перезапустите игру. Параметр JVM `-Darcframe.alchemistVehicleShader=full|early_z|off` имеет приоритет.
 
 - `Early-Z` (`early_z`) добавляет `layout(early_fragment_tests) in;` только в `vehicle_glass.frag`. При отрисовке стёкол запись в буфер глубины выключена.
 - `Full` (`full`, по умолчанию на Alchemist) включает Early-Z. Для кузова и стёкол ArcFrame сверяет SHA-256 фрагментных шейдеров и `lib/vehicle.glsl`. Определение зоны по сетке с шагом 0,25 требует 5 проверок вместо 51. Убрали `ZONES[27]`, `GUARDS[4]`, матрицы зон и до 48 скалярных произведений. Все индексы постоянные. При нулевом весе шейдер пропускает расчёты HSV, ржавчины, повреждений и крови. Для выборок внутри условий использует `textureGrad`.
-- `Off` сохраняет исходные шейдеры машин. При несовпадении хешей ArcFrame оставляет исходники без изменений. На B580 замен шейдеров машин не было.
+- `Off` сохраняет исходные шейдеры машин. При несовпадении хешей ArcFrame оставляет исходники без изменений. На B580 по умолчанию 0 замен шейдеров машин.
 
-Вне игры на B580 драйвер `32.0.101.9261` скомпилировал 60/60 вариантов из пяти встроенных пакетов. При сравнении `Off` и `Full` в пакете по умолчанию совпали все 786 432 пикселя синтетического теста (кузов RGBA8, стёкла RGBA16F). Влияние на FPS на A750 пока неизвестно.
+Вне игры на B580 драйвер `32.0.101.9261` скомпилировал 60/60 вариантов из пяти встроенных пакетов. При сравнении `Off` и `Full` в пакете по умолчанию совпали все 786 432 пикселя синтетического теста (кузов RGBA8, стёкла RGBA16F).
 
 ### Отрисовка и диагностика
 
@@ -56,7 +74,7 @@ Visok сравнил два режима XeSS в 4K на своей Arc A750 с 
 - Убрали ложное `WARNING: 0 hits: FrameBetween.frame` при загрузке (`FP.ahead`), в изометрии (`frame(false)`), в сетевой игре (`GameClient.client` или `GameServer.server`) и при выключенном FrameBetween. Если хук уже срабатывал, в консоли и TXT нет приписки `inactive in current mode`. Проверка `FrameBetween.taken` остаётся отдельной.
 - На Alchemist в конце периодических строк `[ArcFrame][DEBUG]` видны `alchemistIndirect=... rot=... waitMax=...ms` и отключённые точки вызова, если они есть. Формат журнала Battlemage прежний.
 
-Спасибо **Visok** за проверку Modern и пакетов 3D-моделей на своей A750, отчёты, журналы событий Windows, замеры расхода VRAM и просадки FPS у машин. По его сравнению проходов GPU в двух режимах XeSS мы выбрали, что изменить в шейдерах.
+Спасибо **Visok** за проверку Modern и пакетов 3D-моделей на своей A750, отчёты, журналы событий Windows и замеры расхода VRAM. Он помог найти причину просадки FPS у машин и проверил результат в 1.1.3.
 
 ## ArcFrame 1.1.2
 

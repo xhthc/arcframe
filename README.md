@@ -14,7 +14,7 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 
 > [!WARNING]
 > **Intel Arc A580 / A750 / A770: experimental support in 1.1.3.**
-> Earlier A750 and A770 reports described missing surfaces and PC freezes about 10 seconds into 3D. The [A750 tests](#arc-a750) on 1.1.2 ran without a freeze, but standing next to a car cut the frame rate to **2-5 FPS**. The new vehicle shader targets that slowdown. Its effect on A750 frame times is still unknown.
+> Earlier A750 and A770 reports described missing surfaces and PC freezes about 10 seconds into 3D. On [Visok's A750](#arc-a750), 1.1.3 ran at 40–60 FPS near cars without lag in the default `Full` mode.
 > **If your PC froze, needed a hard reboot or lost video output, do not repeat the test.**
 >
 > [Alchemist investigation: ruled-out causes and active hypotheses](docs/ALCHEMIST_INVESTIGATION.md).
@@ -27,7 +27,7 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 |---|---|---|
 | B580 (Battlemage) | **[LIVE-VERIFIED]** | Windows `32.0.101.9261`: 9.5 hours, 667,295 frames, 811/811 wrap waits, `glFinish=0/0`. A separate 1.1.2 run reached 5,829 frames and 9/9 waits. |
 | B570 (Battlemage) | **[VERIFIED]** | Same validated Battlemage path. Offline tests cover detection, the 256 MiB ring and all five draw hooks. Live numbers are from B580. |
-| A750 (Alchemist) | **EXPERIMENTAL** | [In-game results for 1.1.2](#arc-a750). Windows defaults in 1.1.3: `Direct` and `Full`. |
+| A750 (Alchemist) | **EXPERIMENTAL** | [In-game results for 1.1.2 and 1.1.3](#arc-a750). Windows defaults in 1.1.3: `Direct` and `Full`. |
 | A580 / A770 (Alchemist) | **EXPERIMENTAL** | Same Windows defaults. Tests on both cards are pending. |
 | Other Arc and Xe iGPUs | Detection only | [Recognized models](#gpu-models) |
 
@@ -39,6 +39,24 @@ On B580, the first switch from 2D to 3D can pause while the shader cache builds.
 > ArcFrame flags conflicts but leaves the other mods enabled.
 
 ### Arc A750
+
+#### ArcFrame 1.1.3 near a car
+
+[LIVE-VERIFIED] Visok tested both versions on one Intel Arc A750 (driver `32.0.101.9261`) while standing next to a vanilla car. XeSS Ultra Quality rendered at 2560x1440 (67%) for 4K output.
+
+| Near a vanilla car | 1.1.2 | 1.1.3 · `Full` (default) |
+|---|---:|---:|
+| `models` | 87.29 ms | 0.38 ms |
+| `glass models` | 159.00 ms | 0.10 ms |
+| Both passes | 246.29 ms | 0.48 ms |
+| Reflections | Off | On (3.16 ms) |
+| FPS in the report | 3 | 48–52 |
+
+The 1.1.3 report covered 5,366 frames. It recorded `gpu_total = 18.43 ms`, `P99 = 26.26 ms`, `glError = 0x0` and `maxWait = 0.00 ms`. Frames over 33.33 ms: 0/256. FrameBetween showed `OK (active groups)` without the false `0 hits` warning.
+
+Visok reported a steady 40–60 FPS near vehicles, no lag and the same visuals as stock. He felt FPS was slightly lower with `Early-Z` alone than with `Full`. He did not capture a separate `Early-Z` TXT.
+
+#### Earlier tests on 1.1.2
 
 [LIVE-VERIFIED] On a physical A750, ArcFrame 1.1.2 (`3def7141979a`) ran at about **54-60 FPS** in the tested Modern scenes with 4K XeSS and `igxehpgicd64.dll 32.0.101.9261`. Walls, floors, furniture, vehicles and 3D packs rendered correctly with `textureCompression=true`.
 
@@ -85,7 +103,7 @@ The panel has 5 tabs and 27 settings. The two new controls apply only to Alchemi
 
 `Full` includes Early-Z and checks the SHA-256 of the body and glass sources and `lib/vehicle.glsl` before rewriting them. The quarter-grid decoder cuts zone checks from 51 to 5, removes `ZONES[27]`, `GUARDS[4]`, zone matrices and up to 48 dot products, and uses constant indices only. The shader skips zero-weight HSV, rust, damage and blood work and uses `textureGrad` for conditional samples. The default B580 path rewrites 0 vehicle shaders.
 
-Offline on B580, driver `32.0.101.9261` compiled 60/60 variants across five built-in packs. In the default pack, all 786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). **A750 frame times with the new shader are still pending.** If your game is stable, please [send reports](#diagnostics) for `Off` and `Full` at the same camera angle and XeSS preset.
+Offline on B580, driver `32.0.101.9261` compiled 60/60 variants across five built-in packs. In the default pack, all 786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). See [Visok's A750 results](#arc-a750) for in-game timings.
 
 The build checked 77/77 `@Patch` classes and reflection contracts for 69 classes, 125 fields and 36 methods. [Full changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md)
 
@@ -219,6 +237,6 @@ The build runs the [offline Java tests](tests/README.md), Viewpoint scanner and 
 
 </details>
 
-Thanks to **Visok** for testing 1.1.2 on his Arc A750. He checked Modern graphics and 3D packs, sent diagnostic reports and Windows Event Logs, and measured VRAM use and the slowdown near cars. His comparison of XeSS presets showed where the vehicle shaders were spending GPU time.
+Thanks to **Visok** for testing 1.1.2 and 1.1.3 on his Arc A750. He checked Modern graphics and 3D packs, sent diagnostic reports and Windows Event Logs, and measured VRAM use and the slowdown near cars. His XeSS comparison helped isolate the bottleneck. He then checked the new shader's timings and visuals in-game.
 
 This unofficial patch has no affiliation with Intel, The Indie Stone, Project Viewpoint or ZombieBuddy.

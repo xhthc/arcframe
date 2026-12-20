@@ -7,9 +7,23 @@
 
 ## ArcFrame 1.1.3: vehicle fragment cost
 
-Visok compared 4K XeSS Ultra Quality and Ultra Performance on his A750 (`32.0.101.9261`). Geometry stayed at 5 multi-draws and 0.03 M triangles. With fewer pixels to shade, `models` fell from 87.29 to 29.58 ms and `glass models` from 159.00 to 51.76 ms. The two columns in the [changelog](../CHANGELOG.md) refer to XeSS presets. Both measurements predate the shader change.
+[LIVE-VERIFIED] Visok tested both versions on one Intel Arc A750 (driver `32.0.101.9261`) while standing next to a vanilla car. XeSS Ultra Quality rendered at 2560x1440 (67%) for 4K output.
 
-`Shaders > [Alchemist only] Vehicle shader` defaults to `Full`. It reduces work per fragment on the body and glass. `Early-Z` isolates the glass depth change. `Off` uses the original shaders. Reload shaders or restart after each change. The offline B580 test on driver `32.0.101.9261` compiled 60/60 variants and found zero differences across 786,432 RGBA8/RGBA16F test pixels. Live frame times on A750 are still pending.
+| Near a vanilla car | 1.1.2 | 1.1.3 · `Full` (default) |
+|---|---:|---:|
+| `models` | 87.29 ms | 0.38 ms |
+| `glass models` | 159.00 ms | 0.10 ms |
+| Both passes | 246.29 ms | 0.48 ms |
+| Reflections | Off | On (3.16 ms) |
+| FPS in the report | 3 | 48–52 |
+
+The 1.1.3 report covered 5,366 frames. It recorded `gpu_total = 18.43 ms`, `P99 = 26.26 ms`, `glError = 0x0` and `maxWait = 0.00 ms`. Frames over 33.33 ms: 0/256. FrameBetween showed `OK (active groups)` without the false `0 hits` warning.
+
+Visok reported a steady 40–60 FPS near vehicles, no lag and the same visuals as stock. He felt FPS was slightly lower with `Early-Z` alone than with `Full`. He did not capture a separate `Early-Z` TXT.
+
+In a separate 1.1.2 test, Visok switched from XeSS Ultra Quality to Ultra Performance. With the same 5 multi-draws and 0.03 M triangles, `models` fell to 29.58 ms and `glass models` to 51.76 ms. That pointed to the cost of shading each pixel of the body and glass.
+
+`Shaders > [Alchemist only] Vehicle shader` defaults to `Full`. It reduces work per fragment on the body and glass. `Early-Z` isolates the glass depth change. `Off` uses the original shaders. Reload shaders or restart after each change. The offline B580 test on driver `32.0.101.9261` compiled 60/60 variants and found zero differences across 786,432 RGBA8/RGBA16F test pixels. On Battlemage B580, ArcFrame rewrites 0 vehicle shaders by default.
 
 On a stable system, keep the same scene, camera, XeSS preset and draw mode. Wait at least 10 seconds after each change. Click **Diagnostics > Capture & export report** once per mode. Compare `models` and `glass models` in `[Viewpoint GPU Parts]` and include the rewrite counters `vehicleGlassEarlyZ` and `vehicleMaterialOpt`. The GPU figures come from Viewpoint's latest interval and can include earlier frames.
 
