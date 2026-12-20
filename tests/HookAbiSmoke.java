@@ -1,5 +1,6 @@
 package viewpoint_arc017;
 
+import java.lang.instrument.ClassDefinition;
 import java.lang.instrument.Instrumentation;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
@@ -42,7 +43,7 @@ public final class HookAbiSmoke {
             var scan = new viewpoint.addons.scan.Scanner(list, ClassSource.of(loader)).scan(Files.readAllBytes(jar));
             if (!scan.accepted()) throw new AssertionError(scan.refusals());
             for (var item : scan.findings()) if (item.grade() == viewpoint.addons.scan.Grade.RED ||
-                    !item.subject().matches("viewpoint_arc017\\.(ArcBridge\\.(statusLine|dumpNow|reportResult|setReportListener|gpuValue|labelIndirectModes|setAlchemistIndirectMode)|ArcConfig\\.setDisplay)\\(.*"))
+                    !item.subject().matches("viewpoint_arc017\\.(ArcBridge\\.(statusLine|dumpNow|reportResult|setReportListener|gpuValue|labelIndirectModes|labelVehicleShader|setAlchemistIndirectMode)|ArcConfig\\.setDisplay)\\(.*"))
                 throw new AssertionError(item);
             System.out.println("PASS: Viewpoint scanner accepted addon; reviewed bridge references=" + scan.findings().size());
         }
@@ -371,6 +372,8 @@ public final class HookAbiSmoke {
         checkMethod(loader, classes, methods, "viewpoint.platform.LiveSettings", "find", new String[]{"java.lang.String"}, "viewpoint.platform.LiveSettings$Setting", true, false);
         checkMethod(loader, classes, methods, "viewpoint.platform.LiveSettings$Toggle", "get", new String[0], "boolean", false, true);
         checkMethod(loader, classes, methods, "viewpoint.platform.LiveSettings$Choice", "shownAs", new String[]{"[Ljava.lang.String;"}, "void", false, true);
+        checkMethod(loader, classes, methods, "viewpoint.platform.LiveSettings$Setting", "describe", new String[]{"java.lang.String"}, "void", false, true);
+        checkMethod(loader, classes, methods, "viewpoint.platform.Shaders", "read", new String[]{"java.lang.String", "viewpoint.platform.ShaderPack", "[Z"}, "java.lang.String", true, false);
         checkMethod(loader, classes, methods, "viewpoint.platform.LiveSettings$Choice", "labels", new String[0], "[Ljava.lang.String;", false, false);
         checkMethod(loader, classes, methods, "viewpoint.platform.Graphics", "vanilla", new String[0], "boolean", true, true);
         checkMethod(loader, classes, methods, "zombie.core.textures.Texture", "isReady", new String[0], "boolean", false, true);
@@ -383,6 +386,22 @@ public final class HookAbiSmoke {
                 .filter(m -> m.getName().equals("lambda$applyPatches$1")).findFirst().orElseThrow();
         apply.setAccessible(true);
         return apply;
+    }
+
+    static Class<?> weave(String name, Class<?>... patches) throws Exception {
+        var loader = HookAbiSmoke.class.getClassLoader();
+        var pool = TypePool.Default.of(loader);
+        var type = pool.describe(name).resolve();
+        var methods = new HashMap<String, List<Class<?>>>();
+        for (var patch : patches) methods.computeIfAbsent(patch.getAnnotation(Patch.class).methodName(),
+                k -> new ArrayList<>()).add(patch);
+        var builder = new ByteBuddy().redefine(type, ClassFileLocator.ForClassLoader.of(loader));
+        var out = (DynamicType.Builder<?>) patcher().invoke(null, methods, name, Map.of(), builder, type, loader, null, null);
+        var target = Class.forName(name, false, loader);
+        try (var bytes = out.make(pool)) {
+            instrumentation.redefineClasses(new ClassDefinition(target, bytes.getBytes()));
+        }
+        return target;
     }
 
     public static void main(String[] args) throws Exception {
@@ -510,7 +529,7 @@ public final class HookAbiSmoke {
                                 empty = nullName = false;
                                 if (!owner.startsWith("viewpoint_arc017/")) return;
                                 wovenInMethod = true;
-                                if (method.equals("patchGlassWater")) {
+                                if (method.equals("patchGlassWater") || method.equals("patchVehicle")) {
                                     if (!desc.equals("(Ljava/lang/String;Lviewpoint/platform/ShaderPack;[Z)Ljava/lang/String;"))
                                         throw new AssertionError("Unexpected Shaders.read overload: " + desc);
                                     observers.merge(method, 1, Integer::sum);
@@ -557,8 +576,8 @@ public final class HookAbiSmoke {
                 throw new AssertionError(observers);
             }
             if (targetClass.endsWith(".FrameStream") && puts.size() != 3) throw new AssertionError(puts);
-            if (targetClass.endsWith(".Shaders") && !observers.equals(Map.of("patchGlassWater", 1)))
-                throw new AssertionError("Expected one glass_water.comp advice: " + observers);
+            if (targetClass.endsWith(".Shaders") && !observers.equals(Map.of("patchGlassWater", 1, "patchVehicle", 1)))
+                throw new AssertionError("Expected one pack-aware call per shader fix: " + observers);
 
             for (var methodEntry : methodMap.entrySet()) {
                 List<Class<?>> patchList = methodEntry.getValue();

@@ -60,6 +60,8 @@ local function syncToJava()
 
     local okMode, mode = readSetting("alchemistIndirectMode")
     if not okMode then return end
+    local okVehicle, vehicle = readSetting("alchemistVehicleShader")
+    if not okVehicle then return end
 
     local okScope, rawScope = readSetting("debugScope")
     if not okScope then return end
@@ -104,6 +106,10 @@ local function syncToJava()
     if b.setAlchemistIndirectMode and mode ~= nil then
         applied = true
         pcall(b.setAlchemistIndirectMode, mode)
+    end
+    if b.setAlchemistVehicleShader and vehicle ~= nil then
+        applied = true
+        pcall(b.setAlchemistVehicleShader, vehicle)
     end
     if b.setComputeBarriers and last.computeBarriers ~= nil then
         applied = true

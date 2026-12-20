@@ -1,5 +1,9 @@
 package viewpoint_arc017;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.regex.Pattern;
 
 public final class ShaderFix {
@@ -175,13 +179,14 @@ public final class ShaderFix {
         return out;
     }
 
-    public static String patchGlassWater(String source) {
+    private static boolean shaderGpuReady() {
         // AheadPlan expands on a worker. Only the render thread may publish a new GPU probe.
-        if (!ArcGpu.isProbed()) {
-            if (Capture.currentContext() == 0L) return source;
-            ArcGpu.ensureProbed();
-            if (!ArcGpu.isProbed()) return source;
-        }
+        if (!ArcGpu.isProbed() && Capture.currentContext() != 0L) ArcGpu.ensureProbed();
+        return ArcGpu.isProbed();
+    }
+
+    public static String patchGlassWater(String source) {
+        if (!shaderGpuReady()) return source;
         if (!ArcConfig.alchemistGlassWaterActive()) {
             if (ArcGpu.isAlchemist() || ArcConfig.FORCE_ALCHEMIST) ArcDiagnostics.glassWaterStatus = "SKIPPED";
             return source;
@@ -217,6 +222,153 @@ public final class ShaderFix {
               + "  if (at >= uint(drops.length()) || at >= uint(taken.length())) return;");
         ArcDiagnostics.glassWaterStatus = "APPLIED";
         return fixed;
+    }
+
+    // Pin the entire resolved 0.1.7.2 sources, including the palette and the material blend order.
+    private static boolean pinned(String text, String sha) throws NoSuchAlgorithmException {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))).equals(sha);
+    }
+
+    public static String patchVehicle(String path, String source, Object pack, Object fromPack) {
+        boolean glass = "vehicle_glass.frag".equals(path);
+        String mode = ArcConfig.vehicleShader.mode();
+        boolean full = mode.equals("full");
+        if (source == null || mode.equals("off")) return source;
+        if (!glass && (!full || !"vehicle_gbuffer.frag".equals(path))) return source;
+        if (!ArcConfig.alchemistSupported() || !shaderGpuReady() || !ArcConfig.alchemistActive()) return source;
+        try {
+            if (!pinned(source, glass ? "b07b7f44d5213305e7759f05efcb66ed111354b3785e30dfbf1e42283a6e62d9"
+                                     : "7f32098574033731beb7ffd9eea6a12ab2f4fce447ea6f9529695f289b031b43")) return source;
+            // Resolve the pack's own include. Inline only here: shadow, flow and Iris share the same library.
+            var read = FrameFields.type("platform.Shaders").getDeclaredMethod("read", String.class,
+                    FrameFields.type("platform.ShaderPack"), boolean[].class);
+            if (!read.trySetAccessible()) return source;
+            String lib = (String) read.invoke(null, "lib/vehicle.glsl", pack, fromPack);
+            if (!pinned(lib, "a17426eb6dc9dbb34c13a2a232a749f1e7e0b393b9ea26ee64ce3968d14b006b")) return source;
+            String out = full ? vehicleMaterial(source, lib, glass) : source;
+            // Shaders.expand enables ARB_shader_image_load_store after #version. VehiclePass.glass masks depth writes.
+            if (glass) {
+                out = out.replace("#version 330\n", "#version 330\nlayout(early_fragment_tests) in;\n");
+                ArcDiagnostics.hit(ArcDiagnostics.P_SHADER_VEHICLE_GLASS_EARLY_Z);
+            }
+            if (full) ArcDiagnostics.hit(ArcDiagnostics.P_SHADER_VEHICLE_MATERIAL_OPT);
+            return out;
+        } catch (ReflectiveOperationException | NoSuchAlgorithmException | RuntimeException | LinkageError unavailable) {
+            return source;
+        }
+    }
+
+    private static String vehicleMaterial(String source, String lib, boolean glass) {
+        String material = lib.substring(0, lib.indexOf("vec3 zone(int z)")) + """
+                // At most one grid point is within 0.01. Encode its RGB coordinates as decimal digits.
+                int arcGrid(vec3 m) {
+                  ivec3 q = ivec3(round(clamp(m, 0.0, 1.0) * 4.0));
+                  return length(m - vec3(q) * 0.25) < 0.01 ? 100 * q.r + 10 * q.g + q.b : -1;
+                }
+                int arcZone(vec3 m) {
+                  switch (arcGrid(m)) {
+                    case 400: return 0;  case 40: return 1;   case 44: return 2;  case 440: return 3;
+                    case 404: return 4;  case 4: return 5;    case 22: return 6;  case 220: return 7;
+                    case 202: return 8;  case 2: return 9;    case 200: return 10; case 20: return 11;
+                    case 33:  return uKind == 0 ? 14 : 12;
+                    case 330: return uKind == 0 ? 15 : 13;
+                    case 303: return uKind == 0 ? 12 : 14;
+                    case 3:   return uKind == 0 ? 13 : 15;
+                    case 0: return 16;   case 100: return 17; case 300: return 18; case 30: return 19;
+                    case 10: return 20;  case 210: return 21; case 230: return 22; case 333: return 23;
+                    case 111: return 24; case 402: return 25; case 42: return 26;
+                    default: return -1;
+                  }
+                }
+                bool vehicleWindscreen() {
+                  ivec2 size = textureSize(uZones, 0), t = clamp(ivec2(floor(vUv * vec2(size))), ivec2(0), size - 1);
+                  return length(texelFetch(uZones, t, 0).rgb - vec3(0.5, 0.0, 0.0)) < 0.01;
+                }
+                float arcWindow(ivec2 t, ivec2 last) {
+                  int k = arcGrid(texelFetch(uZones, clamp(t, ivec2(0), last), 0).rgb);
+                  return float(k == 22 || k == 220 || k == 202 || k == 2 || k == 200 || k == 20);
+                }
+                float windowCover() {
+                  vec2 size = vec2(textureSize(uZones, 0)), p = vUv * size - 0.5, f = fract(p);
+                  ivec2 base = ivec2(floor(p)), last = ivec2(size) - 1;
+                  vec4 w = vec4(arcWindow(base, last), arcWindow(base + ivec2(1, 0), last),
+                                arcWindow(base + ivec2(0, 1), last), arcWindow(base + ivec2(1, 1), last));
+                """ + lib.substring(lib.indexOf("  float c = mix(mix(w.x"), lib.indexOf("float switched(")) + """
+                // Undo the stock transpose by selecting a literal column and then a component, never an indirect index.
+                float arcSwitch(int z, mat4 a, mat4 b) {
+                  if (z < 0) return 0.0;
+                  int c = z & 3, r = (z >> 2) & 3;
+                  vec4 v = z < 16 ? (c == 0 ? a[0] : c == 1 ? a[1] : c == 2 ? a[2] : a[3])
+                                  : (c == 0 ? b[0] : c == 1 ? b[1] : c == 2 ? b[2] : b[3]);
+                  return r == 0 ? v.x : r == 1 ? v.y : r == 2 ? v.z : v.w;
+                }
+                """ + lib.substring(lib.indexOf("vec3 painted("), lib.indexOf("vec4 zonesAt("))
+                        .replace("if (i < 0.0001)", "if (i < 0.0001 || alpha == 0.0)") + """
+                Vehicle vehicle(float window, vec2 dx, vec2 dy, vec2 uv2, vec2 dx2, vec2 dy2) {
+                  int z = arcZone(textureGrad(uZones, vUv, dx, dy).rgb);
+                  float gone = step(0.5, arcSwitch(z, uSwitches[0], uSwitches[1]));
+                """ + (glass ? "  if (gone > 0.5) discard;\n" : "")
+                + lib.substring(lib.indexOf("  vec2 size = vec2(textureSize(uTexture"), lib.indexOf("  vec2 uv2 = uKind"))
+                        .replace("  vec2 dx = dFdx(vUv), dy = dFdy(vUv);\n", "") + """
+                  vec3 col = tex.rgb;
+                  if (uKind != 2 && tex.a < 1.0) col = mix(col, painted(col, uPaint), 1.0 - tex.a);
+                  vec4 rust = uRust == 0.0 ? vec4(0.0) : textureGrad(uRustMap, uv2, dx2, dy2);
+                  col = mix(col, rust.rgb, rust.a * uRust);
+                  float damage1 = step(0.5, arcSwitch(z, uSwitches[4], uSwitches[5]));
+                  float damage2 = step(0.5, arcSwitch(z, uSwitches[6], uSwitches[7]));
+                  vec4 shell1 = damage1 > 0.0 ? textureGrad(uDamage1Shell, uv2, dx2, dy2) : vec4(0.0);
+                  vec4 shell2 = damage2 > 0.0 ? textureGrad(uDamage2Shell, uv2, dx2, dy2) : vec4(0.0);
+                  if (uKind == 0) {
+                    if (damage1 > 0.0) {
+                      if (shell1.a > 0.0) col = mix(col, painted(shell1.rgb, uPaint), shell1.a);
+                      vec4 overlay1 = textureGrad(uDamage1Overlay, uv2, dx2, dy2);
+                      col = mix(col, overlay1.rgb, overlay1.a);
+                    }
+                    if (damage2 > 0.0) {
+                      if (shell2.a > 0.0) col = mix(col, painted(shell2.rgb, uPaint), shell2.a);
+                      vec4 overlay2 = textureGrad(uDamage2Overlay, uv2, dx2, dy2);
+                      col = mix(col, overlay2.rgb, overlay2.a);
+                    }
+                  } else {
+                    float front = float(z == 0 || z == 17 || z == 18);
+                    float tail = float(z == 1 || (z >= 19 && z <= 22));
+                    float bare = clamp(window + front + tail, 0.0, 1.0);
+                    float intensity = arcSwitch(z, uSwitches[8], uSwitches[9]);
+                    float bloody = step(0.5, arcSwitch(z, uSwitches[10], uSwitches[11]));
+                    vec4 overlay1 = vec4(0.0), overlay2 = vec4(0.0);
+                    if (bloody > 0.0 && intensity >= 0.0001) {
+                      overlay1 = textureGrad(uDamage1Overlay, uv2, dx2, dy2);
+                      overlay2 = textureGrad(uDamage2Overlay, uv2, dx2, dy2);
+                      col = blood(overlay2, overlay1, intensity, window, col);
+                    }
+                    float w1 = shell1.a * 0.75 * (1.0 - bare), w2 = shell2.a * 0.75 * (1.0 - bare);
+                    vec3 paint = uPaint;
+                    if (uKind != 1 && (w1 > 0.0 || w2 > 0.0)) paint = rgb2hsv(tex.rgb);
+                    if (w1 > 0.0) col = mix(col, painted(shell1.rgb, paint), w1);
+                    col = mix(col, shell1.rgb, shell1.a * bare);
+                    if (w2 > 0.0) col = mix(col, painted(shell2.rgb, paint), w2);
+                    col = mix(col, shell2.rgb, shell2.a * bare);
+                    col = blood(overlay2, overlay1, intensity, bloody * (1.0 - window), col);
+                  }
+                  float lit = step(0.5, arcSwitch(z, uSwitches[2], uSwitches[3]));
+                  vec4 lights = textureGrad(uLamps, vUv, dx, dy);
+                """ + lib.substring(lib.indexOf("  float paint = (1.0 - tex.a)"));
+
+        // cameraClear can discard too. Compute both UV gradients and coverage derivatives before it.
+        String main = """
+                  vec2 uvDx = dFdx(vUv), uvDy = dFdy(vUv);
+                  vec2 uv2 = uKind == 0 ? vUv : vUv2;
+                  vec2 uv2Dx = dFdx(uv2), uv2Dy = dFdy(uv2);
+                  float window = windowCover();
+                  cameraClear(vPos, vClear);
+                """ + (glass ? "  if (window <= 0.0) discard;\n" : "  if (window > fadeNoise()) discard;\n")
+                + "  Vehicle v = vehicle(window, uvDx, uvDy, uv2, uv2Dx, uv2Dy);\n";
+        String out = source.substring(0, source.indexOf("  cameraClear(vPos, vClear);")) + main
+                + source.substring(source.indexOf("  vec3 n = ", source.indexOf("void main()")));
+        if (glass) out = out.replace("cross(dFdx(vCar), dFdy(vCar))", "cross(carDx, carDy)")
+                .replace("vec2 d = vec2(down[(k + 1) % 3], down[(k + 2) % 3]), uv = vec2(vCar[(k + 1) % 3], vCar[(k + 2) % 3]);",
+                        "vec2 d = k == 0 ? down.yz : k == 1 ? down.zx : down.xy;\n  vec2 uv = k == 0 ? vCar.yz : k == 1 ? vCar.zx : vCar.xy;");
+        return out.replace("#include \"lib/vehicle.glsl\"", material);
     }
 
     public static String patchTessellation(String source, int patchId) {

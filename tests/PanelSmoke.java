@@ -214,6 +214,10 @@ public final class PanelSmoke {
                 && d.fallback().equals("true") && d.apply().name().equals("LIVE")))
             throw new AssertionError("Expected a live, default-on FrameStream.put toggle visible to HostSettings.luaValue");
         if (names.contains("dumpReport")) throw new AssertionError("legacy command in current schema");
+        var vehicle = schema.find("alchemistVehicleShader");
+        if (names.size() != 27 || vehicle == null || !vehicle.label().equals("[Alchemist only] Vehicle shader") || !vehicle.lua()
+                || !vehicle.apply().name().equals("RESTART") || !vehicle.fallback().equals("full")
+                || !vehicle.choices().equals(List.of("full", "early_z", "off"))) throw new AssertionError(vehicle);
         var indirect = schema.find("alchemistIndirectMode");
         if (indirect == null || !indirect.label().contains("[Alchemist only]") || !indirect.lua()
                 || !indirect.apply().name().equals("LIVE") || !indirect.fallback().equals("direct")
@@ -233,6 +237,8 @@ public final class PanelSmoke {
         });
         var choice = viewpoint.platform.LiveSettings.choice("addon.intel_arc_fix.alchemistIndirectMode",
                 indirect.label(), "Addons", indirect.choices().toArray(String[]::new), 0);
+        var shader = viewpoint.platform.LiveSettings.choice("addon.intel_arc_fix.alchemistVehicleShader",
+                vehicle.label(), "Addons", vehicle.choices().toArray(String[]::new), 0);
         runtimeCurrent.set(null, ArcCompatibility.Status.CANDIDATE_42_23_0172);
         addon.enable(stub(AddonContext.class, (self, method, params) -> live));
         runtimeCurrent.set(null, prevRuntime);
@@ -240,6 +246,10 @@ public final class PanelSmoke {
         labels.setAccessible(true);
         if (!java.util.Arrays.equals((String[]) labels.invoke(choice), new String[]{"Direct", "Dedicated BO", "Stock"}))
             throw new AssertionError("Indirect mode labels");
+        var tooltip = viewpoint.platform.LiveSettings.Setting.class.getDeclaredMethod("tooltip");
+        tooltip.setAccessible(true);
+        if (!java.util.Arrays.equals((String[]) labels.invoke(shader), new String[]{"Full", "Early-Z", "Off"})
+                || !tooltip.invoke(shader).toString().toLowerCase().contains("restart")) throw new AssertionError("Vehicle shader UI");
         var statusPerTab = new java.util.LinkedHashMap<String, Integer>();
         var otherPerTab = new java.util.LinkedHashMap<String, Integer>();
         int button = -1, result = -1, buildSha = -1;
@@ -256,6 +266,7 @@ public final class PanelSmoke {
                 case "BUTTON" -> { if (button>=0 || !item.text().equals("Capture & export report")) throw new AssertionError(item); button = i; }
                 case "SETTING" -> {
                     String key = item.key().substring("addon.intel_arc_fix.".length());
+                    if (key.equals("alchemistVehicleShader") && !"Shaders".equals(currentTab)) throw new AssertionError(item);
                     if (key.equals("alchemistIndirectMode") && (!"Barriers & Sync".equals(currentTab)
                             || !visible.getLast().equals("alchemistPingPong"))) throw new AssertionError(item);
                     visible.add(key);
@@ -298,7 +309,7 @@ public final class PanelSmoke {
         }
         if (!host.value(result).contains("saved")) throw new AssertionError(host.value(result));
         addon.disable();
-        System.out.println("PASS: HostPage layout, press, frame dispatch, duplicate suppression and result");
+        System.out.println("PASS: HostPage 5 tabs, 27 settings, vehicle shader labels/tooltip, press, dispatch and result");
         var legacy = viewpoint.addons.settings.SettingsSchema.parse(Files.readString(Path.of(args[1])));
         List<String> commands = new ArrayList<>();
         SettingsPage oldPage = stub(SettingsPage.class,(self,method,params) -> {

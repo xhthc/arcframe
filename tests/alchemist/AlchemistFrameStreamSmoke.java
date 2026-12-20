@@ -1,6 +1,6 @@
 package viewpoint_arc017;
 
-import java.lang.instrument.ClassDefinition;
+import static viewpoint_arc017.HookAbiSmoke.weave;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -8,11 +8,6 @@ import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.FutureTask;
-import me.zed_0xff.zombie_buddy.Patch;
-import net.bytebuddy.ByteBuddy;
-import net.bytebuddy.dynamic.ClassFileLocator;
-import net.bytebuddy.dynamic.DynamicType;
-import net.bytebuddy.pool.TypePool;
 import org.lwjgl.opengl.*;
 import viewpoint.platform.ShaderPack;
 import viewpoint.render.Retirement;
@@ -31,22 +26,6 @@ public final class AlchemistFrameStreamSmoke {
         var field = owner.getDeclaredField(name);
         field.setAccessible(true);
         return field;
-    }
-
-    private static Class<?> weave(String name, Class<?>... patches) throws Exception {
-        var loader = AlchemistFrameStreamSmoke.class.getClassLoader();
-        var pool = TypePool.Default.of(loader);
-        var type = pool.describe(name).resolve();
-        var methods = new HashMap<String, List<Class<?>>>();
-        for (var patch : patches) methods.computeIfAbsent(patch.getAnnotation(Patch.class).methodName(),
-                k -> new ArrayList<>()).add(patch);
-        var builder = new ByteBuddy().redefine(type, ClassFileLocator.ForClassLoader.of(loader));
-        var out = (DynamicType.Builder<?>) HookAbiSmoke.patcher().invoke(null, methods, name, Map.of(), builder, type, loader, null, null);
-        var target = Class.forName(name, false, loader);
-        try (var bytes = out.make(pool)) {
-            HookAbiSmoke.instrumentation.redefineClasses(new ClassDefinition(target, bytes.getBytes()));
-        }
-        return target;
     }
 
     private static void vehicleCapture() throws Exception {

@@ -82,6 +82,8 @@ public final class ArcBridge {
             boolean epipolarFix = asBool(value.invokeExact(host, "epipolarFix"), ArcConfig.epipolarFix);
             boolean tessellationFix = asBool(value.invokeExact(host, "tessellationFix"), ArcConfig.tessellationFix);
             boolean modelSkinFix = asBool(value.invokeExact(host, "modelSkinFix"), ArcConfig.modelSkinFix);
+            var beforeShader = ArcConfig.vehicleShader;
+            Object vehicle = value.invokeExact(host, "alchemistVehicleShader");
             Object scopeObj = value.invokeExact(host, "debugScope");
             boolean debugLog = asBool(value.invokeExact(host, "debugLog"), ArcConfig.debugLog);
             String debugScope = scopeObj != null ? scopeObj.toString() : ArcConfig.debugScope;
@@ -101,6 +103,7 @@ public final class ArcBridge {
             setComputeBarriers(computeBarriers);
             setDisableFrameBetween(disableFrameBetween);
             setShaders(epipolarFix, tessellationFix, modelSkinFix);
+            if (vehicle instanceof String mode && !beforeShader.mode().equals(mode)) ArcConfig.setVehicleShader(mode, beforeShader);
             setDiagnostics(debugLog, debugScope, debugIntervalSec, dumpReport);
         } catch (Throwable t) {
             addonLinked = false;
@@ -228,6 +231,18 @@ public final class ArcBridge {
         if (ArcCompatibility.status() == ArcCompatibility.Status.CANDIDATE_42_23_0172
                 && FrameFields.liveSetting("addon.intel_arc_fix.alchemistIndirectMode") instanceof viewpoint.platform.LiveSettings.Choice choice)
             choice.shownAs(new String[]{"Direct", "Dedicated BO", "Stock"});
+    }
+
+    public static void labelVehicleShader() {
+        if (ArcCompatibility.status() == ArcCompatibility.Status.CANDIDATE_42_23_0172
+                && FrameFields.liveSetting("addon.intel_arc_fix.alchemistVehicleShader") instanceof viewpoint.platform.LiveSettings.Choice choice) {
+            choice.shownAs(new String[]{"Full", "Early-Z", "Off"});
+            choice.describe("Full optimizes body and glass. Early-Z only changes glass depth testing. Restart or reload shaders to apply.");
+        }
+    }
+
+    public static void setAlchemistVehicleShader(String mode) {
+        ArcConfig.setVehicleShader(mode, null);
     }
 
     public static void setAlchemistIndirectMode(String mode) {

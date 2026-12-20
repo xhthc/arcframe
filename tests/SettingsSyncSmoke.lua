@@ -14,6 +14,7 @@ local options = {
     corpseNpeFix = true,
     frameStreamSync = true,
     alchemistIndirectMode = "dedicated_bo",
+    alchemistVehicleShader = "early_z",
     ringSizeMiB = 128,
     shadowBarriers = true,
     carLampBarriers = true,
@@ -43,13 +44,14 @@ Viewpoint = { Addons = { setting = function(id, key)
     end
     return options[key]
 end } }
-local enabled, intelOnly, ringSize, logging, scope, interval, dumpFlag, indirect
+local enabled, intelOnly, ringSize, logging, scope, interval, dumpFlag, indirect, vehicle
 local generalCalls, barrierCalls, computeCalls, frameBetweenCalls, shaderCalls = 0, 0, 0, 0, 0
 ArcB580Bridge = {
     setGeneral = function(value, intel) generalCalls, enabled, intelOnly = generalCalls + 1, value, intel end,
     setDiagnostics = function(log, s, sec, dump) calls, logging, scope, interval, dumpFlag = calls + 1, log, s, sec, dump end,
     setBarriers = function(sync, ring) barrierCalls, ringSize = barrierCalls + 1, ring end,
     setAlchemistIndirectMode = function(mode) indirect = mode end,
+    setAlchemistVehicleShader = function(mode) vehicle = mode end,
     setComputeBarriers = function() computeCalls = computeCalls + 1 end,
     setDisableFrameBetween = function() frameBetweenCalls = frameBetweenCalls + 1 end,
     setShaders = function() shaderCalls = shaderCalls + 1 end
@@ -59,25 +61,28 @@ Events.OnFETick.run()
 assert(calls == 1 and generalCalls == 1 and barrierCalls == 1 and computeCalls == 1 and frameBetweenCalls == 1 and shaderCalls == 1)
 assert(enabled == true and intelOnly == false and ringSize == 128 and logging == true and scope == "shaders" and interval == 20 and dumpFlag == false)
 assert(enabledReads == 1)
-assert(indirect == "dedicated_bo")
+assert(indirect == "dedicated_bo" and vehicle == "early_z")
 
 -- Re-using validated enabled=false must not re-read and default to true.
 options.enabled = false
 options.alchemistIndirectMode = "stock"
+options.alchemistVehicleShader = "off"
 enabledReads = 0
 failSecondEnabled = true
 clock = 1499
 Events.OnTickEvenPaused.run()
-assert(calls == 1 and indirect == "dedicated_bo")
+assert(calls == 1 and indirect == "dedicated_bo" and vehicle == "early_z")
 clock = 1500
 Events.OnTickEvenPaused.run()
-assert(calls == 2 and enabled == false and enabledReads == 1 and indirect == "stock")
+assert(calls == 2 and enabled == false and enabledReads == 1 and indirect == "stock" and vehicle == "off")
 failSecondEnabled = false
 
 -- Transient nil reads retain previously synced settings instead of resetting to defaults.
 options.intelOnly = nil
 options.ringSizeMiB = nil
 options.alchemistIndirectMode = nil
+options.alchemistVehicleShader = nil
+vehicle = "full"
 indirect = "direct" -- A missing Lua value must not overwrite a newer Java poll.
 options.debugLog = nil
 options.debugScope = nil
@@ -85,7 +90,7 @@ options.debugIntervalSec = nil
 clock = 2000
 Events.OnTickEvenPaused.run()
 assert(calls == 3 and enabled == false and intelOnly == false and ringSize == 128 and logging == true and scope == "shaders" and interval == 20)
-assert(indirect == "direct")
+assert(indirect == "direct" and vehicle == "full")
 
 -- Thrown read error aborts the sync without clobbering retained settings.
 options.enabled = true
@@ -160,4 +165,4 @@ savedBridge.setAlchemistIndirectMode = nil
 Events.OnMainMenuEnter.run()
 assert(calls == 2)
 
-print("PASS: optional client settings sync, Alchemist mode, single enabled read, failed-read retention, Lua-reset partial read guard, throttle and unavailable bridge")
+print("PASS: optional client settings sync, Alchemist indirect and vehicle shader modes, single enabled read, failed-read retention, Lua-reset partial read guard, throttle and unavailable bridge")

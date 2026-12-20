@@ -294,5 +294,7 @@ public final class Capture {
         FrameSnapshot.print(w, f, reason);
         FrameIntervals.report(w, intervals);
         ShaderFix.report(w, f == null ? ShaderFix.snapshot() : f.shaders);
+        w.println("vehicleGlassEarlyZ=" + hits[ArcDiagnostics.P_SHADER_VEHICLE_GLASS_EARLY_Z]
+                + " vehicleMaterialOpt=" + hits[ArcDiagnostics.P_SHADER_VEHICLE_MATERIAL_OPT]);
     }
 }

@@ -31,6 +31,8 @@ public final class ArcConfig {
     static boolean alchemistPingPong = true;
     static volatile Indirect indirect = new Indirect(parseIndirectMode(INDIRECT_OVERRIDE), INDIRECT_OVERRIDE == null ? "default" : "jvm");
     static boolean alchemistGlassWaterGuard = true;
+    record VehicleShader(String mode, String source) {}
+    static volatile VehicleShader vehicleShader = new VehicleShader("full", "default");
     public static volatile int ringSizeMiB = 256;
     public static volatile boolean shadowBarriers = true;
     public static volatile boolean carLampBarriers = true;
@@ -53,6 +55,7 @@ public final class ArcConfig {
 
     static {
         loadEarlyFromViewpointLive();
+        loadVehicleShader(System.getProperty("arcframe.alchemistVehicleShader"), "jvm");
         alchemistPingPong = bool(System.getProperties(), "arcframe.alchemistPingPong", alchemistPingPong);
         alchemistGlassWaterGuard = bool(System.getProperties(), "arcframe.alchemistGlassWater", alchemistGlassWaterGuard);
         setPutBarrier(frameStreamPutBarrier);
@@ -107,6 +110,17 @@ public final class ArcConfig {
 
     public static boolean alchemistGlassWaterActive() {
         return alchemistActive() && alchemistGlassWaterGuard;
+    }
+
+    private static void loadVehicleShader(String raw, String source) {
+        if (raw == null) return;
+        String mode = raw.trim().toLowerCase(Locale.ROOT);
+        if (mode.equals("full") || mode.equals("early_z") || mode.equals("off")) vehicleShader = new VehicleShader(mode, source);
+    }
+
+    static synchronized void setVehicleShader(String mode, VehicleShader beforePoll) {
+        if (vehicleShader.source.equals("jvm") || vehicleShader.mode.equals(mode)) return;
+        if (beforePoll == null || beforePoll == vehicleShader) loadVehicleShader(mode, "ui");
     }
 
     static String parseIndirectMode(String raw) {
@@ -220,6 +234,7 @@ public final class ArcConfig {
             String savedMode = p.getProperty(pref + "alchemistIndirectMode");
             if (INDIRECT_OVERRIDE == null && savedMode != null) indirect = new Indirect(parseIndirectMode(savedMode), "ui");
             alchemistGlassWaterGuard = bool(p, pref + "alchemistGlassWaterGuard", true);
+            loadVehicleShader(p.getProperty(pref + "alchemistVehicleShader"), "ui");
             ringSizeMiB = clampInt(p, pref + "ringSizeMiB", 256, 64, 512);
             shadowBarriers = bool(p, pref + "shadowBarriers", true);
             carLampBarriers = bool(p, pref + "carLampBarriers", true);

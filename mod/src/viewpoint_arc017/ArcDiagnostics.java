@@ -78,7 +78,9 @@ public final class ArcDiagnostics {
     public static final int P_WORLD_BEGIN = 55;
     public static final int P_FRAME_BETWEEN_FRAME = 56;
     public static final int P_FRAME_BETWEEN_TAKEN = 57;
-    public static final int COUNT = 58;
+    public static final int P_SHADER_VEHICLE_GLASS_EARLY_Z = 58;
+    public static final int P_SHADER_VEHICLE_MATERIAL_OPT = 59;
+    public static final int COUNT = 60;
 
     static final String[] NAMES = {
         "shaders:epipolar", "shaders:model_skin", "shaders:vertex_guard", "shaders:tess_ctrl", "shaders:tess_eval",
@@ -96,7 +98,8 @@ public final class ArcDiagnostics {
         "compute:baked_pose_receive", "compute:baked_pose_expand",
         "compute:particle_capsules", "compute:particle_step", "compute:glass_water",
         "world:snow_trails", "world:snow_bounds", "shaders:upscale_nan_guard", null, "models:baked_poses_guard",
-        "render:world_begin", "framebetween:frame", "framebetween:taken"
+        "render:world_begin", "framebetween:frame", "framebetween:taken",
+        "shaders:vehicle_glass_early_z", "shaders:vehicle_material_opt"
     };
 
     private static final long SPIKE_THRESHOLD_NS = 25_000_000L;
@@ -277,7 +280,7 @@ public final class ArcDiagnostics {
             boolean epipolarFix, boolean tessellationFix, boolean modelSkinFix,
             boolean debugLog, String debugScope, int debugIntervalSec,
             long completedWaits, long totalWrapWaitNs, long maxWrapWaitNs, String waitSummary,
-            PoolStats pool, String glassWater, String indirect) {
+            PoolStats pool, String glassWater, String indirect, ArcConfig.VehicleShader vehicleShader) {
         static ReportState capture() {
             // Read probed first so happens-before with ArcGpu.probeOnGlThread() keeps all GPU metadata consistent.
             boolean probed = ArcGpu.isProbed();
@@ -304,7 +307,7 @@ public final class ArcDiagnostics {
                     ArcConfig.disableFrameBetween, ArcConfig.arcSafe(), frameBetweenExpected(),
                     ArcConfig.epipolarFix, ArcConfig.tessellationFix, ArcConfig.modelSkinFix,
                     ArcConfig.debugLog, ArcConfig.debugScope, ArcConfig.debugIntervalSec,
-                    completedWaits, totalWait, maxWait, waits, poolStats, glassWaterStatus, AlchemistIndirect.statusSummary());
+                    completedWaits, totalWait, maxWait, waits, poolStats, glassWaterStatus, AlchemistIndirect.statusSummary(), ArcConfig.vehicleShader);
         }
 
         boolean glActive() {
@@ -577,7 +580,7 @@ public final class ArcDiagnostics {
         w.println("Runtime hook check: " + (!state.glActive() && !state.arcSafe ? "inactive"
                 : state.warmingUp(request.hits) ? "pending (need " + CHECK_FRAMES + " world frames)"
                 : missing.isEmpty() ? "OK (active groups)" : hookWarning(missing)));
-        if (state.build.supported && !state.frameExpected) w.println(FRAME_INACTIVE);
+        if (state.build.supported && !state.frameExpected && request.hits[P_FRAME_BETWEEN_FRAME] == 0) w.println(FRAME_INACTIVE);
         w.println("ArcFrame hits (session): world_finish=" + request.hits[P_WORLD_FINISH] + "; framestream:put=" + request.hits[P_FRAMESTREAM_PUT]);
         if (conflicts == null) w.println("Other patches on classpath: check unavailable");
         else if (conflicts.isEmpty()) w.println("Other patches on classpath: None detected (ArcPatch, StreamFix, ArsOpenGLFix only; other patches may be present)");
@@ -634,6 +637,9 @@ public final class ArcDiagnostics {
             w.println("[Alchemist Path]");
             w.println("active=" + state.alchemistActive() + ", forced=" + ArcConfig.FORCE_ALCHEMIST);
             w.println(state.indirect);
+            var vehicle = state.vehicleShader;
+            w.println("alchemistVehicleShader=" + vehicle.mode() + " active=" + (state.alchemistActive() && !vehicle.mode().equals("off"))
+                    + " source=" + vehicle.source());
             w.println("pingPong=" + pingPong + ", slotsMiB=" + mib(pool.first) + "/" + mib(pool.second)
                     + ", rotations=" + pool.rotations + ", waits=" + pool.waits
                     + ", totalWait=" + ms(pool.totalNs) + " ms, maxWait=" + ms(pool.maxNs) + " ms");

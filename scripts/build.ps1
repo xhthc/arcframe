@@ -88,6 +88,13 @@ $alchemist = Join-Path $work 'alchemist'
 # Load Viewpoint's real FrameStream and LiveSettings before the capture doubles.
 $alchemistCp = @($alchemist,$fixtures,$testClasses,$hookJar,$deps[1],$deps[2],$capture) -join [IO.Path]::PathSeparator
 Run javac (@('--release','21','-encoding','UTF-8','-cp',$alchemistCp,'-d',$alchemist) + @(Get-ChildItem (Join-Path $root 'tests/alchemist') -Filter '*.java' -File | ForEach-Object FullName))
+$vehicle = @("-javaagent:$abiJar",'-cp',$alchemistCp,'viewpoint_arc017.VehicleShaderFixSmoke')
+Run java (@("-Duser.home=$work/vehicle") + $vehicle)
+Run java (@("-Duser.home=$work/vehicle-saved") + $vehicle + 'saved')
+Run java (@("-Duser.home=$work/vehicle-off",'-Darcframe.alchemistVehicleShader=off') + $vehicle + 'off')
+foreach ($mode in 'early_z','full') {
+    Run java (@("-Duser.home=$work/vehicle-$mode",'-Darcframe.forceAlchemist=true',"-Darcframe.alchemistVehicleShader=$mode") + $vehicle + $mode)
+}
 $smoke = @("-Duser.home=$alchemist","-javaagent:$abiJar",'-cp',$alchemistCp,'viewpoint_arc017.AlchemistFrameStreamSmoke')
 Run java $smoke
 Run java (@('-Darcframe.forceAlchemist=true','-Darcframe.alchemistSlotMiB=1','-Darcframe.alchemistIndirect=dedicated_bo') + $smoke + 'oom')

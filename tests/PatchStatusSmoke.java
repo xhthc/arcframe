@@ -36,6 +36,7 @@ public final class PatchStatusSmoke {
                 case "suppressWarning", "debugLog", "dumpReport", "frameStreamPutBarrier" -> Boolean.FALSE;
                 case "ringSizeMiB" -> fakeRingSize;
                 case "alchemistIndirectMode" -> fakePollMode == 3 ? "direct" : "dedicated_bo";
+                case "alchemistVehicleShader" -> "early_z";
                 case "debugIntervalSec" -> 15.0;
                 case "debugScope" -> "all";
                 default -> null;
@@ -119,6 +120,7 @@ public final class PatchStatusSmoke {
         boolean prevFrameStreamSync = ArcConfig.frameStreamSync;
         boolean prevPut = ArcConfig.frameStreamPutBarrier;
         var prevIndirect = ArcConfig.indirect;
+        var prevShader = ArcConfig.vehicleShader;
         int prevRing = ArcConfig.ringSizeMiB;
         boolean prevShadowBarriers = ArcConfig.shadowBarriers;
         boolean prevCarLampBarriers = ArcConfig.carLampBarriers;
@@ -170,7 +172,7 @@ public final class PatchStatusSmoke {
             if (lookupFailed.getBoolean(null) || !ArcBridge.addonSyncOk()
                     || !ArcConfig.enabled || ArcConfig.suppressWarning
                     || !ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 320 || ArcConfig.frameStreamPutBarrier
-                    || !ArcConfig.alchemistIndirectMode().equals("dedicated_bo")) {
+                    || !ArcConfig.alchemistIndirectMode().equals("dedicated_bo") || !ArcConfig.vehicleShader.mode().equals("early_z")) {
                 throw new AssertionError("Direct AddonSystem sync failed to recover after CME");
             }
 
@@ -248,6 +250,7 @@ public final class PatchStatusSmoke {
             ArcConfig.frameStreamSync = prevFrameStreamSync;
             ArcConfig.frameStreamPutBarrier = prevPut;
             ArcConfig.indirect = prevIndirect;
+            ArcConfig.vehicleShader = prevShader;
             ArcConfig.ringSizeMiB = prevRing;
             ArcConfig.shadowBarriers = prevShadowBarriers;
             ArcConfig.carLampBarriers = prevCarLampBarriers;

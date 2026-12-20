@@ -47,7 +47,8 @@ public final class ArcFixAddon implements Addon {
                 .setting("epipolarFix")
                 .setting("tessellationFix")
                 .setting("modelSkinFix")
-                .setting("alchemistGlassWaterGuard");
+                .setting("alchemistGlassWaterGuard")
+                .setting("alchemistVehicleShader");
 
             tab(page, "Diagnostics", "Debug Telemetry & Bug Reports")
                 .value("Build SHA", () -> ArcBridge.gpuValue("buildSha"))
@@ -81,6 +82,7 @@ public final class ArcFixAddon implements Addon {
                 .value("Sampled peaks", () -> ArcBridge.gpuValue("peaks"));
 
             ArcBridge.labelIndirectModes();
+            ArcBridge.labelVehicleShader();
             Runnable syncMode = () -> ArcBridge.setAlchemistIndirectMode(settings.choice("alchemistIndirectMode"));
             settings.onChange("alchemistIndirectMode", syncMode);
             syncMode.run();
