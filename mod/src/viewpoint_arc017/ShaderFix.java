@@ -71,6 +71,8 @@ public final class ShaderFix {
             "mesh.vert guard", "upscale_inputs.frag", "tessellation control", "tessellation evaluation"};
     private static final String[] last = new String[TARGETS.length];
     private static final boolean[] warned = new boolean[TARGETS.length];
+    private record Source(int generation, String result) {}
+    private static volatile Source vehicleBody, vehicleGlass, look;
 
     private static synchronized void observed(int id, boolean enabled, boolean applied, boolean present) {
         last[id] = !enabled ? "DISABLED" : applied ? "APPLIED" : present ? "ALREADY PRESENT" : "PATTERN MISMATCH";
@@ -103,8 +105,7 @@ public final class ShaderFix {
         String out = source;
         boolean epipolarChanged = false, upscaleChanged = false;
 
-        if (ArcConfig.epipolarFix && ((path != null && path.contains("epipolar.glsl"))
-                || (out.contains("epiPlace") && out.contains("int sample")))) {
+        if (ArcConfig.epipolarFix && "lib/epipolar.glsl".equals(path)) {
             String fixed = EPI_PARAM.matcher(out).replaceAll("int sampleIndex");
             fixed = EPI_USE.matcher(fixed).replaceAll("float(sampleIndex)");
             if (!fixed.equals(out)) {
@@ -118,7 +119,7 @@ public final class ShaderFix {
             }
         }
 
-        if (ArcConfig.modelSkinFix && out.contains("void skin(int palette, out vec4 r0, out vec4 r1, out vec4 r2)")
+        if (ArcConfig.modelSkinFix && "model.vert".equals(path) && out.contains("void skin(int palette, out vec4 r0, out vec4 r1, out vec4 r2)")
                 && out.contains("uPalettes[at]")) {
             String fixed = out.replace(SKIN_OLD, SKIN_NEW);
             if (!fixed.equals(out)) {
@@ -131,8 +132,8 @@ public final class ShaderFix {
             }
         }
 
-        boolean isVert = path != null && (path.endsWith("model.vert") || path.endsWith("shadow.vert") || path.endsWith("mesh.vert"));
-        if (ArcConfig.modelSkinFix && isVert && !out.contains("isnan(gl_Position.x)")) {
+        int guard = switch (path) { case "model.vert" -> 2; case "shadow.vert" -> 3; case "mesh.vert" -> 4; case null, default -> -1; };
+        if (ArcConfig.modelSkinFix && guard >= 0 && !out.contains("isnan(gl_Position.x)")) {
             String fixed = out;
             if (fixed.contains("gl_Position = uViewProjection * world;")) {
                 fixed = fixed.replace("gl_Position = uViewProjection * world;",
@@ -154,7 +155,7 @@ public final class ShaderFix {
             }
         }
 
-        if (ArcConfig.modelSkinFix && path != null && path.endsWith("upscale_inputs.frag")
+        if (ArcConfig.modelSkinFix && "upscale_inputs.frag".equals(path)
                 && !out.contains("isnan(fragDepth)") && out.contains("fragMotion = previous.xy / previous.w")) {
             String fixed = out.replace(UPSCALE_OLD, UPSCALE_NEW);
             if (!fixed.equals(out)) {
@@ -168,14 +169,12 @@ public final class ShaderFix {
             }
         }
 
-        String file = path == null ? "" : path.substring(Math.max(path.lastIndexOf('/'),path.lastIndexOf('\\'))+1);
-        if (file.equals("epipolar.glsl") || source.contains("epiPlace") && source.contains("int sample"))
+        if ("lib/epipolar.glsl".equals(path))
             observed(0,ArcConfig.epipolarFix,epipolarChanged,source.contains("int sampleIndex"));
-        if (file.equals("model.vert") || source.contains("void skin(int palette, out vec4 r0, out vec4 r1, out vec4 r2)") && source.contains("uPalettes[at]"))
+        if ("model.vert".equals(path))
             observed(1,ArcConfig.modelSkinFix,!source.contains(SKIN_NEW) && out.contains(SKIN_NEW),source.contains(SKIN_NEW));
-        int guard = switch (file) { case "model.vert" -> 2; case "shadow.vert" -> 3; case "mesh.vert" -> 4; default -> -1; };
         if (guard>=0) observed(guard,ArcConfig.modelSkinFix,!source.contains(VERTEX_GUARD) && out.contains(VERTEX_GUARD),source.contains("isnan(gl_Position.x)"));
-        if (file.equals("upscale_inputs.frag")) observed(5,ArcConfig.modelSkinFix,upscaleChanged,source.contains("isnan(fragDepth)"));
+        if ("upscale_inputs.frag".equals(path)) observed(5,ArcConfig.modelSkinFix,upscaleChanged,source.contains("isnan(fragDepth)"));
         return out;
     }
 
@@ -186,7 +185,7 @@ public final class ShaderFix {
     }
 
     public static String patchGlassWater(String source) {
-        if (!shaderGpuReady()) return source;
+        if (ArcCompatibility.status() != ArcCompatibility.Status.CANDIDATE_42_23_0172 || !shaderGpuReady()) return source;
         if (!ArcConfig.alchemistGlassWaterActive()) {
             if (ArcGpu.isAlchemist() || ArcConfig.FORCE_ALCHEMIST) ArcDiagnostics.glassWaterStatus = "SKIPPED";
             return source;
@@ -229,14 +228,72 @@ public final class ShaderFix {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))).equals(sha);
     }
 
+    // AheadPlan may also expand a different pack. Only attribute reads matching the selected pack.
+    private static int generation(Object pack) {
+        if (ArcCompatibility.status() != ArcCompatibility.Status.CANDIDATE_42_23_0172) return -1;
+        Object active = FrameFields.get("platform.ShaderPacks", "active");
+        if (pack != null && FrameFields.get(active, "pack") != pack) return -1;
+        return FrameFields.get(active, "generation") instanceof Integer n ? n : -1;
+    }
+
+    private static String result(Source source, int generation) {
+        return source != null && source.generation == generation ? source.result : "not seen";
+    }
+
+    static String vehicleObserved() {
+        int generation = generation(null);
+        String body = result(vehicleBody, generation), glass = result(vehicleGlass, generation);
+        return (body.equals("not seen") && glass.equals("not seen") ? "not seen" : "body:" + body + ",glass:" + glass)
+                + (generation < 0 ? "" : " generation=" + generation);
+    }
+
+    static String lookObserved() {
+        int generation = generation(null);
+        return result(look, generation) + (generation < 0 ? "" : " generation=" + generation);
+    }
+
+    public static String patchLook(String source, Object pack) {
+        if (source == null || ArcCompatibility.status() != ArcCompatibility.Status.CANDIDATE_42_23_0172) return source;
+        int generation = generation(pack);
+        String label = "stock";
+        try {
+            if (!ArcConfig.skipLayersAtBoot || !ArcConfig.isEnabled()) return source;
+            label = "skipped (source mismatch)";
+            String apply = "    lookApply(c, layer, texel, lookFull(layer, uv, own, texel));";
+            if (!pinned(source, "08b4fadd981e86c4eb7c4dcd6f6c917212924f1f30d4754de785c457ab515757")
+                    || source.indexOf(apply) < 0 || source.indexOf(apply) != source.lastIndexOf(apply)) return source;
+            String text = source.replace("uint flags, vec2 uv, ivec2 texel)", "uint flags, vec2 uv, ivec2 texel, uint parts)")
+                    .replace("texelFetch(uLookBits, texel, 0).x", "parts")
+                    .replace("vec4 own, ivec2 texel)", "vec4 own, ivec2 texel, uint parts)")
+                    .replace("lookParts(c, layer, flags, uv, texel);", "lookParts(c, layer, flags, uv, texel, parts);")
+                    .replace("void lookApply(inout vec4 c, int layer, ivec2 texel, vec4 full)", "int lookTimes(int layer, ivec2 texel, uint holesOver)")
+                    .replace("texelFetch(uLookBits, texel, 0).y", "holesOver")
+                    .replace("  for (int i = 0; i < times; i++) lookOver(c, full);", "  return times;")
+                    .replace("  for (int l = 0; l < layers; l++) {", "  if (layers <= 0) return c;\n"
+                            + "  uvec2 bits = texelFetch(uLookBits, texel, 0).xy;\n  for (int l = 0; l < layers; l++) {")
+                    .replace(apply, "    int times = lookTimes(layer, texel, bits.y);\n"
+                            + "    if (times == 0) continue;\n    vec4 full = lookFull(layer, uv, own, texel, bits.x);\n"
+                            + "    for (int i = 0; i < times; i++) lookOver(c, full);");
+            label = "early skip";
+            return text;
+        } catch (NoSuchAlgorithmException | RuntimeException unavailable) {
+            return source;
+        } finally {
+            if (generation >= 0 && pack != null) look = new Source(generation, label);
+        }
+    }
+
     public static String patchVehicle(String path, String source, Object pack, Object fromPack) {
         boolean glass = "vehicle_glass.frag".equals(path);
+        if (source == null || (!glass && !"vehicle_gbuffer.frag".equals(path))) return source;
         String mode = ArcConfig.vehicleShader.mode();
         boolean full = mode.equals("full");
-        if (source == null || mode.equals("off")) return source;
-        if (!glass && (!full || !"vehicle_gbuffer.frag".equals(path))) return source;
-        if (!ArcConfig.alchemistSupported() || !shaderGpuReady() || !ArcConfig.alchemistActive()) return source;
+        int generation = generation(pack);
+        String label = "stock";
         try {
+            if (mode.equals("off") || (!glass && !full) || !ArcConfig.alchemistSupported()
+                    || !shaderGpuReady() || !ArcConfig.alchemistActive()) return source;
+            label = "skipped (source mismatch)";
             if (!pinned(source, glass ? "b07b7f44d5213305e7759f05efcb66ed111354b3785e30dfbf1e42283a6e62d9"
                                      : "7f32098574033731beb7ffd9eea6a12ab2f4fce447ea6f9529695f289b031b43")) return source;
             // Resolve the pack's own include. Inline only here: shadow, flow and Iris share the same library.
@@ -252,9 +309,15 @@ public final class ShaderFix {
                 ArcDiagnostics.hit(ArcDiagnostics.P_SHADER_VEHICLE_GLASS_EARLY_Z);
             }
             if (full) ArcDiagnostics.hit(ArcDiagnostics.P_SHADER_VEHICLE_MATERIAL_OPT);
+            label = mode;
             return out;
         } catch (ReflectiveOperationException | NoSuchAlgorithmException | RuntimeException | LinkageError unavailable) {
             return source;
+        } finally {
+            if (generation >= 0 && pack != null) {
+                Source observation = new Source(generation, label);
+                if (glass) vehicleGlass = observation; else vehicleBody = observation;
+            }
         }
     }
 

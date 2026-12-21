@@ -154,6 +154,7 @@ public final class ViewpointProfilerBridge {
 
         StringBuilder sb = new StringBuilder(512);
         sb.append(SECTION_HEADER).append('\n');
+        sb.append("Scope: latest profiler interval (10 s). taa includes XeSS upscale when UpscalePass runs.\n");
 
         sb.append("Summary: fps=").append(valueOrUnavailable(fps))
                 .append(", pack=").append(valueOrUnavailable(pack))
@@ -375,7 +376,7 @@ public final class ViewpointProfilerBridge {
         if (hasPathPattern(value) || !isSafeAscii(value, true)) {
             return UNAVAILABLE;
         }
-        return value;
+        return FrameFields.packLabel(value);
     }
 
     private static String sanitizeKey(String value) {

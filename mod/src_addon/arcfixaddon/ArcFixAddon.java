@@ -32,6 +32,7 @@ public final class ArcFixAddon implements Addon {
                 .setting("frameStreamPutBarrier")
                 .setting("ringSizeMiB")
                 .setting("alchemistPingPong")
+                .value("Buffer ownership", ArcBridge::bufferOwnership)
                 .setting("alchemistIndirectMode")
                 .setting("disableFrameBetween")
                 .section("Shadows & Lamps")
@@ -48,7 +49,11 @@ public final class ArcFixAddon implements Addon {
                 .setting("tessellationFix")
                 .setting("modelSkinFix")
                 .setting("alchemistGlassWaterGuard")
-                .setting("alchemistVehicleShader");
+                .setting("alchemistVehicleShader")
+                .value("Vehicle source", ArcBridge::vehicleSource)
+                .section("Experimental")
+                .setting("skipInvisibleLayers")
+                .value("Clothing source", ArcBridge::clothingSource);
 
             tab(page, "Diagnostics", "Debug Telemetry & Bug Reports")
                 .value("Build SHA", () -> ArcBridge.gpuValue("buildSha"))
@@ -86,6 +91,10 @@ public final class ArcFixAddon implements Addon {
             Runnable syncMode = () -> ArcBridge.setAlchemistIndirectMode(settings.choice("alchemistIndirectMode"));
             settings.onChange("alchemistIndirectMode", syncMode);
             syncMode.run();
+            settings.onChange("alchemistVehicleShader", () -> ArcBridge.setAlchemistVehicleShader(settings.choice("alchemistVehicleShader")));
+            Runnable syncSkip = () -> ArcBridge.requestLayerSkip(settings.toggle("skipInvisibleLayers"));
+            settings.onChange("skipInvisibleLayers", syncSkip);
+            syncSkip.run();
             Runnable sync = () -> ArcConfig.setDisplay(settings.toggle("showStatusToast"), settings.toggle("fullGpuTelemetry"));
             settings.onChange("showStatusToast", sync);
             settings.onChange("fullGpuTelemetry", sync);

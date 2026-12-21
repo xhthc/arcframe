@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.lwjgl.opengl.GL32;
 
 public final class ArcDiagnostics {
-    public static final String VERSION = "1.1.3";
+    public static final String VERSION = "1.1.4";
 
     // Patch telemetry IDs
     public static final int P_SHADER_EPIPOLAR = 0;
@@ -281,7 +281,7 @@ public final class ArcDiagnostics {
             boolean epipolarFix, boolean tessellationFix, boolean modelSkinFix,
             boolean debugLog, String debugScope, int debugIntervalSec,
             long completedWaits, long totalWrapWaitNs, long maxWrapWaitNs, String waitSummary,
-            PoolStats pool, String glassWater, String indirect, ArcConfig.VehicleShader vehicleShader) {
+            PoolStats pool, String rotationEvents, String ownership, String glassWater, String indirect, String vehicle, String clothing) {
         static ReportState capture() {
             // Read probed first so happens-before with ArcGpu.probeOnGlThread() keeps all GPU metadata consistent.
             boolean probed = ArcGpu.isProbed();
@@ -308,7 +308,8 @@ public final class ArcDiagnostics {
                     ArcConfig.disableFrameBetween, ArcConfig.arcSafe(), frameBetweenExpected(),
                     ArcConfig.epipolarFix, ArcConfig.tessellationFix, ArcConfig.modelSkinFix,
                     ArcConfig.debugLog, ArcConfig.debugScope, ArcConfig.debugIntervalSec,
-                    completedWaits, totalWait, maxWait, waits, poolStats, glassWaterStatus, AlchemistIndirect.statusSummary(), ArcConfig.vehicleShader);
+                    completedWaits, totalWait, maxWait, waits, poolStats, AlchemistFrameStream.events(), ArcBridge.bufferOwnership(),
+                    glassWaterStatus, AlchemistIndirect.statusSummary(), ArcBridge.vehicleSource(), ArcBridge.clothingSource());
         }
 
         boolean glActive() {
@@ -321,7 +322,7 @@ public final class ArcDiagnostics {
 
         boolean alchemistActive() {
             return build == ArcCompatibility.Status.CANDIDATE_42_23_0172 && glActive()
-                    && (ArcConfig.FORCE_ALCHEMIST || (gpu != null && gpu.family() == ArcGpu.Family.A));
+                    && (ArcConfig.FORCE_ALCHEMIST || (gpu != null && gpu.alchemistFixes()));
         }
 
         boolean warmingUp(long[] hits) {
@@ -603,11 +604,12 @@ public final class ArcDiagnostics {
     static void writeReport(Capture request, String result, String reason, FrameSnapshot frame) {
         String stage = "prepare";
         Path temp = null;
+        Path saved = null;
         String message;
         ReportState state = takeFrozenState(request.hits);
         try {
             if (!STARTED.get()) ArcBuildInfo.collect();
-            Path dir = Path.of(System.getProperty("user.home"), "Zomboid");
+            Path dir = ArcConfig.cacheDir().toPath().toAbsolutePath().normalize();
             temp = Files.createTempFile(dir, "viewpoint-arc-report-", ".tmp");
             Path out = temp.resolveSibling(temp.getFileName().toString().replace(".tmp", ".txt"));
             stage = "write";
@@ -615,6 +617,7 @@ public final class ArcDiagnostics {
             try (PrintWriter w = new PrintWriter(text)) {
             w.println("=== ArcFrame GPU Diagnostics Report ===");
             w.println("Mod Version: " + VERSION);
+            w.println("Scopes: captured frame (begin..finish), session counters (since startup), latest profiler interval (sampled separately).");
             w.println("Compatibility: " + state.compatibilityDescription());
             w.println("Load order: " + ArcCompatibility.loadOrder());
             w.println("Viewpoint ImGui (Java snapshot): " + imGuiState());
@@ -641,15 +644,16 @@ public final class ArcDiagnostics {
             boolean pingPong = state.alchemistActive() && ArcConfig.alchemistPingPong && !state.layoutFailed;
             PoolStats pool = state.pool;
             w.println("[Alchemist Path]");
+            w.println("Scope: session counters");
             w.println("active=" + state.alchemistActive() + ", forced=" + ArcConfig.FORCE_ALCHEMIST);
             w.println(state.indirect);
-            var vehicle = state.vehicleShader;
-            w.println("alchemistVehicleShader=" + vehicle.mode() + " active=" + (state.alchemistActive() && !vehicle.mode().equals("off"))
-                    + " source=" + vehicle.source());
+            w.println("Buffer ownership: " + state.ownership);
+            w.println("alchemistVehicleShader " + state.vehicle);
             w.println("pingPong=" + pingPong + ", slotsMiB=" + mib(pool.first) + "/" + mib(pool.second)
                     + ", rotations=" + pool.rotations + ", waits=" + pool.waits
                     + ", totalWait=" + ms(pool.totalNs) + " ms, maxWait=" + ms(pool.maxNs) + " ms");
             w.println("glass_water.comp=" + state.glassWater + " (source only)");
+            w.println(state.rotationEvents);
             w.println();
             // Read the cached Viewpoint sample only on the report IO worker.
             if (state.build == ArcCompatibility.Status.CANDIDATE_42_23_0172) {
@@ -691,6 +695,8 @@ public final class ArcDiagnostics {
                     + ", disableFrameBetween=" + state.disableFrameBetween + ", ArcSafe=" + state.arcSafe);
             w.println("shaders: epipolarFix=" + state.epipolarFix + ", tessellationFix=" + state.tessellationFix
                     + ", modelSkinFix=" + state.modelSkinFix);
+            w.println("skipInvisibleLayers " + state.clothing);
+            w.println("Vehicle and clothing: restart required after changes. Observed = shader source read for the active pack generation; GPU execution unverified.");
             String scope = state.debugScope;
             if (scope == null || !scope.matches("all|framestream|shadows|lamps|sky|world|post|compute|shaders|corpse")) scope = "unknown";
             w.println("debugLog=" + state.debugLog + ", debugScope=" + scope
@@ -708,7 +714,8 @@ public final class ArcDiagnostics {
             stage = "publish";
             Files.move(temp, out); // sibling, no replace (even in the event of a name collision)
             temp = null;
-            message = "saved capture=" + result + " file=Zomboid/" + out.getFileName();
+            saved = out;
+            message = "saved capture=" + result;
         } catch (Throwable failure) {
             String code = failure instanceof java.nio.file.AccessDeniedException || failure instanceof SecurityException ? "access_denied"
                     : failure instanceof java.nio.file.NoSuchFileException ? "missing_directory"
@@ -718,7 +725,7 @@ public final class ArcDiagnostics {
         } finally {
             if (temp != null) try { Files.deleteIfExists(temp); } catch (Exception ignored) {}
         }
-        request.published(message);
+        request.published(message, saved);
     }
 
     static String safe(String value) {

@@ -165,4 +165,17 @@ savedBridge.setAlchemistIndirectMode = nil
 Events.OnMainMenuEnter.run()
 assert(calls == 2)
 
-print("PASS: optional client settings sync, Alchemist indirect and vehicle shader modes, single enabled read, failed-read retention, Lua-reset partial read guard, throttle and unavailable bridge")
+local log, linked, attempts = print, 0, 0
+print = function(line) if string.find(line, "Linked", 1, true) then linked = linked + 1 end end
+getTimestampMs = nil
+savedBridge.setGeneral = function() attempts = attempts + 1; error("setter failure") end
+enabledReads = 0
+dofile("mod/42.23/media/lua/client/ViewpointArcB580_Options.lua")
+for i = 1, 300 do Events.OnTickEvenPaused.run() end
+assert(linked == 0 and attempts > 0 and attempts <= 11 and enabledReads == attempts,
+    "false Linked=" .. linked .. ", attempts=" .. attempts .. ", reads=" .. enabledReads)
+savedBridge.setGeneral = function() end
+for i = 1, 60 do Events.OnFETick.run() end
+assert(linked == 1)
+print = log
+print("PASS: settings sync, single enabled read, failed-read retention, Lua reset, throwing setter, missing clock: false Linked=0, polls=" .. attempts .. "/300, recovery")

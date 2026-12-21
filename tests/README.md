@@ -8,7 +8,9 @@ The build script runs `FrameIntervalsSmoke` (sample window, percentiles and paus
 
 Run `lua tests/SettingsSyncSmoke.lua` from the repository root with Lua 5.1 to check the optional settings sync, its polling interval and the missing bridge case.
 
-`ViewpointProfilerBridgeSmoke` checks the cached profiler sample, decimal commas and missing data. `ReportSmoke` checks the TXT and console against the current FrameBetween mode and hook counts. `AlchemistIndirectSmoke` switches modes, checks VBO cleanup and measures warmed allocations. `VehicleShaderFixSmoke` tests shader loading, pack overrides, zone decoding and material blends. `PanelSmoke` checks 5 tabs and 27 settings. The build uses simulated adapters. Driver compilation, pixel comparisons and in-game frame times require separate runs.
+`ViewpointProfilerBridgeSmoke` checks cached samples, decimal commas and masking. `ReportSmoke` checks frozen TXT snapshots. `AlchemistIndirectSmoke` checks mode counters, VBO failures, cleanup and warmed allocations. `VehicleShaderFixSmoke` checks overrides and material blends. `PanelSmoke` checks 5 tabs and 28 settings. `LookShaderFixSmoke` checks both boot settings, five built-in packs and the pinned source.
+
+For a B580 hardware check, pass `-LookPackDirs @($redraw, $moody, $vibrant)` to the build. Each path points to a folder containing `pack.properties`. This also runs `tests/gl/LookPixels.java` in a hidden OpenGL context. It compares all RGBA32F bits across six synthetic scenes. A rejected pack with no base and no override gets a resource-only check.
 
 ## One-frame checks
 
@@ -30,7 +32,9 @@ For an in-game check, join a server without ArcFrame in its mod list. Open the G
 
 Для отдельной проверки на Lua 5.1 выполните `lua tests/SettingsSyncSmoke.lua` из корня репозитория. Тест проверяет необязательную синхронизацию настроек, интервал опроса и работу без связи с Java.
 
-`ViewpointProfilerBridgeSmoke` проверяет сводку из кэша, десятичные запятые и пропуски данных. `ReportSmoke` сверяет TXT и консоль с режимом FrameBetween и счётчиками хуков. `AlchemistIndirectSmoke` переключает режимы, проверяет снятие привязки VBO и измеряет выделение памяти после прогрева. `VehicleShaderFixSmoke` проверяет загрузку шейдеров, замены из пакетов, определение зон и смешивание материалов. `PanelSmoke` проверяет 5 вкладок и 27 настроек. При сборке тесты имитируют видеокарты. Компиляцию на драйвере, совпадение пикселей и время кадра в игре проверяют отдельно.
+`ViewpointProfilerBridgeSmoke` проверяет сводку из кэша, десятичные запятые и маскирование имён. `ReportSmoke` сверяет сохранённый снимок с TXT. `AlchemistIndirectSmoke` проверяет счётчики режимов, сбои VBO, очистку и выделение памяти после прогрева. `VehicleShaderFixSmoke` проверяет замены и смешивание материалов. `PanelSmoke` проверяет 5 вкладок и 28 настроек. `LookShaderFixSmoke` проверяет оба режима запуска, пять встроенных пакетов и хеш шейдера.
+
+Для проверки на B580 передайте сборке `-LookPackDirs @($redraw, $moody, $vibrant)` с путями к папкам, содержащим `pack.properties`. `tests/gl/LookPixels.java` побитно сравнит RGBA32F в шести синтетических сценах в скрытом контексте OpenGL. Для отклонённого пакета без базового пакета и без замены проверяется только исходный ресурс.
 
 ### Проверка захвата одного кадра
 

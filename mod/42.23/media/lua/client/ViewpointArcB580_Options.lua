@@ -4,6 +4,7 @@
 local ADDON = "intel-arc-fix"
 local POLL_MS = 500
 local lastPoll = 0
+local ticksLeft = 0
 local loggedSource = false
 
 local function nowMs()
@@ -76,12 +77,14 @@ local function syncToJava()
         last[k] = v
     end
 
-    local applied = false
+    local applied, failed = false, false
+    local function apply(setter, ...)
+        if pcall(setter, ...) then applied = true else failed = true end
+    end
 
     if last.enabled ~= nil and last.intelOnly ~= nil
             and last.suppressWarning ~= nil and last.corpseNpeFix ~= nil then
-        applied = true
-        pcall(b.setGeneral,
+        apply(b.setGeneral,
             last.enabled,
             last.intelOnly,
             last.suppressWarning,
@@ -92,8 +95,7 @@ local function syncToJava()
             and last.shadowBarriers ~= nil and last.carLampBarriers ~= nil
             and last.skyCloudBarriers ~= nil and last.worldBarriers ~= nil
             and last.postBarriers ~= nil then
-        applied = true
-        pcall(b.setBarriers,
+        apply(b.setBarriers,
             last.frameStreamSync,
             last.ringSizeMiB,
             last.shadowBarriers,
@@ -104,26 +106,21 @@ local function syncToJava()
     end
 
     if b.setAlchemistIndirectMode and mode ~= nil then
-        applied = true
-        pcall(b.setAlchemistIndirectMode, mode)
+        apply(b.setAlchemistIndirectMode, mode)
     end
     if b.setAlchemistVehicleShader and vehicle ~= nil then
-        applied = true
-        pcall(b.setAlchemistVehicleShader, vehicle)
+        apply(b.setAlchemistVehicleShader, vehicle)
     end
     if b.setComputeBarriers and last.computeBarriers ~= nil then
-        applied = true
-        pcall(b.setComputeBarriers, last.computeBarriers)
+        apply(b.setComputeBarriers, last.computeBarriers)
     end
     if b.setDisableFrameBetween and last.disableFrameBetween ~= nil then
-        applied = true
-        pcall(b.setDisableFrameBetween, last.disableFrameBetween)
+        apply(b.setDisableFrameBetween, last.disableFrameBetween)
     end
 
     if last.epipolarFix ~= nil and last.tessellationFix ~= nil
             and last.modelSkinFix ~= nil then
-        applied = true
-        pcall(b.setShaders,
+        apply(b.setShaders,
             last.epipolarFix,
             last.tessellationFix,
             last.modelSkinFix)
@@ -131,15 +128,14 @@ local function syncToJava()
 
     if last.debugLog ~= nil and last.debugScope ~= nil
             and last.debugIntervalSec ~= nil then
-        applied = true
-        pcall(b.setDiagnostics,
+        apply(b.setDiagnostics,
             last.debugLog,
             last.debugScope,
             last.debugIntervalSec,
             last.dumpReport == true)
     end
 
-    if applied and not loggedSource then
+    if applied and not failed and not loggedSource then
         loggedSource = true
         print("[Viewpoint ArcB580] Linked to Viewpoint Addon settings page (" .. ADDON .. ")")
     end
@@ -147,7 +143,15 @@ end
 
 local function onTick()
     local t = nowMs()
-    if t > 0 and (t - lastPoll) < POLL_MS then return end
+    if t > 0 then
+        ticksLeft = 0
+        if (t - lastPoll) < POLL_MS then return end
+    elseif ticksLeft > 0 then
+        ticksLeft = ticksLeft - 1
+        return
+    else
+        ticksLeft = 29
+    end
     lastPoll = t
     syncToJava()
 end

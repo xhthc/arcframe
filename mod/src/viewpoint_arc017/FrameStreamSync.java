@@ -38,7 +38,9 @@ public final class FrameStreamSync {
     private static final long[] fences = new long[FENCE_RING];
     private static final long[] fenceBytes = new long[FENCE_RING];
     private static int fenceCursor;
-    private static AlchemistFrameStream pool;
+    private static volatile AlchemistFrameStream pool;
+    private static Thread drawing;
+    private static final RuntimeException ABORT_FRAME = new IllegalStateException("FrameStream reservation unavailable");
 
     private FrameStreamSync() {}
 
@@ -89,17 +91,62 @@ public final class FrameStreamSync {
         return aligned + bytes > size;
     }
 
-    public static void beforeReserve(long bytes, int align) {
+    static void restore(int buffer, long size, long head) throws IllegalAccessException {
+        bufferField.setInt(null, buffer);
+        sizeField.setLong(null, size);
+        headField.setLong(null, head);
+    }
+
+    static String ownership() {
+        if (!ArcConfig.alchemistPingPongActive() || layoutFailed) return "Viewpoint ring";
+        if (pool == null) return "Ping-pong pending";
+        return writesBlocked() ? "Ping-pong (writes blocked)" : "Ping-pong";
+    }
+
+    public static boolean writesBlocked() {
+        var buffers = pool;
+        return buffers != null && buffers.blocked && ArcConfig.alchemistPingPongActive();
+    }
+
+    // Offset zero is valid indirect data. A failed reservation must unwind before its caller can submit a draw.
+    public static boolean guardDrawing() {
+        if (drawing != null || !ArcConfig.alchemistPingPong || !ArcConfig.alchemistSupported()
+                || (ArcGpu.isProbed() && !ArcGpu.isAlchemist() && !ArcConfig.FORCE_ALCHEMIST)) return false;
+        drawing = Thread.currentThread();
+        return true;
+    }
+
+    public static boolean endDrawing(Throwable thrown) {
+        drawing = null;
+        if (thrown != ABORT_FRAME) return false;
+        try { viewpoint.render.WorldRenderer.restoreOutput(); }
+        catch (Throwable unavailable) { ArcDiagnostics.phase("ping-pong:restore-failed"); }
+        return true;
+    }
+
+    // put calls reserve internally and then writes unconditionally, even if reserve returns zero.
+    public static boolean skipPut(Object data, int align) {
+        if (drawing == Thread.currentThread()) return false;
+        var buffers = pool();
+        if (buffers == null) return false;
+        long bytes = ((java.nio.Buffer) data).remaining() * (data instanceof java.nio.ByteBuffer ? 1L : 4L);
+        buffers.putPrepared = buffers.prepare(bytes, align);
+        return !buffers.putPrepared;
+    }
+
+    public static boolean beforeReserve(long bytes, int align) {
         var buffers = pool();
         if (buffers != null) {
-            buffers.request(bytes, align);
-            return;
+            boolean ready = buffers.putPrepared || buffers.prepare(bytes, align);
+            buffers.putPrepared = false;
+            if (!ready && drawing == Thread.currentThread()) throw ABORT_FRAME;
+            return !ready;
         }
         if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
-            return;
+            return false;
         }
         if (!ensureLayout()) {
-            return;
+            return false;
         }
         int buf;
         long sz;
@@ -113,12 +160,13 @@ public final class FrameStreamSync {
         } catch (Throwable t) {
             layoutFailed = true;
             System.out.println("[Viewpoint ArcB580] FrameStreamSync reflection disabled: " + t);
-            return;
+            return false;
         }
         if (wouldWrap(buf, sz, hd, fb, bytes, align)) {
             ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_RESERVE_WRAP);
             waitForWrapFence(sz, fb + bytes);
         }
+        return false;
     }
 
     public static void afterUpload(int patchId) {

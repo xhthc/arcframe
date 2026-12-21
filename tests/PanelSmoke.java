@@ -28,6 +28,7 @@ public final class PanelSmoke {
         List<Supplier<?>> otherPatchesRows = new ArrayList<>();
         List<Supplier<?>> buildShaRows = new ArrayList<>();
         List<Supplier<?>> gpuRows = new ArrayList<>();
+        var status = new HashMap<String, Supplier<?>>();
         List<Runnable> buttons = new ArrayList<>();
         List<Supplier<?>> reports = new ArrayList<>();
         SettingsPage page = stub(SettingsPage.class, (self, method, params) -> {
@@ -43,6 +44,7 @@ public final class PanelSmoke {
                     case "Patch status" -> patchStatusRows.add(supplier);
                     case "Other patches" -> otherPatchesRows.add(supplier);
                     case "Build SHA" -> buildShaRows.add(supplier);
+                    case "Buffer ownership", "Vehicle source", "Clothing source" -> status.put(label, supplier);
                     default -> gpuRows.add(supplier);
                 }
             }
@@ -80,7 +82,7 @@ public final class PanelSmoke {
                 ArcBridge.setDiagnostics(false, "all", 15, true);
                 check(io, exports, ++saved);
                 String result = reports.getFirst().get().toString();
-                if (!result.contains("id=" + saved + " saved") || !result.contains("Zomboid/viewpoint-arc-report-")) throw new AssertionError(result);
+                if (!result.contains("id=" + saved + " saved") || !result.contains(exports.resolve("viewpoint-arc-report-").toString())) throw new AssertionError(result);
             }
             if (old) addon.disable();
         }
@@ -88,6 +90,14 @@ public final class PanelSmoke {
             throw new AssertionError("Unexpected rows: status=" + patchStatusRows.size()
                     + " other=" + otherPatchesRows.size() + " sha=" + buildShaRows.size() + " gpu=" + gpuRows.size());
         if (!ArcConfig.showStatusToast) throw new AssertionError("Toast not initialized");
+        if (status.size() != 3 || !status.get("Clothing source").get().toString().contains("requested=false")
+                || !status.get("Vehicle source").get().toString().contains("observed=")) throw new AssertionError(status);
+        options.put("skipInvisibleLayers", true);
+        listeners.get("skipInvisibleLayers").run();
+        String pending = status.get("Clothing source").get().toString();
+        if (!pending.contains("requested=true") || !pending.contains("restart required")) throw new AssertionError(pending);
+        options.put("skipInvisibleLayers", false);
+        listeners.get("skipInvisibleLayers").run();
         expect("stock", ArcConfig::alchemistIndirectMode);
         for (String value : List.of("dedicated_bo", "stock", "direct")) {
             mode[0] = value;
@@ -215,7 +225,9 @@ public final class PanelSmoke {
             throw new AssertionError("Expected a live, default-on FrameStream.put toggle visible to HostSettings.luaValue");
         if (names.contains("dumpReport")) throw new AssertionError("legacy command in current schema");
         var vehicle = schema.find("alchemistVehicleShader");
-        if (names.size() != 27 || vehicle == null || !vehicle.label().equals("[Alchemist only] Vehicle shader") || !vehicle.lua()
+        var skip = schema.find("skipInvisibleLayers");
+        if (skip == null || !skip.fallback().equals("false") || !skip.apply().name().equals("RESTART")) throw new AssertionError(skip);
+        if (names.size() != 28 || vehicle == null || !vehicle.label().contains("Vehicle shader") || !vehicle.label().contains("restart") || !vehicle.lua()
                 || !vehicle.apply().name().equals("RESTART") || !vehicle.fallback().equals("full")
                 || !vehicle.choices().equals(List.of("full", "early_z", "off"))) throw new AssertionError(vehicle);
         var indirect = schema.find("alchemistIndirectMode");
@@ -266,7 +278,7 @@ public final class PanelSmoke {
                 case "BUTTON" -> { if (button>=0 || !item.text().equals("Capture & export report")) throw new AssertionError(item); button = i; }
                 case "SETTING" -> {
                     String key = item.key().substring("addon.intel_arc_fix.".length());
-                    if (key.equals("alchemistVehicleShader") && !"Shaders".equals(currentTab)) throw new AssertionError(item);
+                    if ((key.equals("alchemistVehicleShader") || key.equals("skipInvisibleLayers")) && !"Shaders".equals(currentTab)) throw new AssertionError(item);
                     if (key.equals("alchemistIndirectMode") && (!"Barriers & Sync".equals(currentTab)
                             || !visible.getLast().equals("alchemistPingPong"))) throw new AssertionError(item);
                     visible.add(key);
@@ -309,7 +321,7 @@ public final class PanelSmoke {
         }
         if (!host.value(result).contains("saved")) throw new AssertionError(host.value(result));
         addon.disable();
-        System.out.println("PASS: HostPage 5 tabs, 27 settings, vehicle shader labels/tooltip, press, dispatch and result");
+        System.out.println("PASS: HostPage 5 tabs, 28 settings, shader restart and status rows, press, dispatch and result");
         var legacy = viewpoint.addons.settings.SettingsSchema.parse(Files.readString(Path.of(args[1])));
         List<String> commands = new ArrayList<>();
         SettingsPage oldPage = stub(SettingsPage.class,(self,method,params) -> {

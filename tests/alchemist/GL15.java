@@ -14,4 +14,6 @@ public final class GL15 extends GL11 {
         state.put(target, id);
     }
     public static void glDeleteBuffers(int id) { deleted.add(id); }
+    public static void glBufferSubData(int target, long offset, java.nio.IntBuffer data) { calls.add("put " + write + " " + offset); }
+    public static void glBufferSubData(int target, long offset, java.nio.FloatBuffer data) { calls.add("write " + write + " " + offset); }
 }

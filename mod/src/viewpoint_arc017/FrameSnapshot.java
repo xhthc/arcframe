@@ -19,7 +19,7 @@ final class FrameSnapshot {
     long[] totals;
     private final boolean[] observed = new boolean[COUNT];
     String[] shaders;
-    boolean streamOn = ArcConfig.frameStreamSync;
+    boolean streamOn = ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM);
     boolean iris, glStopped, fgSkipped, upscaleSeen, rotationFences;
     long readNs, glNs, otherNs, waitNs;
     int waitResult;
@@ -33,13 +33,13 @@ final class FrameSnapshot {
     }
 
     private static boolean enabled(int id) {
-        return switch (id) {
-            case P_SHADOW_DRAW,P_CASCADE_COPY -> ArcConfig.shadowBarriers;
-            case P_CONTACT_SHADOWS -> ArcConfig.computeBarriers;
-            case P_AIR_LUTS_SKYLIGHT,P_CLOUD_TRACE,P_SKY_CLOUDS -> ArcConfig.skyCloudBarriers;
-            case P_WALL_BAKER,P_FLOOR_BAKER,P_WALL_ARRAY -> ArcConfig.worldBarriers;
-            default -> ArcConfig.postBarriers;
-        };
+        return ArcConfig.groupActive(switch (id) {
+            case P_SHADOW_DRAW,P_CASCADE_COPY -> ArcConfig.GRP_SHADOWS;
+            case P_CONTACT_SHADOWS -> ArcConfig.GRP_COMPUTE;
+            case P_AIR_LUTS_SKYLIGHT,P_CLOUD_TRACE,P_SKY_CLOUDS -> ArcConfig.GRP_SKY;
+            case P_WALL_BAKER,P_FLOOR_BAKER,P_WALL_ARRAY -> ArcConfig.GRP_WORLD;
+            default -> ArcConfig.GRP_POST;
+        });
     }
 
     private String hits(int id) {
@@ -107,7 +107,7 @@ final class FrameSnapshot {
         for (int i=0; i<stream.length; i++) stream[i] = end[i]-stream[i];
         streamInfo = "frameBytes=" + value("render.FrameStream","frameBytes") + " ringBytes=" + value("render.FrameStream","size");
         if (streamInfo.contains(NA)) missing("FrameStream fields");
-        streamOn &= ArcConfig.frameStreamSync;
+        streamOn &= ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM);
         if (streamOn && !rotationFences && ns[7]<0) missing("fence hook not observed");
         otherNs += System.nanoTime()-start;
     }
@@ -155,7 +155,7 @@ final class FrameSnapshot {
                     w.println("Generation may occur later at presentation. Run entry does not prove vendor success.");
                 }
                 case "Observed Passes" -> {
-                    w.println("Session counter differences at begin..finish. Some hooks (upscale_run, frame_gen, air_luts_skylight) count entry and exit.");
+                    w.println("Session counter differences at begin..finish. upscale_run and frame_gen count entry and exit.");
                     for (int id : OBSERVED) w.println(f.hits(id));
                 }
                 case "Capture Completeness" -> {

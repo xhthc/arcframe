@@ -33,6 +33,9 @@ public final class ArcConfig {
     static boolean alchemistGlassWaterGuard = true;
     record VehicleShader(String mode, String source) {}
     static volatile VehicleShader vehicleShader = new VehicleShader("full", "default");
+    static final String vehicleAtBoot;
+    static boolean skipLayersAtBoot;
+    static volatile boolean skipLayersRequested;
     public static volatile int ringSizeMiB = 256;
     public static volatile boolean shadowBarriers = true;
     public static volatile boolean carLampBarriers = true;
@@ -56,6 +59,8 @@ public final class ArcConfig {
     static {
         loadEarlyFromViewpointLive();
         loadVehicleShader(System.getProperty("arcframe.alchemistVehicleShader"), "jvm");
+        vehicleAtBoot = vehicleShader.mode;
+        skipLayersRequested = skipLayersAtBoot;
         alchemistPingPong = bool(System.getProperties(), "arcframe.alchemistPingPong", alchemistPingPong);
         alchemistGlassWaterGuard = bool(System.getProperties(), "arcframe.alchemistGlassWater", alchemistGlassWaterGuard);
         setPutBarrier(frameStreamPutBarrier);
@@ -199,7 +204,7 @@ public final class ArcConfig {
         };
     }
 
-    private static File cacheDir() {
+    static File cacheDir() {
         try {
             String dir = ZomboidFileSystem.instance.getCacheDir();
             if (dir != null && !dir.isBlank()) return new File(dir);
@@ -235,6 +240,7 @@ public final class ArcConfig {
             if (INDIRECT_OVERRIDE == null && savedMode != null) indirect = new Indirect(parseIndirectMode(savedMode), "ui");
             alchemistGlassWaterGuard = bool(p, pref + "alchemistGlassWaterGuard", true);
             loadVehicleShader(p.getProperty(pref + "alchemistVehicleShader"), "ui");
+            skipLayersAtBoot = bool(p, pref + "skipInvisibleLayers", false);
             ringSizeMiB = clampInt(p, pref + "ringSizeMiB", 256, 64, 512);
             shadowBarriers = bool(p, pref + "shadowBarriers", true);
             carLampBarriers = bool(p, pref + "carLampBarriers", true);

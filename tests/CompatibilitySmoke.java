@@ -19,6 +19,11 @@ public final class CompatibilitySmoke {
         expect(ArcCompatibility.Status.BASELINE_42_22, 42, 22, 0, null);
         expect(ArcCompatibility.Status.BASELINE_42_22, 42, 22, 2, null);
         expect(ArcCompatibility.Status.CANDIDATE_42_23, 42, 23, 0, VIEWPOINT_0171);
+        String december20 = "2acbefd11a7676c28efa661d440967c75ae992156b6ea52b2b35b38597f7f4bc";
+        expect(ArcCompatibility.Status.CANDIDATE_42_23_0172, 42, 23, 0, december20);
+        expect(ArcCompatibility.Status.VIEWPOINT_UNSUPPORTED, 42, 23, 0, december20.substring(0, 63) + "d");
+        expect(ArcCompatibility.Status.VIEWPOINT_UNSUPPORTED, 42, 23, 0, december20 + " ");
+        expect(ArcCompatibility.Status.GAME_UNSUPPORTED, 42, 23, 1, december20);
         var current = ArcCompatibility.check(42, 23, 0, VIEWPOINT_0172);
         if (!current.supported || !current.detail.contains("0.1.7.2")) {
             throw new AssertionError("42.23.0 + Viewpoint 0.1.7.2: " + current.detail);
@@ -71,6 +76,17 @@ public final class CompatibilitySmoke {
                     if (ring != (ready ? 384 : 128)) throw new AssertionError("cache ready=" + ready + ", ring=" + ring);
                     boolean put = loader.loadClass("viewpoint_arc017.ArcConfig").getField("frameStreamPutBarrier").getBoolean(null);
                     if (put == ready) throw new AssertionError("saved put barrier, cache ready=" + ready);
+                    var bridge = loader.loadClass("viewpoint_arc017.ArcBridge");
+                    bridge.getMethod("dumpNow").invoke(null);
+                    var io = loader.loadClass("viewpoint_arc017.ArcDiagnostics").getDeclaredField("IO");
+                    io.setAccessible(true);
+                    ((java.util.concurrent.ExecutorService) io.get(null)).submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
+                    String status = (String) bridge.getMethod("reportResult").invoke(null);
+                    try (var files = Files.newDirectoryStream(ready ? custom : fallback, "viewpoint-arc-report-*.txt")) {
+                        Path report = files.iterator().next();
+                        if (!status.contains(report.toString()) || Files.readString(report).contains(tmp.toString()))
+                            throw new AssertionError("cache status or TXT privacy: " + status);
+                    }
                 }
             }
         } finally {

@@ -74,11 +74,11 @@ public final class PatchStatusSmoke {
     }
 
     private static void testBuildSha() {
-        expect("1.1.3 \u00b7 5094c574ec90",
+        expect("1.1.4 \u00b7 5094c574ec90",
                 ArcBridge.buildSha(ArcDiagnostics.VERSION, "5094c574ec906308dfdad8fbba67c63ba7dbbb2364f1647093fa43772082c485"));
-        expect("1.1.3 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.UNKNOWN));
-        expect("1.1.3 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, null));
-        expect("1.1.3 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, "short"));
+        expect("1.1.4 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.UNKNOWN));
+        expect("1.1.4 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, null));
+        expect("1.1.4 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, "short"));
     }
 
     private static void testPollAddonSettingsCme() throws Exception {
@@ -400,7 +400,7 @@ public final class PatchStatusSmoke {
             long before = ArcDiagnostics.count(ArcDiagnostics.P_UNSUPPORTED_GPU);
             Patch_UnsupportedGraphics.exit("Viewpoint does not support Intel Arc graphics cards.");
             Patch_UnsupportedGraphics.exit("Viewpoint does not support the graphics of macOS.");
-            boolean hide = List.of("Arc B570", "Arc B580", "Arc 140V").contains(name);
+            boolean hide = List.of("Arc B570", "Arc B580").contains(name);
             if (ArcDiagnostics.count(ArcDiagnostics.P_UNSUPPORTED_GPU) != before + (hide ? 1 : 0))
                 throw new AssertionError("warning gate: " + name);
         }
@@ -480,9 +480,13 @@ public final class PatchStatusSmoke {
         expect("None detected", ArcBridge.otherPatches(""));
         expect("WARNING: StreamFix", ArcBridge.otherPatches("StreamFix"));
         expect("WARNING: ArcPatch + StreamFix", ArcBridge.otherPatches("ArcPatch + StreamFix"));
-        for (String code : new String[]{"A310", "A380", "A580", "A750", "A770"}) {
+        for (String code : new String[]{"A580", "A750", "A770"}) {
             var gpu = ArcGpu.identify("Intel", "Intel(R) Arc(TM) " + code + " Graphics");
             expect("EXPERIMENTAL \u00b7 " + code + " \u00b7 Alchemist", ArcBridge.status(supported, true, gpu, true, false, ""));
+        }
+        for (String code : new String[]{"A310", "A380", "A770M", "Pro A60"}) {
+            var gpu = ArcGpu.identify("Intel", "Intel Arc " + code + " Graphics");
+            expect("ACTIVE \u00b7 " + code + " \u00b7 Alchemist", ArcBridge.status(supported, true, gpu, true, false, ""));
         }
         expect("ACTIVE \u00b7 OK \u00b7 B390 \u00b7 Integrated Xe3", ArcBridge.status(supported, true, ArcGpu.identify("Intel", "Arc B390"), true, false, ""));
         for (String name : new String[]{"Intel(R) Arc(TM) Graphics", "Arc A780", "Arc A750 B580"}) {

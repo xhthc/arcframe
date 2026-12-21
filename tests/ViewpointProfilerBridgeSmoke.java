@@ -102,6 +102,7 @@ public final class ViewpointProfilerBridgeSmoke {
         String out = ViewpointProfilerBridge.formatSectionFromReport(SAMPLE_US);
         expect(out,
                 "[Viewpoint GPU Parts]",
+                "latest profiler interval", "taa includes XeSS upscale",
                 "Summary: fps=58, pack=Deadwood-Moody, gpu_total=14.82 ms, render_cpu_total=3.45 ms",
                 "GPU Passes (ms): floors=0.21, shadow=2.40, gbuffer=4.15, occlusion=0.35, sky+light=3.10,"
                         + " far=0.80, outlines=0.12, glass=1.25, weather=0.44, air=0.90, bloom=0.30, post+taa=0.80",
@@ -132,6 +133,10 @@ public final class ViewpointProfilerBridgeSmoke {
     }
 
     private static void verifySanitization() {
+        String name = "PrivateModpack-007";
+        String masked = ViewpointProfilerBridge.formatSectionFromReport(SAMPLE_US.replace("Deadwood-Moody", name));
+        expect(masked, "pack=custom-" + Integer.toUnsignedString(name.hashCode(), 16));
+        reject(masked, name);
         String drivePath = "D:" + "\\private\\secret\\pack";
         String pathSample = "58 fps | pack " + drivePath + " | gpu ms floors 0.21 (0.21)";
         String out1 = ViewpointProfilerBridge.formatSectionFromReport(pathSample);

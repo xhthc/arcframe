@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$GameJar,
     [Parameter(Mandatory)][string]$ZombieBuddyJar,
-    [Parameter(Mandatory)][string]$ViewpointJar
+    [Parameter(Mandatory)][string]$ViewpointJar,
+    [string[]]$LookPackDirs = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -91,12 +92,23 @@ Run javac (@('--release','21','-encoding','UTF-8','-cp',$alchemistCp,'-d',$alche
 $vehicle = @("-javaagent:$abiJar",'-cp',$alchemistCp,'viewpoint_arc017.VehicleShaderFixSmoke')
 Run java (@("-Duser.home=$work/vehicle") + $vehicle)
 Run java (@("-Duser.home=$work/vehicle-saved") + $vehicle + 'saved')
+$look = @("-javaagent:$abiJar",'-cp',$alchemistCp,'viewpoint_arc017.LookShaderFixSmoke')
+Run java (@("-Duser.home=$work/look-default") + $look)
+Run java (@("-Duser.home=$work/look-on") + $look + 'on' + $LookPackDirs)
+if ($LookPackDirs) {
+    # Explicit offline hardware check. Keep recording GL doubles off this classpath.
+    $glCp = @($testClasses,$deps[2],$deps[0]) -join [IO.Path]::PathSeparator
+    Run javac @('--release','21','-encoding','UTF-8','-cp',$glCp,'-d',$testClasses,(Join-Path $root 'tests/gl/LookPixels.java'))
+    Run java @('--enable-native-access=ALL-UNNAMED',"-Duser.home=$work/look-on","-Djava.io.tmpdir=$work",'-cp',$glCp,
+        'viewpoint_arc017.LookPixels',"$work/look-on/rewritten.glsl")
+}
 Run java (@("-Duser.home=$work/vehicle-off",'-Darcframe.alchemistVehicleShader=off') + $vehicle + 'off')
 foreach ($mode in 'early_z','full') {
     Run java (@("-Duser.home=$work/vehicle-$mode",'-Darcframe.forceAlchemist=true',"-Darcframe.alchemistVehicleShader=$mode") + $vehicle + $mode)
 }
 $smoke = @("-Duser.home=$alchemist","-javaagent:$abiJar",'-cp',$alchemistCp,'viewpoint_arc017.AlchemistFrameStreamSmoke')
 Run java $smoke
+Run java ($smoke + 'faults')
 Run java (@('-Darcframe.forceAlchemist=true','-Darcframe.alchemistSlotMiB=1','-Darcframe.alchemistIndirect=dedicated_bo') + $smoke + 'oom')
 Run java (@('-Darcframe.forceAlchemist=true','-Darcframe.alchemistPingPong=false','-Darcframe.alchemistGlassWater=false','-Darcframe.alchemistIndirect=stock') + $smoke + 'off')
 # The vehicle probe uses the recording world and the pinned ModelBatches implementation.
@@ -109,6 +121,6 @@ foreach ($path in @("$version/icon.png","$version/poster.png",'common/icon.png',
     $asset = if ($path.EndsWith('/poster.png')) { 'assets/poster.png' } else { 'assets/logo.png' }
     Copy-Item -LiteralPath (Join-Path $root $asset) -Destination (Join-Path $mod $path)
 }
-$zip = Join-Path $root 'build/ArcFrame-1.1.3-42.23.0.zip'
+$zip = Join-Path $root 'build/ArcFrame-1.1.4-42.23.0.zip'
 Compress-Archive -LiteralPath $mod -DestinationPath $zip -Force
 Get-FileHash -LiteralPath $zip

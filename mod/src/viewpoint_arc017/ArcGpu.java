@@ -26,6 +26,10 @@ public final class ArcGpu {
     }
 
     record Adapter(Family family, String model) {
+        boolean alchemistFixes() {
+            return family == Family.A && (model.equals("A580") || model.equals("A750") || model.equals("A770"));
+        }
+
         String label() { return withModel(family.label); }
 
         String statusLabel() {
@@ -96,8 +100,8 @@ public final class ArcGpu {
     }
 
     // Snapshot getters never try to acquire a GL context from a UI/diagnostics thread.
-    public static boolean isAlchemist() { return adapter.family == Family.A; }
-    public static boolean isBattlemage() { return probed && (adapter.family == Family.B || adapter.family == Family.XE2); }
+    public static boolean isAlchemist() { return probed && adapter.alchemistFixes(); }
+    public static boolean isBattlemage() { return probed && adapter.family == Family.B; }
     public static String family() { return adapter.label(); }
     static Adapter detected() { return isProbed() ? adapter : null; }
     static long luid() { return luid; }
@@ -125,11 +129,11 @@ public final class ArcGpu {
             String v = GL11.glGetString(GL11.GL_VENDOR);
             String r = GL11.glGetString(GL11.GL_RENDERER);
             String ver = GL11.glGetString(GL11.GL_VERSION);
-            if (v == null && r == null) {
+            if (v == null || r == null) {
                 return;
             }
-            vendor = v != null ? v : "unknown";
-            renderer = r != null ? r : "unknown";
+            vendor = v;
+            renderer = r;
             glVersion = ver != null ? ver : "unknown";
             maxFragUnits = GL11.glGetInteger(GL20.GL_MAX_TEXTURE_IMAGE_UNITS);
             maxCombinedUnits = GL11.glGetInteger(GL20.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);

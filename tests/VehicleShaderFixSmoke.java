@@ -340,9 +340,15 @@ public final class VehicleShaderFixSmoke {
         ArcDiagnostics.IO.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
         try (var files = Files.newDirectoryStream(home.resolve("Zomboid"), "viewpoint-arc-report-*.txt")) {
             String report = Files.readString(files.iterator().next());
-            check(report.contains("alchemistVehicleShader=full active=true source=default")
+            check(report.contains("alchemistVehicleShader requested=full source=default observed=body:full,glass:full generation=")
                     && report.contains("vehicleGlassEarlyZ=2 vehicleMaterialOpt=4"), "vehicle report");
         }
+        ArcBridge.setAlchemistVehicleShader("early_z");
+        check(ArcBridge.vehicleSource().contains("requested=early_z source=ui observed=body:full,glass:full")
+                && ArcBridge.vehicleSource().contains("restart required"), "requested mode replaced observation");
+        ShaderPacks.useBuiltIn("vivid");
+        check(ArcBridge.vehicleSource().contains("observed=not seen"), "stale pack generation");
+        ArcBridge.setAlchemistVehicleShader("full");
         fallback(home);
         ArcBridge.setAlchemistVehicleShader("early_z");
         ArcBridge.setAlchemistVehicleShader("invalid");

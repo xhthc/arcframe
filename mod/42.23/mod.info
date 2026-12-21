@@ -1,13 +1,13 @@
 name=ArcFrame - Intel Arc Fix for Viewpoint
 id=Viewpoint_ArcB580_017
-description=ArcFrame 1.1.3 for Project Zomboid 42.23.0 and Project Viewpoint 0.1.7.2 adds GPU pass timings to TXT reports. Experimental Alchemist fixes (A580/A750/A770) activate automatically on Windows. Switch draw modes live. Reload shaders or restart after changing Vehicle shader.
+description=ArcFrame 1.1.4 supports both December builds of Project Viewpoint 0.1.7.2 on Project Zomboid 42.23.0. Experimental Alchemist fixes (A580/A750/A770) activate automatically on Windows. Invisible clothing-layer skip is off by default. Restart after changing shader settings.
 description=
 description=- Fixes epipolar.glsl compilation ('sample' keyword), Iris tessellation (#version 400 core), FrameStream SSBO/indirect sync + wrap fence, and Intel Arc GPU barriers across shadows, car lamps, sky/clouds, and terrain.
 description=- Preserves native Viewpoint 0.1.7 shadows & 192 texture units (replaces outdated 0.1.6.1 Arc patches).
 description=- Identifies desktop, mobile, Pro, embedded and integrated Intel Arc GPUs. The GPU tab shows Windows GPU load and dedicated VRAM when available.
 description=- Choose Arc Safe (restart required) or tune individual fixes and export bug reports in Viewpoint Settings > Advanced > Addons > ArcFrame.
 author=ArcFrame contributors
-modversion=1.1.3
+modversion=1.1.4
 versionMin=42.23
 versionMax=42.23.0
 require=\ZombieBuddy,\Viewpoint

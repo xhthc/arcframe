@@ -20,54 +20,109 @@ public final class AlchemistFrameStream {
     }
 
     private final Slot[] slots = {new Slot(), new Slot()};
-    private final MethodHandle setBuffer, setSize, setHead, setFrameBytes;
-    private int active, alignment;
-    private long bytes, rotations, waits, totalWaitNs, maxWaitNs;
+    private final MethodHandle setBuffer, setSize, setHead;
+    private int active;
+    private long rotations, waits, totalWaitNs, maxWaitNs;
+    private static volatile long fenceAttempts, fencesCreated, waitAttempts, signaled, satisfied, timeouts, failed;
+    private static volatile long finishEntered, finishReturned, failures;
+    private static volatile int lastResult;
+    private static volatile String phase = "idle";
+    volatile boolean blocked;
+    boolean putPrepared;
 
     AlchemistFrameStream(Class<?> stream) throws ReflectiveOperationException {
         var lookup = MethodHandles.privateLookupIn(stream, MethodHandles.lookup());
         setBuffer = lookup.findStaticSetter(stream, "buffer", int.class);
         setSize = lookup.findStaticSetter(stream, "size", long.class);
         setHead = lookup.findStaticSetter(stream, "head", long.class);
-        setFrameBytes = lookup.findStaticSetter(stream, "frameBytes", long.class);
     }
 
     private Slot current() throws Throwable {
         // A live master toggle may have handed the current buffer back to stock grow.
         Slot slot = slots[active];
-        slot.bufferId = FrameStreamSync.buffer();
+        int buffer = FrameStreamSync.buffer();
         slot.sizeBytes = FrameStreamSync.size();
+        slot.bufferId = buffer;
         return slot;
     }
 
-    public void frameStarted() throws Throwable {
-        alignment = 0;
-        Slot outgoing = current();
-        if (outgoing.bufferId == 0 || FrameStreamSync.head() < outgoing.sizeBytes - (outgoing.sizeBytes >> 2)) return;
+    static String events() {
+        return "rotation phase=" + phase + " fenceAttempts=" + fenceAttempts + " created=" + fencesCreated
+                + " clientWait=" + waitAttempts + " lastResult=" + (lastResult == 0 ? "N/A" : FrameFields.hex(lastResult))
+                + " alreadySignaled=" + signaled + " satisfied=" + satisfied + " timeout=" + timeouts + " failed=" + failed
+                + " finishEntered=" + finishEntered + " finishReturned=" + finishReturned + " failures=" + failures;
+    }
 
-        Slot incoming = slots[active ^ 1];
-        if (incoming.bufferId == 0) allocate(incoming, 0, 0);
-        long start = Capture.captureArmed ? System.nanoTime() : 0;
-        outgoing.lastFenceSync = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-        if (start != 0) Capture.fence(System.nanoTime() - start);
-        if (outgoing.lastFenceSync == 0) GL11.glFinish();
-        if (incoming.lastFenceSync != 0) await(incoming);
-        active ^= 1;
-        rotations++;
-        setHead.invokeExact(0L);
-        setFrameBytes.invokeExact(0L);
-        publish(incoming);
+    private void phase(String value) {
+        phase = value;
+        ArcDiagnostics.phase(value);
+    }
+
+    private void finish() {
+        finishEntered++;
+        phase("ping-pong:glFinish");
+        GL11.glFinish();
+        finishReturned++;
+    }
+
+    private void failure(Throwable t) {
+        if (++failures == 1) System.out.println("[ArcFrame] FrameStream " + phase + " failed: " + t.getClass().getSimpleName());
+        phase("ping-pong:failed");
+    }
+
+    public void frameStarted() {
+        blocked = putPrepared = false;
+        long fence = 0;
+        try {
+            Slot outgoing = current();
+            long head = FrameStreamSync.head();
+            if (outgoing.bufferId == 0 || head < outgoing.sizeBytes - (outgoing.sizeBytes >> 2)) return;
+            Slot incoming = slots[active ^ 1];
+            if (incoming.bufferId == 0) {
+                incoming = allocate(incoming, 0, 0);
+                slots[active ^ 1] = incoming;
+            }
+            fenceAttempts++;
+            phase("ping-pong:fence");
+            long start = Capture.captureArmed ? System.nanoTime() : 0;
+            try {
+                fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            } catch (Throwable unavailable) { /* A missing fence requires a completed finish. */ }
+            if (start != 0) Capture.fence(System.nanoTime() - start);
+            if (fence == 0) finish();
+            else fencesCreated++;
+            if (incoming.lastFenceSync != 0) await(incoming);
+            publish(outgoing, incoming, head, true);
+            outgoing.lastFenceSync = fence;
+            fence = 0;
+            active ^= 1;
+            rotations++;
+            phase("ping-pong:ready");
+            stats();
+        } catch (Throwable t) {
+            // Keep appending to the outgoing buffer. Never wrap it to recover a failed rotation.
+            failure(t);
+            if (fence != 0) try { GL32.glDeleteSync(fence); } catch (Throwable ignored) {}
+        }
     }
 
     private void await(Slot slot) {
         long start = System.nanoTime();
         int result;
+        waitAttempts++;
+        phase("ping-pong:glClientWaitSync");
         try {
             result = GL32.glClientWaitSync(slot.lastFenceSync, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, FrameStreamSync.WAIT_TIMEOUT_NS);
-        } catch (RuntimeException | LinkageError failure) {
+        } catch (Throwable failure) {
             result = GL32.GL_WAIT_FAILED;
         }
-        if (result != GL32.GL_ALREADY_SIGNALED && result != GL32.GL_CONDITION_SATISFIED) GL11.glFinish();
+        lastResult = result;
+        switch (result) {
+            case GL32.GL_ALREADY_SIGNALED -> signaled++;
+            case GL32.GL_CONDITION_SATISFIED -> satisfied++;
+            case GL32.GL_TIMEOUT_EXPIRED -> { timeouts++; finish(); }
+            default -> { failed++; finish(); }
+        }
         long elapsed = System.nanoTime() - start;
         waits++;
         totalWaitNs += elapsed;
@@ -76,35 +131,54 @@ public final class AlchemistFrameStream {
         slot.lastFenceSync = 0;
     }
 
-    // reserve(JI) calls grow with a rounded 4x frame budget. Preserve the actual write instead.
-    void request(long bytes, int alignment) {
-        this.bytes = bytes;
-        this.alignment = alignment;
-    }
-
-    public boolean grow(long needed) throws Throwable {
-        Slot slot = current();
-        long head = FrameStreamSync.head();
-        if (alignment > 0) {
-            needed = (head + alignment - 1) / alignment * alignment + bytes;
-            alignment = 0;
+    // Stock reserve can wrap even without calling grow. Check the real write before either path.
+    boolean prepare(long bytes, int alignment) {
+        if (blocked) return false;
+        try {
+            Slot old = current();
+            long head = FrameStreamSync.head();
+            if (bytes < 0 || alignment <= 0 || head < 0 || head > old.sizeBytes) throw new IllegalStateException();
+            long needed = Math.addExact(Math.addExact(head, alignment - 1L) / alignment * alignment, bytes);
+            if (old.bufferId != 0 && needed <= old.sizeBytes) return true;
+            Slot next = allocate(old, needed, head);
+            try {
+                publish(old, next, head, false);
+            } catch (Throwable t) {
+                GL15.glDeleteBuffers(next.bufferId);
+                throw t;
+            }
+            slots[active] = next;
+            stats();
+            FrameStreamSync.afterUpload(ArcDiagnostics.P_FRAMESTREAM_GROW);
+            if (old.bufferId != 0) Retirement.retireDrawing(() -> GL15.glDeleteBuffers(old.bufferId));
+            phase("ping-pong:ready");
+            return true;
+        } catch (Throwable t) {
+            blocked = true;
+            failure(t);
+            return false;
         }
-        if (slot.bufferId != 0 && needed <= slot.sizeBytes) return false;
-        int replaced = slot.bufferId;
-        allocate(slot, needed, head);
-        publish(slot);
-        if (replaced != 0) Retirement.retireDrawing(() -> GL15.glDeleteBuffers(replaced));
-        return true;
     }
 
-    private void publish(Slot slot) throws Throwable {
-        setBuffer.invokeExact(slot.bufferId);
-        setSize.invokeExact(slot.sizeBytes);
+    private void publish(Slot old, Slot next, long head, boolean rotate) throws Throwable {
+        phase("ping-pong:publish");
+        try {
+            setBuffer.invokeExact(next.bufferId);
+            setSize.invokeExact(next.sizeBytes);
+            if (rotate) setHead.invokeExact(0L);
+        } catch (Throwable failure) {
+            FrameStreamSync.restore(old.bufferId, old.sizeBytes, head);
+            throw failure;
+        }
+    }
+
+    private void stats() {
         ArcDiagnostics.poolStats = new ArcDiagnostics.PoolStats(slots[0].sizeBytes, slots[1].sizeBytes,
                 rotations, waits, totalWaitNs, maxWaitNs);
     }
 
-    private static void allocate(Slot slot, long needed, long head) {
+    private Slot allocate(Slot slot, long needed, long head) {
+        phase("ping-pong:allocate");
         long minimum = Math.max(8L << 20, needed);
         long capacity = Math.max(minimum, slot.bufferId == 0 ? TARGET : 2 * slot.sizeBytes);
         // Do not attribute a previous pass's GL error to this allocation.
@@ -112,31 +186,37 @@ public final class AlchemistFrameStream {
         int read = GL11.glGetInteger(READ), write = GL11.glGetInteger(WRITE);
         int id = 0;
         try {
-            while (true) {
-                id = GL15.glGenBuffers();
-                if (id == 0) throw new IllegalStateException("FrameStream: glGenBuffers failed");
-                GL15.glBindBuffer(WRITE, id);
-                GL44.glBufferStorage(WRITE, capacity, GL44.GL_DYNAMIC_STORAGE_BIT);
-                int error = GL11.glGetError();
-                if (error == GL11.GL_NO_ERROR) break;
-                if (error != GL11.GL_OUT_OF_MEMORY || capacity == minimum)
-                    throw new IllegalStateException("FrameStream storage " + capacity + ": GL error " + error);
-                GL15.glDeleteBuffers(id);
-                id = 0;
-                capacity = Math.max(minimum, capacity >> 1);
+            try {
+                while (true) {
+                    id = GL15.glGenBuffers();
+                    if (id == 0) throw new IllegalStateException("FrameStream: glGenBuffers failed");
+                    GL15.glBindBuffer(WRITE, id);
+                    GL44.glBufferStorage(WRITE, capacity, GL44.GL_DYNAMIC_STORAGE_BIT);
+                    int error = GL11.glGetError();
+                    if (error == GL11.GL_NO_ERROR) break;
+                    if (error != GL11.GL_OUT_OF_MEMORY || capacity == minimum)
+                        throw new IllegalStateException("FrameStream storage " + capacity + ": GL error " + error);
+                    GL15.glDeleteBuffers(id);
+                    id = 0;
+                    capacity = Math.max(minimum, capacity >> 1);
+                }
+                if (head > 0) {
+                    phase("ping-pong:copy");
+                    GL15.glBindBuffer(READ, slot.bufferId);
+                    GL31.glCopyBufferSubData(READ, WRITE, 0, 0, head);
+                    int error = GL11.glGetError();
+                    if (error != GL11.GL_NO_ERROR) throw new IllegalStateException("FrameStream copy: GL error " + error);
+                }
+            } finally {
+                try { GL15.glBindBuffer(READ, read); }
+                finally { GL15.glBindBuffer(WRITE, write); }
             }
-            if (head > 0) {
-                GL15.glBindBuffer(READ, slot.bufferId);
-                GL31.glCopyBufferSubData(READ, WRITE, 0, 0, head);
-                int error = GL11.glGetError();
-                if (error != GL11.GL_NO_ERROR) throw new IllegalStateException("FrameStream copy: GL error " + error);
-            }
-            slot.bufferId = id;
-            slot.sizeBytes = capacity;
+            Slot allocated = new Slot();
+            allocated.bufferId = id;
+            allocated.sizeBytes = capacity;
             id = 0;
+            return allocated;
         } finally {
-            GL15.glBindBuffer(READ, read);
-            GL15.glBindBuffer(WRITE, write);
             if (id != 0) GL15.glDeleteBuffers(id);
         }
     }

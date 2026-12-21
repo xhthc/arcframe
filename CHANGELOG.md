@@ -1,6 +1,50 @@
+# ArcFrame 1.1.4
+
+[v1.1.4-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.4-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский)
+
+## Changed
+
+- ArcFrame now accepts the December 20 build of Viewpoint 0.1.7.2 alongside the December 15 build. Both use the same version number but have different JAR hashes.
+- Automatic Alchemist fixes on Windows now target the A580, A750 and A770.
+- The Shaders tab has an experimental option to skip invisible clothing layers. It defaults to off. Restart after changing this option or Vehicle shader.
+
+## Fixed
+
+- On Alchemist, a failed FrameStream rotation keeps the current buffer. If a reservation fails during drawing, ArcFrame stops the frame before a draw can use an invalid offset.
+- TXT reports now follow the game's cache directory, including `-cachedir`. The Report row shows the saved path.
+- If the game clock is unavailable, Lua polls settings once every 30 ticks. A failed setter no longer triggers a successful link message.
+
+## Improved
+
+- ArcFrame reuses allocated command and instance buffers when the next upload fits. TXT reports count submissions, commands, uploads and bytes separately for Direct and Dedicated BO.
+- The Shaders tab and TXT reports show both the requested vehicle and clothing settings and the changes ArcFrame saw in the active pack's shader sources.
+
+**Add-ons:** ArcFrame now matches exact shader paths for the epipolar, vertex and upscaling fixes. It skips the clothing rewrite if `lib/look.glsl` differs from the checked source. ArcFrame still adds GL barriers to Viewpoint's weather and terrain passes. We found no overlapping shader replacements or render hooks in the local copies of PZVoxelStudioViewpoint, DGVWindows3D or ViewpointRoofs. In-game compatibility remains untested.
+
+## Русский
+
+### Изменения
+
+- ArcFrame принимает обе сборки Viewpoint 0.1.7.2: от 15 и 20 декабря. Номер версии совпадает, хеши JAR различаются.
+- В Windows исправления для Alchemist автоматически включаются на A580, A750 и A770.
+- В Shaders можно включить экспериментальный пропуск невидимых слоёв одежды. По умолчанию он выключен. После смены этой настройки или Vehicle shader перезапустите игру.
+
+### Исправления
+
+- На Alchemist при сбое смены буфера FrameStream сохраняет текущий буфер. Если при отрисовке не удалось зарезервировать место, ArcFrame прерывает кадр до вызова отрисовки с неверным смещением.
+- ArcFrame сохраняет TXT в каталог кэша игры с учётом `-cachedir`. Путь к файлу виден в строке Report.
+- Если часы игры недоступны, Lua опрашивает настройки раз в 30 тиков. При ошибке записи настройки Lua больше не сообщает об успешном подключении.
+
+### Улучшения
+
+- ArcFrame повторно использует буферы команд и экземпляров, если для новых данных хватает места. В TXT отдельно для Direct и Dedicated BO указаны вызовы отрисовки, команды, загрузки и объём данных в байтах.
+- На вкладке Shaders и в TXT видны выбранные настройки шейдеров машин и одежды и фактические изменения в исходниках активного пакета.
+
+**Аддоны:** ArcFrame проверяет точные пути к файлам для правок эпиполярного освещения, вершинных шейдеров и масштабирования. Если `lib/look.glsl` отличается от проверенного исходника, ArcFrame пропускает правку одежды. Барьеры GL по-прежнему действуют в проходах погоды и рельефа. Локальные версии PZVoxelStudioViewpoint, DGVWindows3D и ViewpointRoofs регистрируют пакеты моделей. Совпадающих замен шейдеров или хуков рендера в них не найдено. Совместимость в игре не проверяли.
+
 # ArcFrame 1.1.3
 
-[v1.1.3-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.3-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский)
+[v1.1.3-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.3-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский-113)
 
 ## Vehicle shaders on Alchemist
 
@@ -45,7 +89,7 @@ The [add-on changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.
 
 ---
 
-## Русский
+## Русский (1.1.3)
 
 ### Шейдеры машин на Alchemist
 

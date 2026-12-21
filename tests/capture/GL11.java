@@ -7,7 +7,8 @@ import java.util.*;
 public class GL11 {
     public static final Map<Integer,Integer> state = new HashMap<>(), selection = new HashMap<>();
     public static final List<String> calls = new ArrayList<>();
-    public static String renderer = "Intel Arc B580";
+    public static String vendor = "Intel", renderer = "Intel Arc B580";
+    public static boolean failFinish;
     public static int reads, changed, failAt, samples, incomplete, badLayer, badTexture, failure, error;
     public static Runnable whileReading;
     public static void reset() {
@@ -21,7 +22,7 @@ public class GL11 {
     }
     public static String glGetString(int p) {
         return switch (p) {
-            case 0x1F00 -> "Intel";
+            case 0x1F00 -> vendor;
             case 0x1F01 -> renderer;
             case 0x1F02 -> "4.6";
             default -> throw new AssertionError(p);
@@ -45,7 +46,10 @@ public class GL11 {
         };
     }
     public static boolean glGetBoolean(int p) { return true; }
-    public static void glFinish() { calls.add("finish"); }
+    public static void glFinish() {
+        calls.add("finish");
+        if (failFinish) throw new IllegalStateException("finish");
+    }
     public static float glGetFloat(int p) { return 1f; }
     public static void glGetFloatv(int p,float[] out) {}
     public static void glGetIntegerv(int p,int[] a) { a[2]=800; a[3]=600; }

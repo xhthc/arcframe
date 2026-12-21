@@ -6,10 +6,10 @@ import me.zed_0xff.zombie_buddy.Patch;
 public final class Patch_FrameStreamGrow {
     @Patch.OnEnter(skipOn = true)
     public static boolean enter(@Patch.Argument(value = 0, readOnly = false) long need,
-                                @Patch.Local("arcUnchanged") boolean unchanged) throws Throwable {
-        var pool = FrameStreamSync.pool();
-        if (pool != null) {
-            unchanged = !pool.grow(need);
+                                @Patch.Local("arcUnchanged") boolean unchanged) {
+        if (FrameStreamSync.pool() != null) {
+            // Ping-pong storage was checked before reserve could wrap or put could write.
+            unchanged = true;
             return true;
         }
         need = FrameStreamSync.minimumCapacity(need);

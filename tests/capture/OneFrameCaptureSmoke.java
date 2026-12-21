@@ -2,6 +2,8 @@ package viewpoint_arc017;
 
 import java.nio.file.*;
 import java.nio.IntBuffer;
+import java.util.List;
+import org.lwjgl.opengl.GL11;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.lwjgl.glfw.GLFW;
@@ -156,6 +158,13 @@ public class OneFrameCaptureSmoke {
         long id=begin(); FrameStreamSync.beforeReserve(32,4); finish(id);
         report("wrap","wrap=true wraps=1 clientWait=1 lastResult=0x911B", "finishFallback=1 returned=1");
         check(calls.equals(java.util.List.of("wait","finish")));
+        int previous = ArcConfig.failedGroups();
+        id = begin();
+        set(ArcConfig.class, "failedGroups", previous | (1 << ArcConfig.GRP_SKY));
+        finish(id);
+        set(ArcConfig.class, "failedGroups", previous);
+        String disabled = report("observer-failure", "air_luts_skylight delta=unavailable (observer disabled)");
+        check(!disabled.contains("frame_gen, air_luts_skylight"));
         reset(); changed=5;
         id=begin();
         Capture.event(1,null,0); Capture.event(-1,null,0);
@@ -329,6 +338,8 @@ public class OneFrameCaptureSmoke {
         for (String name : new String[]{"lib/epipolar.glsl","model.vert","mesh.vert","shadow.vert","upscale_inputs.frag"}) {
             try (var in=OneFrameCaptureSmoke.class.getResourceAsStream("/viewpoint/shaders/"+name)) {
                 String original=new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+                check(original == ShaderFix.patchShader("not-" + name,original));
+                check(original == ShaderFix.patchShader("custom/" + name,original));
                 check(!original.equals(ShaderFix.patchShader(name,original)));
             }
         }
@@ -756,6 +767,15 @@ public class OneFrameCaptureSmoke {
         System.setProperty("arcframe.allowNonWindowsGl", "true");
         Files.createDirectory(dir);
         check(!ArcConfig.frameBetweenBlocked() && !ArcGpu.isProbed());
+        GL11.vendor=null; ArcGpu.ensureProbed(); check(!ArcGpu.isProbed());
+        GL11.vendor="Intel"; GL11.renderer=null; ArcGpu.ensureProbed(); check(!ArcGpu.isProbed());
+        for (String code : List.of("140V", "A770M", "Pro A60", "A380")) {
+            GL11.renderer="Intel Arc " + code;
+            ArcGpu.ensureProbed();
+            check(ArcGpu.isProbed() && !ArcGpu.isBattlemage() && !ArcConfig.alchemistActive());
+            set(ArcGpu.class,"probed",false);
+        }
+        GL11.renderer="Intel Arc B580";
         ArcGpu.ensureProbed();
         check(ArcGpu.isBattlemage() && ArcConfig.frameBetweenBlocked());
         set(ArcBridge.class,"addonLookupDone",true); set(ArcBridge.class,"addonLookupFailed",true);

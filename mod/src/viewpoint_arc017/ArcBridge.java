@@ -237,12 +237,31 @@ public final class ArcBridge {
         if (ArcCompatibility.status() == ArcCompatibility.Status.CANDIDATE_42_23_0172
                 && FrameFields.liveSetting("addon.intel_arc_fix.alchemistVehicleShader") instanceof viewpoint.platform.LiveSettings.Choice choice) {
             choice.shownAs(new String[]{"Full", "Early-Z", "Off"});
-            choice.describe("Full optimizes body and glass. Early-Z only changes glass depth testing. Restart or reload shaders to apply.");
+            choice.describe("Full optimizes body and glass. Early-Z only changes glass depth testing. Restart required after changes. JVM override takes priority.");
         }
     }
 
     public static void setAlchemistVehicleShader(String mode) {
         ArcConfig.setVehicleShader(mode, null);
+    }
+
+    public static void requestLayerSkip(boolean enabled) { ArcConfig.skipLayersRequested = enabled; }
+
+    public static String vehicleSource() {
+        var shader = ArcConfig.vehicleShader;
+        return "requested=" + shader.mode() + " source=" + shader.source() + " observed=" + ShaderFix.vehicleObserved()
+                + (shader.mode().equals(ArcConfig.vehicleAtBoot) ? "" : " (restart required)");
+    }
+
+    public static String clothingSource() {
+        boolean requested = ArcConfig.skipLayersRequested;
+        return "requested=" + requested + " observed=" + ShaderFix.lookObserved()
+                + (requested == ArcConfig.skipLayersAtBoot ? "" : " (restart required)");
+    }
+
+    public static String bufferOwnership() {
+        return FrameStreamSync.ownership() + "; barriers=" + (ArcConfig.glActiveSnapshot() && ArcConfig.frameStreamSync
+                && !ArcConfig.groupFailed(ArcConfig.GRP_FRAMESTREAM) ? "on" : "off");
     }
 
     public static void setAlchemistIndirectMode(String mode) {
@@ -382,7 +401,7 @@ public final class ArcBridge {
         if (!layoutKnown) return "WAITING 3D \u00b7 FrameStream layout";
         if (!hookSeen) return "WAITING 3D \u00b7 no hook yet";
         if (includeConflicts && conflicts == null) return "WAITING 3D \u00b7 checking patches";
-        if (gpu.family() == ArcGpu.Family.A) return "EXPERIMENTAL \u00b7 " + gpu.statusLabel();
+        if (gpu.family() == ArcGpu.Family.A) return (gpu.alchemistFixes() ? "EXPERIMENTAL" : "ACTIVE") + " \u00b7 " + gpu.statusLabel();
         if (gpu.family() == ArcGpu.Family.ARC || gpu.family() == ArcGpu.Family.OTHER) return "ACTIVE \u00b7 " + gpu.statusLabel();
         return "ACTIVE \u00b7 OK \u00b7 " + gpu.statusLabel();
     }

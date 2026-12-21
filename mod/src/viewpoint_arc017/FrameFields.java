@@ -58,10 +58,14 @@ final class FrameFields {
     static String pack(Object active) {
         Object id = get(get(active, "pack"), "id");
         if (!(id instanceof String name)) return "unavailable (pack not initialized)";
-        String label = switch (name) {
-            case "default", "Default", "vivid", "Vivid", "Deadwood-Moody", "Deadwood-Vibrant" -> name;
+        return packLabel(name) + " generation=" + value(active, "generation");
+    }
+
+    static String packLabel(String name) {
+        return switch (name) {
+            case "default", "Default", "vivid", "Vivid", "library", "Library", "normal", "Normal", "somber", "Somber",
+                 "Deadwood-Moody", "Deadwood-Vibrant" -> name;
             default -> "custom-" + Integer.toUnsignedString(name.hashCode(), 16);
         };
-        return label + " generation=" + value(active, "generation");
     }
 }

@@ -9,6 +9,7 @@ public final class Patch_ShadersReadPack {
     public static void exit(@Patch.Argument(0) String path, @Patch.Argument(1) Object pack, @Patch.Argument(2) Object fromPack,
                             @Patch.Return(readOnly = false) String source) {
         if ("glass_water.comp".equals(path)) source = ShaderFix.patchGlassWater(source);
+        else if ("lib/look.glsl".equals(path)) source = ShaderFix.patchLook(source, pack);
         else if ("vehicle_glass.frag".equals(path) || "vehicle_gbuffer.frag".equals(path))
             source = ShaderFix.patchVehicle(path, source, pack, fromPack);
     }

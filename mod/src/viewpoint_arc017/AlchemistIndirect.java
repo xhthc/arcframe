@@ -43,9 +43,19 @@ public final class AlchemistIndirect {
     private static final int COMMAND_INTS = 5, COMMAND_STRIDE_BYTES = 20;
     private static final AtomicLongArray siteCalls = new AtomicLongArray(SITE_NAMES.length);
     private static final AtomicLongArray siteDraws = new AtomicLongArray(SITE_NAMES.length);
+    private static final Totals DIRECT = new Totals(), DEDICATED = new Totals();
+
+    // One writer (GL thread). Preserve each mode's session totals across live switches.
+    private static final class Totals {
+        volatile long submissions, commands, uploads, bytes;
+
+        @Override public String toString() {
+            return "[submissions=" + submissions + ",commands=" + commands + ",uploads=" + uploads + ",bytes=" + bytes + "]";
+        }
+    }
 
     // Only the GL thread installs handles and owns these reusable buffers.
-    private static int indirectVbo, modelInstanceVbo;
+    private static int indirectVbo, modelInstanceVbo, indirectCapacity, instanceCapacity;
     private static IntBuffer stagingInts;
     private static MethodHandle meshCommands, meshCommandBuffer;
     private static MethodHandle modelInstances, modelCommands, modelRuns, modelRunCount, modelHeld, modelSlotDraws;
@@ -70,7 +80,7 @@ public final class AlchemistIndirect {
         boolean active = !selection.mode.equals("stock") && ArcConfig.alchemistActive();
         return "alchemistIndirect=" + selection.mode + (ArcConfig.FORCE_ALCHEMIST ? "(forced)" : "")
                 + " active=" + active + " source=" + selection.source + " calls[" + counts(siteCalls) + "] draws[" + counts(siteDraws)
-                + "] disabled=" + disabledNames(selection.disabledSites);
+                + "] disabled=" + disabledNames(selection.disabledSites) + " direct" + DIRECT + " dedicated_bo" + DEDICATED;
     }
 
     static String disabledNames(int mask) {
@@ -94,7 +104,11 @@ public final class AlchemistIndirect {
         return selection.mode.equals("stock") || (selection.disabledSites & (1 << site)) != 0 ? null : selection;
     }
 
-    private static boolean completed(int site, int issued) {
+    private static boolean completed(ArcConfig.Indirect selection, int site, int issued) {
+        if (selection.mode.equals("direct")) {
+            DIRECT.submissions += issued;
+            DIRECT.commands += issued;
+        } else DEDICATED.commands += issued;
         siteCalls.incrementAndGet(site);
         siteDraws.addAndGet(site, issued);
         return true;
@@ -104,7 +118,7 @@ public final class AlchemistIndirect {
         selection.disabledSites |= 1 << site;
         System.out.println("[ArcFrame] AlchemistIndirect disabled " + SITE_NAMES[site] + ": " + failure);
         // Never replay a partially submitted pass via the original method.
-        return issued != 0 && completed(site, issued);
+        return issued != 0 && completed(selection, site, issued);
     }
 
     static long indexByteOffset(int firstIndex) {
@@ -125,19 +139,32 @@ public final class AlchemistIndirect {
         return id;
     }
 
-    private static void upload(int target, IntBuffer src, int first, int length) {
+    private static void upload(int target, IntBuffer src, int first, int length, Totals totals) {
         if (first < 0 || length < 0 || first > src.limit() - length) throw new IndexOutOfBoundsException();
         if (!src.isDirect()) {
             if (stagingInts == null || stagingInts.capacity() < length)
                 stagingInts = BufferUtils.createIntBuffer(Math.max(256, length));
             stagingInts.clear().put(0, src, first, length).limit(length);
-            GL15.glBufferData(target, stagingInts, GL_STREAM_DRAW);
-            return;
+            src = stagingInts;
+            first = 0;
         }
         int pos = src.position(), limit = src.limit();
         try {
             src.limit(first + length).position(first);
-            GL15.glBufferData(target, src, GL_STREAM_DRAW);
+            boolean commands = target == GL_DRAW_INDIRECT_BUFFER;
+            int capacity = commands ? indirectCapacity : instanceCapacity;
+            if (length > capacity) {
+                // A failed reallocation invalidates our size guarantee for every site sharing this BO.
+                if (commands) indirectCapacity = 0; else instanceCapacity = 0;
+                GL15.glBufferData(target, src, GL_STREAM_DRAW);
+                int error = GL11.glGetError();
+                if (error != GL11.GL_NO_ERROR) throw new IllegalStateException("Buffer allocation: GL error " + error);
+                if (commands) indirectCapacity = length; else instanceCapacity = length;
+            } else if (length > 0) {
+                GL15.glBufferSubData(target, 0L, src);
+            } else return;
+            totals.uploads++;
+            totals.bytes += length * 4L;
         } finally {
             src.limit(limit).position(pos);
         }
@@ -146,7 +173,7 @@ public final class AlchemistIndirect {
     private static void bindCommands(IntBuffer commands, int first, int count) {
         if (indirectVbo == 0) indirectVbo = newBuffer();
         GL15.glBindBuffer(GL_DRAW_INDIRECT_BUFFER, indirectVbo);
-        upload(GL_DRAW_INDIRECT_BUFFER, commands, first * COMMAND_INTS, count * COMMAND_INTS);
+        upload(GL_DRAW_INDIRECT_BUFFER, commands, first * COMMAND_INTS, count * COMMAND_INTS, DEDICATED);
         GL42.glMemoryBarrier(GL_COMMAND_BARRIER_BIT);
     }
 
@@ -216,6 +243,7 @@ public final class AlchemistIndirect {
                     bindCommands(cmds, first, count);
                     if (site == MESH) GL43.glMultiDrawElementsIndirect(mode, GL_UNSIGNED_INT, 0L, count, COMMAND_STRIDE_BYTES);
                     else GL43.glMultiDrawArraysIndirect(mode, 0L, count, COMMAND_STRIDE_BYTES);
+                    DEDICATED.submissions++;
                     issued = count;
                 } finally {
                     GL15.glBindBuffer(GL_DRAW_INDIRECT_BUFFER, original);
@@ -223,7 +251,7 @@ public final class AlchemistIndirect {
             }
             DrawCounts.draw(0);
             Profile.meshDraws += count;
-            return completed(site, issued);
+            return completed(selection, site, issued);
         } catch (Throwable t) {
             return failed(selection, site, issued, t);
         }
@@ -270,7 +298,7 @@ public final class AlchemistIndirect {
                 // Match FrameStream.put's scratch target; leave GL_ARRAY_BUFFER untouched.
                 GL15.glBindBuffer(GL_COPY_WRITE_BUFFER, modelInstanceVbo);
                 try {
-                    upload(GL_COPY_WRITE_BUFFER, instances, 0, instPos);
+                    upload(GL_COPY_WRITE_BUFFER, instances, 0, instPos, direct ? DIRECT : DEDICATED);
                 } finally {
                     GL15.glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
                 }
@@ -298,6 +326,7 @@ public final class AlchemistIndirect {
                         } else if (count > 0) {
                             GL43.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, (long) first * COMMAND_STRIDE_BYTES,
                                     count, COMMAND_STRIDE_BYTES);
+                            DEDICATED.submissions++;
                             issued += count;
                         }
                     } finally {
@@ -314,10 +343,10 @@ public final class AlchemistIndirect {
                 }
                 throw t;
             } finally {
-                GL30.glBindVertexArray(0);
-                GL15.glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
+                try { GL30.glBindVertexArray(0); }
+                finally { GL15.glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0); }
             }
-            return completed(MODELS, issued);
+            return completed(selection, MODELS, issued);
         } catch (Throwable t) {
             return failed(selection, MODELS, issued, t);
         }
@@ -411,6 +440,7 @@ public final class AlchemistIndirect {
                         }
                     } else if (count > 0) {
                         GL43.glMultiDrawElementsIndirect(mode, GL_UNSIGNED_INT, offset, count, COMMAND_STRIDE_BYTES);
+                        DEDICATED.submissions++;
                         offset += (long) count * COMMAND_STRIDE_BYTES;
                         issued += count;
                     }
@@ -425,7 +455,7 @@ public final class AlchemistIndirect {
                     GL15.glBindBuffer(GL_DRAW_INDIRECT_BUFFER, complete || issued > 0 ? 0 : original);
                 }
             }
-            return completed(PACKS, issued);
+            return completed(selection, PACKS, issued);
         } catch (Throwable t) {
             return failed(selection, PACKS, issued, t);
         }
@@ -487,9 +517,9 @@ public final class AlchemistIndirect {
                     GL43.glBindVertexBuffer(6, instanceBuffer, instancesAt, 4);
                     Object key = keys.get(keyStart);
                     if (key instanceof TextureID) {
-                        atlasGroupsBind.invokeExact(atlasUnit, keys, keyStart, keyCount, 1);
                         bound = Math.max(bound, keyCount);
                         setAtlasesBound.invokeExact(bound);
+                        atlasGroupsBind.invokeExact(atlasUnit, keys, keyStart, keyCount, 1);
                     } else {
                         IdentityHashMap<?, ?> arrays = (IdentityHashMap<?, ?>) shellPageArrays.invokeExact(page);
                         meshesBindFloorArray.invokeExact(((Integer) arrays.get(key)).intValue());
@@ -499,22 +529,27 @@ public final class AlchemistIndirect {
                     } else if (count > 0) {
                         GL43.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, (long) first * COMMAND_STRIDE_BYTES,
                                 count, COMMAND_STRIDE_BYTES);
+                        DEDICATED.submissions++;
                         issued += count;
                     }
                     DrawCounts.draw(1);
                 }
             } finally {
                 try {
-                    meshesBindFloorArray.invokeExact(0);
-                    atlasGroupsRelease.invokeExact(atlasUnit, bound);
-                    setAtlasesBound.invokeExact(0);
-                    shellBindRecords.invokeExact(0L);
+                    try { meshesBindFloorArray.invokeExact(0); }
+                    finally {
+                        try { atlasGroupsRelease.invokeExact(atlasUnit, bound); }
+                        finally { setAtlasesBound.invokeExact(0); }
+                    }
                 } finally {
-                    GL30.glBindVertexArray(0);
-                    GL15.glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
+                    try { shellBindRecords.invokeExact(0L); }
+                    finally {
+                        try { GL30.glBindVertexArray(0); }
+                        finally { GL15.glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0); }
+                    }
                 }
             }
-            return completed(SHELLS, issued);
+            return completed(selection, SHELLS, issued);
         } catch (Throwable t) {
             return failed(selection, SHELLS, issued, t);
         }

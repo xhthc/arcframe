@@ -105,14 +105,14 @@ public final class Capture {
         }
     }
 
-    void published(String message) {
+    void published(String message, java.nio.file.Path saved) {
         String line = "id=" + id + " " + message;
         synchronized (Capture.class) {
             if (pending != this) return;
-            status = line;
+            status = saved == null ? line : line + " file=" + saved;
             pending = null;
         }
-        System.out.println("[ArcFrame][Report] " + line);
+        System.out.println("[ArcFrame][Report] " + line + (saved == null ? "" : " file=" + saved.getFileName()));
     }
 
     static long currentContext() {

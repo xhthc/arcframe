@@ -159,16 +159,93 @@ public final class AlchemistFrameStreamSmoke {
         System.out.println("PASS: stock glass_water.comp, four guards, worker, ProgramCache.key " + before + " -> " + after);
     }
 
+    private static void faults(Class<?> fs, Method start, Method room) throws Exception {
+        GL11.renderer = "Intel Arc A750";
+        ArcGpu.ensureProbed();
+        var buffer = field(fs,"buffer"); var size = field(fs,"size"); var head = field(fs,"head");
+        var put = fs.getDeclaredMethod("put", IntBuffer.class, int.class);
+        var write = fs.getDeclaredMethod("write", long.class, java.nio.FloatBuffer.class);
+        put.setAccessible(true); write.setAccessible(true);
+        GL44.limit = 0;
+        weave("viewpoint.SceneDrawer", Patch_SceneDrawerFrame.class);
+        var scene = new viewpoint.SceneDrawer();
+        var reserve = java.lang.invoke.MethodHandles.lookup().unreflect(room);
+        viewpoint.SceneDrawer.draw = () -> reserve.invoke(64L, 4);
+        scene.guarded();
+        check(viewpoint.core.View.enabled && !viewpoint.SceneDrawer.submitted && viewpoint.render.WorldRenderer.restores == 1,
+                "unreserved offset reached draw submission or disabled View");
+        viewpoint.SceneDrawer.draw = () -> { throw new IllegalStateException("unrelated failure"); };
+        scene.guarded();
+        check(!viewpoint.core.View.enabled && viewpoint.render.WorldRenderer.restores == 1, "unrelated exception swallowed");
+        viewpoint.core.View.enabled = true;
+        start.invoke(null);
+        put.invoke(null, IntBuffer.allocate(4), 4);
+        check(buffer.getInt(null) == 0 && head.getLong(null) == 0 && GL11.calls.stream().noneMatch(s -> s.startsWith("put ")), "initial OOM wrote data");
+        GL44.limit = Long.MAX_VALUE;
+        start.invoke(null);
+        room.invoke(null, 96*MIB, 4);
+        int first = buffer.getInt(null);
+        GL44.limit = 0;
+        start.invoke(null);
+        check(first != 0 && buffer.getInt(null) == first && head.getLong(null) == 96*MIB, "rotation OOM lost slot");
+        GL44.limit = Long.MAX_VALUE;
+        GL32.fenceFailure = 2; GL11.failFinish = true;
+        start.invoke(null);
+        check(buffer.getInt(null) == first && head.getLong(null) == 96*MIB && GL11.calls.contains("finish"), "failed finish allowed rotation");
+        GL11.failFinish = false; GL32.fenceFailure = 1;
+        start.invoke(null);
+        int second = buffer.getInt(null);
+        check(second != first && head.getLong(null) == 0 && Collections.frequency(GL11.calls,"finish") == 2, "zero fence fallback");
+        GL32.fenceFailure = 0;
+        room.invoke(null, 96*MIB, 4);
+        var pool = FrameStreamSync.pool();
+        var setter = field(AlchemistFrameStream.class, "setHead");
+        Object saved = setter.get(pool);
+        setter.set(pool, java.lang.invoke.MethodHandles.constant(int.class, 1));
+        start.invoke(null);
+        check(buffer.getInt(null) == second && head.getLong(null) == 96*MIB && size.getLong(null) == 128*MIB, "partial publication");
+        setter.set(pool, saved);
+        start.invoke(null);
+        check(buffer.getInt(null) == first && head.getLong(null) == 0, "retry after rollback");
+        room.invoke(null, 96*MIB, 4);
+        GL32.result = 0x911D; GL11.failFinish = true;
+        start.invoke(null);
+        check(buffer.getInt(null) == first && head.getLong(null) == 96*MIB, "busy slot reuse");
+        GL11.failFinish = false; GL32.result = 0x911C;
+        start.invoke(null);
+        check(buffer.getInt(null) == second && GL11.calls.stream().filter(s -> s.startsWith("wait ")).count() == 2, "lost incoming fence");
+        room.invoke(null, 128*MIB-4, 4);
+        GL31.failCopy = true;
+        put.invoke(null, IntBuffer.allocate(8), 4);
+        room.invoke(null, 8L, 4);
+        write.invoke(null, 0L, java.nio.FloatBuffer.allocate(2));
+        check(Patch_BakedPoseExpand.enter() && ArcBridge.bufferOwnership().contains("writes blocked"), "compute write gate");
+        check(buffer.getInt(null) == second && head.getLong(null) == 128*MIB-4 && size.getLong(null) == 128*MIB
+                && !GL15.deleted.contains(second) && GL11.calls.stream().anyMatch(s -> s.startsWith("copy "))
+                && GL11.calls.stream().noneMatch(s -> s.startsWith("put ") || s.startsWith("write ")), "copy failure clobbered prefix");
+        GL31.failCopy = false;
+        start.invoke(null);
+        put.invoke(null, IntBuffer.allocate(4), 4);
+        check(GL11.calls.contains("put " + first + " 0"), "next-frame recovery");
+        String events = AlchemistFrameStream.events();
+        check(events.contains("fenceAttempts=7 created=5 clientWait=3") && events.contains("lastResult=0x911C")
+                && events.contains("satisfied=2 timeout=0 failed=1 finishEntered=3 finishReturned=1"), events);
+        ArcConfig.frameStreamSync = false;
+        check(ArcBridge.bufferOwnership().equals("Ping-pong; barriers=off"), "ping-pong ownership with barriers off");
+        System.out.println("PASS: woven allocation/rotation OOM, fence throw/zero, finish failure, rollback, failed wait, copy failure, blocked writes and recovery");
+    }
+
     public static void main(String[] args) throws Exception {
         System.setProperty("arcframe.allowNonWindowsGl", "true");
         RenderThread.renderThread = Thread.currentThread();
         if (args.length > 0 && args[0].equals("capture")) { vehicleCapture(); return; }
         var fs = weave("viewpoint.render.FrameStream", Patch_FrameStreamFrameStarted.class, Patch_FrameStreamReserve.class,
-                Patch_FrameStreamGrow.class, Patch_FrameStreamPut.class);
+                Patch_FrameStreamGrow.class, Patch_FrameStreamPut.class, Patch_FrameStreamWrite.class);
         var start = fs.getDeclaredMethod("frameStarted");
         var room = fs.getDeclaredMethod("room", long.class, int.class);
         start.setAccessible(true);
         room.setAccessible(true);
+        if (args.length > 0 && args[0].equals("faults")) { faults(fs,start,room); return; }
         var buffer = field(fs, "buffer"); var size = field(fs, "size");
         var head = field(fs, "head"); var used = field(fs, "frameBytes");
         var shaders = weave("viewpoint.platform.Shaders", Patch_ShaderRead.class, Patch_ShadersReadPack.class);
@@ -179,6 +256,11 @@ public final class AlchemistFrameStreamSmoke {
             stock = new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
         }
         check(worker(read).equals(stock) && !ArcGpu.isProbed() && GL11.calls.isEmpty(), "worker initiated GL probe");
+        var compatibility = field(Class.forName("viewpoint_arc017.ArcCompatibility$Runtime"), "current");
+        var build = compatibility.get(null);
+        compatibility.set(null, ArcCompatibility.Status.VIEWPOINT_UNSUPPORTED);
+        check(ShaderFix.patchGlassWater(stock) == stock && GL11.calls.isEmpty() && !ArcGpu.isProbed(), "unknown build probed GL");
+        compatibility.set(null, build);
         read.invoke(null, "screen.vert", null, new boolean[1]);
         check(!ArcGpu.isProbed() && GL11.calls.isEmpty(), "unrelated shader initiated GL probe");
         if (args.length > 0) {
@@ -248,6 +330,7 @@ public final class AlchemistFrameStreamSmoke {
         var stats = ArcDiagnostics.poolStats;
         check(stats.first() == 128*MIB && stats.second() == 128*MIB && stats.rotations() == 3 && stats.waits() == 2
                 && stats.totalNs() >= stats.maxNs(), "pool diagnostics");
+        check(AlchemistFrameStream.events().contains("alreadySignaled=1 satisfied=0 timeout=1 failed=0 finishEntered=1 finishReturned=1"), "timeout diagnostics");
         GL32.result = 0x911C;
         GL11.calls.clear();
         FrameStreamSync.afterPut(ArcDiagnostics.P_FRAMESTREAM_PUT);

@@ -6,6 +6,10 @@ import org.lwjgl.opengl.GL43;
 
 @Patch(className = "viewpoint.render.BakedPoseGpu", methodName = "expand")
 public final class Patch_BakedPoseExpand {
+    // ModelUploads.palettes also writes the range returned by FrameStream.room via compute.
+    @Patch.OnEnter(skipOn = true)
+    public static boolean enter() { return FrameStreamSync.writesBlocked(); }
+
     @Patch.OnExit
     public static void exit() {
         ArcBarriers.barrier(ArcConfig.GRP_COMPUTE, ArcDiagnostics.P_BAKED_POSE_EXPAND,

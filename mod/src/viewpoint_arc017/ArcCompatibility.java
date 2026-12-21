@@ -8,6 +8,8 @@ final class ArcCompatibility {
             "912c196630a3d881f75aa393a211ee0b70637f5336aaa4cb023ca1338cddf3fa";
     private static final String VIEWPOINT_0172 =
             "5094c574ec906308dfdad8fbba67c63ba7dbbb2364f1647093fa43772082c485";
+    private static final String VIEWPOINT_0172_DEC20 =
+            "2acbefd11a7676c28efa661d440967c75ae992156b6ea52b2b35b38597f7f4bc";
 
     enum Status {
         BASELINE_42_22(true, "PZ 42.22 baseline"),
@@ -71,7 +73,8 @@ final class ArcCompatibility {
         }
         if (major == 42 && minor == 23 && patch == 0) {
             if (VIEWPOINT_0171.equals(viewpointSha)) return Status.CANDIDATE_42_23;
-            if (VIEWPOINT_0172.equals(viewpointSha)) return Status.CANDIDATE_42_23_0172;
+            if (VIEWPOINT_0172.equals(viewpointSha) || VIEWPOINT_0172_DEC20.equals(viewpointSha))
+                return Status.CANDIDATE_42_23_0172;
             if (ArcBuildInfo.MISSING.equals(viewpointSha)) return Status.VIEWPOINT_MISSING;
             if (ArcBuildInfo.UNKNOWN.equals(viewpointSha)) return Status.VIEWPOINT_UNAVAILABLE;
             return Status.VIEWPOINT_UNSUPPORTED;

@@ -1,3 +1,17 @@
+## ArcFrame 1.1.4
+
+- Supports the December 15 and 20 builds of Viewpoint 0.1.7.2.
+- Alchemist: guards buffer rotation and allocation failures. TXT reports separate draw submissions, commands and upload bytes by mode.
+- Reports follow the game cache directory. Shader status shows requested settings and observed source changes.
+- Shaders → Experimental: skip invisible clothing layers. Off by default. Restart after changing this or the vehicle shader.
+
+### Русский
+
+- Поддерживаются сборки Viewpoint 0.1.7.2 от 15 и 20 декабря.
+- Alchemist: добавлена обработка сбоев при смене и выделении буферов. В TXT отдельно для каждого режима указаны вызовы отрисовки, команды и объём загрузок.
+- Отчёты сохраняются в каталог кэша игры. Для шейдеров видны выбранные настройки и фактические изменения исходного кода.
+- Shaders → Experimental: пропуск невидимых слоёв одежды. По умолчанию выключен. После смены этой настройки или шейдера машин перезапустите игру.
+
 ## ArcFrame 1.1.3
 
 Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · `v1.1.3-pz42.23.0-vp0.1.7.2`
@@ -116,7 +130,7 @@ Alchemist remains **EXPERIMENTAL**. We still need physical A580 and A770 results
 - Walls, floors, furniture, vehicles and 3D packs rendered correctly with `textureCompression=true`. Diagnostics: `glass_water.comp=APPLIED`, `glError=0x0`, `disabled=none`, 9/9 G-buffer samples.
 - The loading warning `WARNING: 0 hits: FrameBetween.frame` appeared before 3D and cleared to `OK` in-game. This temporary warning was harmless.
 
-**Vehicles up close:** Standing next to a vehicle dropped the A750 to **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The slowdown grew as the vehicle filled more of the screen, independently of chunk baking. At the same spot the B580 held 96 FPS without a drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). At the time, we compared `127.0.0.1:7381/summary` readings while changing Viewpoint settings to isolate the slow GPU pass on the A750.
+**Vehicles up close:** Standing next to a vehicle dropped the A750 to **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). The slowdown grew as the vehicle filled more of the screen, independently of chunk baking. At the same spot the B580 held 96 FPS without a drop at 1080p (`Reflections=Ultra`, `Raindrops=High`). We compared local `/summary` readings while changing Viewpoint settings to isolate the slow GPU pass on the A750.
 
 **VRAM:** At 4K with 17 packs the 8 GB A750 used 7.01 / 8.10 GiB, peaking at 7.38 GiB. FPS can dip briefly at chunk boundaries while the game bakes walls and floors in a 19x19 area.
 
@@ -158,7 +172,7 @@ Thanks to **Visok** for testing 1.1.2 in-game on his Arc A750 with Modern graphi
 - Стены, пол, мебель, машины и 3D-модели из пакетов отображались правильно при `textureCompression=true`. В отчёте: `glass_water.comp=APPLIED`, `glError=0x0`, `disabled=none`. Проверку прошли 9/9 проб G-buffer.
 - До входа в 3D при загрузке появлялось `WARNING: 0 hits: FrameBetween.frame`. В игре оно сменялось на `OK`. Такое временное предупреждение безвредно.
 
-**Машины вблизи.** Вплотную к машине частота на A750 падала до **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). Чем больше места на экране занимала машина, тем ниже был FPS. От запекания чанков это не зависело. В той же точке B580 держала 96 FPS без просадки при 1080p (`Reflections=Ultra`, `Raindrops=High`). Чтобы найти медленный проход GPU на A750, меняли настройки Viewpoint и сравнивали замеры из `127.0.0.1:7381/summary`.
+**Машины вблизи.** Вплотную к машине частота на A750 падала до **2-5 FPS** (`p95=450 ms`, `GPU=98-99.8%`). Чем больше места на экране занимала машина, тем ниже был FPS. От запекания чанков это не зависело. В той же точке B580 держала 96 FPS без просадки при 1080p (`Reflections=Ultra`, `Raindrops=High`). Чтобы найти медленный проход GPU на A750, меняли настройки Viewpoint и сравнивали локальные замеры из `/summary`.
 
 **Видеопамять.** В 4K с 17 пакетами на A750 с 8 ГБ было занято 7,01 из 8,10 ГиБ, на пике 7,38 ГиБ. На границах чанков при запекании стен и пола в области 19x19 возможны краткие просадки FPS.
 
