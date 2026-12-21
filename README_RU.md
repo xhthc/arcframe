@@ -19,6 +19,8 @@
 >
 > [Исследование Alchemist: исключённые причины и рабочие гипотезы](docs/ALCHEMIST_INVESTIGATION.ru.md).
 
+[Исследование Vulkan на Intel Arc B580 (Battlemage)](docs/VULKAN_ARC_INTERNALS.ru.md): замеры и план проверок перед выходом Viewpoint alpha 0.2. ArcFrame 1.1.4 поддерживает только OpenGL.
+
 ## Совместимость и видеокарты
 
 **Только для клиента.** Нужны **Project Zomboid 42.23.0** (ID сборки `bda9fe80f6`), **Project Viewpoint 0.1.7.2** и **ZombieBuddy 2.3.4**. ArcFrame сверяет SHA-256 файла `Viewpoint.jar` с эталоном. Более поздние сборки игры не поддерживаются. Для 42.22.2 используйте [архивную версию v1.0.0](https://github.com/xhthc/arcframe/releases/tag/v1.0.0).

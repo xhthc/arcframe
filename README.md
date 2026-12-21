@@ -19,6 +19,8 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 >
 > [Alchemist investigation: ruled-out causes and active hypotheses](docs/ALCHEMIST_INVESTIGATION.md).
 
+[Vulkan research on Intel Arc B580 (Battlemage)](docs/VULKAN_ARC_INTERNALS.md): pre-release measurements and test plan for Viewpoint alpha 0.2. ArcFrame 1.1.4 supports OpenGL only.
+
 ## Compatibility and GPU status
 
 **Client only.** Use **Project Zomboid 42.23.0** (Build ID `bda9fe80f6`), **Project Viewpoint 0.1.7.2** and **ZombieBuddy 2.3.4**. ArcFrame checks the exact SHA-256 of `Viewpoint.jar`. Later game builds are unsupported. For 42.22.2, use [archived v1.0.0](https://github.com/xhthc/arcframe/releases/tag/v1.0.0).
