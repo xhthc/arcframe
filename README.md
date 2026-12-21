@@ -29,7 +29,7 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 | B570 (Battlemage) | **[VERIFIED]** | Same validated Battlemage path. Offline tests cover detection, the 256 MiB ring and all five draw hooks. Live numbers are from B580. |
 | A750 (Alchemist) | **EXPERIMENTAL** | [In-game results for 1.1.2 and 1.1.3](#arc-a750). Windows defaults in 1.1.4: `Direct` and `Full`. |
 | A580 / A770 (Alchemist) | **EXPERIMENTAL** | Same Windows defaults. Tests on both cards are pending. |
-| Other Arc and Xe iGPUs | Detection only | [Recognized models](#gpu-models) |
+| Other Arc models and Xe iGPUs | [GPU detection](#gpu-models) | Automatic Alchemist fixes apply only to A580, A750 and A770. |
 
 On B580, the first switch from 2D to 3D can pause while the shader cache builds. One test took 38 seconds cold and 1.2 seconds with a warm cache.
 
@@ -105,7 +105,7 @@ The panel has 5 tabs and 28 settings. **Shaders > Experimental: skip invisible c
 
 Offline on B580, driver `32.0.101.9261` compiled 60/60 variants across five built-in packs. In the default pack, all 786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). See [Visok's A750 results](#arc-a750) for in-game timings.
 
-The offline build checked 78/78 `@Patch` classes (including a simulated Rolling Hills target) and reflection contracts for 69 classes, 125 fields and 36 methods. [Full changelog](mod/42.23/media/viewpoint/addons/intel-arc-fix/CHANGELOG.md)
+Both December builds of Viewpoint passed the offline checks: 78/78 `@Patch` classes (including a simulated Rolling Hills target) and reflection contracts for 69 classes, 125 fields and 36 methods. [Full changelog](CHANGELOG.md#arcframe-114)
 
 The earlier community patch `1.7.9` reportedly used direct draws for 3 vehicle shaders plus a separate redraw. The other 4 MDI sites stayed indirect. Seeing car bodies in that test didn't establish that stock MDI worked.
 
@@ -134,7 +134,7 @@ Add `-WhatIf` to preview the destination or `-Sha256 <hash>` to check the ZIP ag
 
 **Capture only if the game is stable.** After a full-PC freeze, reboot or loss of video, send only the files you already have.
 
-ArcFrame 1.1.3 suppresses the false `WARNING: 0 hits: FrameBetween.frame` during loading (`FP.ahead`), in isometric view (`frame(false)`), in multiplayer (`GameClient.client` or `GameServer.server`) and when FrameBetween is off. Once the hook has hits, the TXT and console omit `inactive in current mode`. Only Alchemist adds `alchemistIndirect=... rot=... waitMax=...ms` to periodic `[ArcFrame][DEBUG]` lines. The Battlemage format stays the same.
+The TXT separates the captured frame, session totals and Viewpoint's latest 10-second GPU sample. On Alchemist, it lists draw submissions, commands, uploads and bytes separately for `Direct` and `Dedicated BO`. Switching modes keeps each mode's totals.
 
 1. Open **Viewpoint → Settings → Advanced → Addons → ArcFrame → Diagnostics**. Check for `Other patches: None detected` and `Build SHA: 1.1.4 · 0963609b0ac1`.
 2. With the problem visible in 3D, keep the camera still and rendering unpaused. Allow at least 10 seconds for a profiler sample. Click **Capture & export report** once. Wait for `saved` in **Report**. GPU pass times cover the latest profiler interval and can include earlier frames.
@@ -150,6 +150,8 @@ In 3D, ArcFrame samples the next world frame. In 2D, it saves a basic report. De
 - **Surfaces:** up to 3×3 depth and albedo samples after `SurfacePass.gbuffer`, the first nonzero `uFloorPages` binding on texture unit `41` for walls and floors separately, and depth attachments for three shadow cascade FBOs. ArcFrame checks the FBOs at creation and resize.
 - **Vehicles:** model selection counts and a CPU check of up to 16 indirect commands across up to 8 runs. The report records SSBO `8/9`, `GL_DRAW_INDIRECT_BUFFER` and vertex binding `6` before the expected draw. These inputs cannot confirm which pixels appeared on screen.
 - **Timing:** manual capture reads GL error flags and may briefly stall the frame. Compare CPU intervals **before** capture. **Ring Wraps** counts wraps separately from completed waits.
+- **FrameBetween:** ArcFrame skips the `0 hits` warning during loading, in isometric view, in multiplayer and when FrameBetween is off.
+- **Shaders:** `requested` is the selected setting. `observed` describes the source ArcFrame read for the active pack. It cannot confirm which shader ran on the GPU.
 
 </details>
 
@@ -161,7 +163,7 @@ In 3D, ArcFrame samples the next world frame. In 2D, it saves a basic report. De
 | `ACTIVE · OK` | ArcFrame recognized the Arc family, verified the FrameStream layout and observed a hook. |
 | `WAITING 3D` | Waiting for 3D or the check named in the status line. |
 | `CONFLICT` | ArcFrame detected another rendering patch. |
-| `EXPERIMENTAL` | ArcFrame detected Alchemist. The label also applies to the tested A750. |
+| `EXPERIMENTAL` | ArcFrame detected an A580, A750 or A770 and selected the experimental Alchemist fixes. |
 | `BYPASSED (GL)` | The default filters skip GL barriers on non-Arc GPUs and outside Windows, including Linux/Mesa. |
 | `BYPASSED` | FrameStream sync is off. |
 | `DEGRADED` | A barrier group failed or an expected hook recorded zero hits. Check `Runtime hook check` in the report. |
