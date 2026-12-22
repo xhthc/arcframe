@@ -7,6 +7,7 @@ import java.lang.reflect.Proxy;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import org.lwjgl.opengl.*;
 import viewpoint.platform.ShaderPack;
@@ -178,6 +179,16 @@ public final class AlchemistFrameStreamSmoke {
         scene.guarded();
         check(!viewpoint.core.View.enabled && viewpoint.render.WorldRenderer.restores == 1, "unrelated exception swallowed");
         viewpoint.core.View.enabled = true;
+        ArcBridge.setGeneral(false, true, false, true);
+        viewpoint.SceneDrawer.draw = () -> {
+            CompletableFuture.runAsync(() -> ArcBridge.setGeneral(true, true, false, true)).join();
+            start.invoke(null);
+            reserve.invoke(64L, 4);
+        };
+        scene.guarded();
+        check(viewpoint.core.View.enabled && !viewpoint.SceneDrawer.submitted && viewpoint.render.WorldRenderer.restores == 2,
+                "live enable during drawFrame OOM: blocked=" + FrameStreamSync.writesBlocked()
+                        + " submitted=" + viewpoint.SceneDrawer.submitted + " restores=" + viewpoint.render.WorldRenderer.restores);
         start.invoke(null);
         put.invoke(null, IntBuffer.allocate(4), 4);
         check(buffer.getInt(null) == 0 && head.getLong(null) == 0 && GL11.calls.stream().noneMatch(s -> s.startsWith("put ")), "initial OOM wrote data");
@@ -281,6 +292,15 @@ public final class AlchemistFrameStreamSmoke {
             room.invoke(null, 3*MIB, 4);
             check(GL44.storage.equals(List.of(32*MIB, 16*MIB, 8*MIB)) && GL15.deleted.equals(List.of(1, 2))
                     && size.getLong(null) == 8*MIB && buffer.getInt(null) == 3, "OOM halve and cleanup");
+            // Schedule a live enable between stock reserve's entry advice and its grow call at BCI 45.
+            GL44.limit = Long.MAX_VALUE;
+            var grow = fs.getDeclaredMethod("grow", long.class);
+            grow.setAccessible(true);
+            ArcBridge.setGeneral(false, true, false, true);
+            check(!Patch_FrameStreamReserve.enter(9*MIB, 4), "disabled reserve skipped stock");
+            CompletableFuture.runAsync(() -> ArcBridge.setGeneral(true, true, false, true)).join();
+            grow.invoke(null, 64*MIB);
+            check(size.getLong(null) >= 9*MIB, "live enable skipped required stock grow: capacity=" + size.getLong(null));
             System.out.println("PASS: forced B580, dedicated_bo, slot clamp and OOM fallback to 8 MiB");
             return;
         }

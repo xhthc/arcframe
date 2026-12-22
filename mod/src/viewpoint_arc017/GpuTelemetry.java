@@ -39,9 +39,12 @@ public final class GpuTelemetry {
 
     private GpuTelemetry() {}
 
-    static void setEnabled(boolean on) {
-        if (enabled && !on) resetPending = true;
+    static boolean enabled() { return enabled; }
+
+    static synchronized void setEnabled(boolean on) {
+        if (on == enabled) return;
         enabled = on;
+        if (!on) resetPending = true;
     }
 
     record Snapshot(long at, String source, String vram, String gameVram, String load, String gameLoad, String peaks,
@@ -266,7 +269,7 @@ public final class GpuTelemetry {
                     latest = WAITING;
                     resetPending = false;
                 }
-                if (!sample) return false;
+                if (!sample || !enabled) return false;
             }
             if (!ArcGpu.isProbed()) return false;
             if (!System.getProperty("os.name", "").startsWith("Windows")) {

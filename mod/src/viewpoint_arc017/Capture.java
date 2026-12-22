@@ -143,13 +143,13 @@ public final class Capture {
             r.stage = "begin";
             r.scene = scene;
             r.owner = Thread.currentThread();
-            frameTainted = true;
             r.arm(5);
             notifyPanel("id=" + r.id + " capturing");
         }
         r.context = currentContext();
         if (r.context == 0) { r.end("skipped", "render context unavailable", null); return 0; }
         if (!r.valid()) return 0;
+        frameTainted = true;
         try { r.data = new FrameSnapshot(start); }
         catch (Throwable unavailable) { r.end("aborted", "snapshot initialization failed", null); return 0; }
         return r.id;
@@ -169,6 +169,11 @@ public final class Capture {
     static FrameSnapshot active() {
         Capture r = pending;
         return r != null && r.owner == Thread.currentThread() ? r.data : null;
+    }
+
+    static boolean canRead(FrameSnapshot frame) {
+        Capture r = pending;
+        return r != null && r.owner == Thread.currentThread() && r.data == frame && r.valid();
     }
 
     public static void began(long id, boolean ok, Throwable thrown) {

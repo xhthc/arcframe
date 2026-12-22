@@ -109,6 +109,14 @@ public final class BakedPoseCacheSmoke {
         Fallback.skinsOf = other;
         BakedPoseCache.after(fallback, other, true, true);
         check(!BakedPoseCache.before(fallback, other) && Fallback.skinsOf == other, "Field getter");
+
+        rebuild(shown, slot);
+        check(!BakedPoseCache.before(shown, slot), "expected hit before disable");
+        shown.skins[0] = 7; // A skeleton change can rewrite an index before a later model fails.
+        ArcConfig.enabled = false;
+        try { BakedPoseCache.after(shown, slot, false, false); }
+        finally { ArcConfig.enabled = true; }
+        check(BakedPoseCache.before(shown, slot) && shown.skinsOf == null, "failed hit reused after mid-call disable");
         System.out.println("PASS: baked pose hits, growth, 64/65 rigid flags, shrink, replacement, cleared refs and failure");
     }
 }

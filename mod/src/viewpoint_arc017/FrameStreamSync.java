@@ -40,6 +40,7 @@ public final class FrameStreamSync {
     private static int fenceCursor;
     private static volatile AlchemistFrameStream pool;
     private static Thread drawing;
+    private static boolean preparedGrow;
     private static final RuntimeException ABORT_FRAME = new IllegalStateException("FrameStream reservation unavailable");
 
     private FrameStreamSync() {}
@@ -110,7 +111,8 @@ public final class FrameStreamSync {
 
     // Offset zero is valid indirect data. A failed reservation must unwind before its caller can submit a draw.
     public static boolean guardDrawing() {
-        if (drawing != null || !ArcConfig.alchemistPingPong || !ArcConfig.alchemistSupported()
+        // The live master switch can turn on after drawFrame enters but before the first reservation.
+        if (drawing != null || !ArcConfig.alchemistPingPong || !ArcConfig.GL_PLATFORM || !Capture.abi()
                 || (ArcGpu.isProbed() && !ArcGpu.isAlchemist() && !ArcConfig.FORCE_ALCHEMIST)) return false;
         drawing = Thread.currentThread();
         return true;
@@ -134,13 +136,22 @@ public final class FrameStreamSync {
         return !buffers.putPrepared;
     }
 
+    // Only reserve calls grow. Keep its ownership decision across a concurrent settings change.
+    public static boolean preparedGrow() { return preparedGrow; }
+
     public static boolean beforeReserve(long bytes, int align) {
+        preparedGrow = false;
+        var existing = pool;
+        if (existing != null && existing.putPrepared) {
+            existing.putPrepared = false;
+            preparedGrow = true;
+            return false;
+        }
         var buffers = pool();
         if (buffers != null) {
-            boolean ready = buffers.putPrepared || buffers.prepare(bytes, align);
-            buffers.putPrepared = false;
-            if (!ready && drawing == Thread.currentThread()) throw ABORT_FRAME;
-            return !ready;
+            preparedGrow = buffers.prepare(bytes, align);
+            if (!preparedGrow && drawing == Thread.currentThread()) throw ABORT_FRAME;
+            return !preparedGrow;
         }
         if (!ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM)) {
             return false;

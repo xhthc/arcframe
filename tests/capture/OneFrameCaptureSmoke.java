@@ -287,9 +287,11 @@ public class OneFrameCaptureSmoke {
         GL.getCapabilities().OpenGL43=false;
         ArcBridge.dumpNow(); check(Capture.begin(frame)==0); report("gl-version","render context unavailable");
         GL.getCapabilities().OpenGL43=true;
+        Capture.consumeFrameTainted(); // Earlier synthetic frames skipped frameEnded().
         ArcBridge.dumpNow();
         var foreign=Thread.ofPlatform().start(() -> Capture.begin(frame));
         foreign.join(); report("wrong-thread","render context unavailable");
+        if (Capture.consumeFrameTainted()) throw new AssertionError("Rejected worker begin excluded the next render interval");
         long id = begin(); GLFW.context=2;
         Capture.began(id,true,null);
         report("change","context changed");
@@ -487,6 +489,25 @@ public class OneFrameCaptureSmoke {
         surface(); Capture.began(id,true,null);
         report("stalled","finish timeout","lastStage=SurfacePass.gbuffer");
         check(reads==1);
+
+        reset();
+        long leaving = begin();
+        whileReading = () -> View.enabled = false;
+        try { surface(); Capture.began(leaving, true, null); }
+        finally { View.enabled = true; }
+        report("left-during-read", "capture=aborted", "reason=left 3D");
+        if (reads != 1) throw new AssertionError("Extra pixel reads after leaving 3D: " + (reads - 1));
+
+        reset();
+        var savedSelection = new java.util.HashMap<>(selection);
+        whileReading = () -> {
+            org.lwjgl.opengl.GL30.glBindFramebuffer(0x8CA8, 19);
+            throw new IllegalStateException("READ FBO changed during readback");
+        };
+        long rebound = begin();
+        Capture.event(2, frame, 0); Capture.event(-2, null, 0); finish(rebound);
+        report("surface-read-rebound", "capture=partial", "readback exception");
+        if (!savedSelection.equals(selection)) throw new AssertionError("READ_BUFFER changed: " + savedSelection + " -> " + selection);
         ArcConfig.frameStreamSync=true;
         System.out.println("PASS: Iris, sparse grid, zero FBO, MSAA, PBO/pack and READ restoration, format/bind error drain, timeout during read");
     }
@@ -704,6 +725,16 @@ public class OneFrameCaptureSmoke {
         Capture.event(12, frame, 0);
         Capture.event(13, null, 0);
         Capture.event(15, frame, 0);
+        // A pre-draw failure after material() returns both uploads to stock FrameStream.
+        var probe = Capture.active().vehicles;
+        probe.modelBuffers(101, 0);
+        state.put(0x8F4F, 101);
+        state.put(0x8F43, 0);
+        Capture.event(16, null, 0);
+        probe.modelBuffers(0, 0);
+        reset();
+        Capture.upload(frame.instances, 4295016448L);
+        Capture.upload(frame.commands, 4295016456L);
         int errorsBeforeMaterial = java.util.Collections.frequency(calls, "error");
         state.put(0x8CAA, null);
         Capture.event(16, null, 0);
@@ -713,7 +744,8 @@ public class OneFrameCaptureSmoke {
         Capture.event(-15, null, 0);
         Capture.event(14, null, 2); Capture.event(-13, null, 2); Capture.event(-12, null, 0);
         finish(exId);
-        report("vehicle-material-finally", "capture=partial", "unavailable probe 16", "issue.exit (after all runs) glError=0x0");
+        report("vehicle-material-finally", "capture=partial", "unavailable probe 16", "issue.exit (after all runs) glError=0x0",
+                "unavailable (pre-MDI probe not observed)", "firstRunEboBounds=unavailable");
 
         // Truncated >16 commands in run 0 must mark firstRunEboBounds and recordBounds as partial (not true), while OOB stays false.
         reset();

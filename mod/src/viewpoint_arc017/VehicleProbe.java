@@ -184,7 +184,9 @@ final class VehicleProbe {
         vertex = privateVbo ? new Upload(instanceBuffer, 0) : null;
         indirect = commandBuffer == 0 ? null : new Upload(commandBuffer, 0);
         materialSeen = false;
-        vertexBytes = -1;
+        pre = binding = draw = glError = null;
+        ranges[0] = ranges[1] = null;
+        vertexBytes = eboBytes = -1;
     }
 
     void endIssue(boolean success, boolean gl) {

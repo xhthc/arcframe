@@ -159,7 +159,7 @@ final class SurfaceProbe {
             for (int i=0; i<old.length; i++) old[i] = glGetInteger(PACK[i]);
             if (drainGlError() != 0) { skip("state query error"); return; }
         } catch (RuntimeException | LinkageError failure) { skip("pack state unavailable"); return; }
-        if (Capture.active()!=frame) return;
+        if (!Capture.canRead(frame)) return;
         int selection = -1;
         boolean packChanged = false;
         try {
@@ -186,8 +186,13 @@ final class SurfaceProbe {
         } finally {
             boolean ok = true;
             if (selection >= 0) try {
-                GL11.glReadBuffer(selection);
-                ok = glGetInteger(GL11.GL_READ_BUFFER) == selection;
+                // READ_BUFFER belongs to the target FBO, even after a failed readback.
+                if (glGetInteger(0x8CAA) != fbo) GL30.glBindFramebuffer(READ, fbo);
+                if (glGetInteger(0x8CAA) != fbo) ok = false;
+                else {
+                    GL11.glReadBuffer(selection);
+                    ok = glGetInteger(GL11.GL_READ_BUFFER) == selection;
+                }
             } catch (Throwable failed) { ok = false; }
             try { GL30.glBindFramebuffer(READ, after.read); } catch (Throwable failed) { ok = false; }
             if (packChanged) {
@@ -248,11 +253,11 @@ final class SurfaceProbe {
                 int x = left + (int)(w*i/100);
                 if (x == lastX) continue;
                 lastX = x;
-                if (Capture.active()!=frame) return;
+                if (!Capture.canRead(frame)) return;
                 attempted++;
                 pixel.putFloat(0,Float.NaN);
                 GL11.glReadPixels(x,y,1,1,GL11.GL_DEPTH_COMPONENT,GL11.GL_FLOAT,pixel);
-                if (Capture.active()!=frame) return;
+                if (!Capture.canRead(frame)) return;
                 float d = pixel.getFloat(0);
                 GL11.glReadPixels(x,y,1,1,GL11.GL_RGBA,GL11.GL_UNSIGNED_BYTE,pixel);
                 if (GL11.glGetError() != 0) { skip("pixel query error"); return; }

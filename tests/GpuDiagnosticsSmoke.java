@@ -177,6 +177,7 @@ public final class GpuDiagnosticsSmoke {
                     @Override
                     public void close() {
                         if (!closed) { closed = true; closes[0]++; }
+                        if (mode[0] == 3) GpuTelemetry.setEnabled(false);
                     }
                 };
             };
@@ -215,6 +216,15 @@ public final class GpuDiagnosticsSmoke {
             retryField.setLong(null, System.nanoTime() - 1L);
             check(GpuTelemetry.tick(true) && opens[0] == 3 && countersField.get(null) != null,
                     "handle not recreated after sampling exception");
+
+            // The UI switches off again while the worker closes the previous query on reset.
+            GpuTelemetry.setEnabled(false);
+            GpuTelemetry.setEnabled(true);
+            mode[0] = 3;
+            GpuTelemetry.tick(true);
+            GpuTelemetry.setEnabled(true);
+            check(!GpuTelemetry.snapshot(System.nanoTime()).available(), "sample collected while disabled survived re-enable");
+            check(opens[0] == 3 && closes[0] == 3, "PDH reopened after disable during reset");
         } finally {
             GpuTelemetry.setEnabled(false);
             requestedAtField.setLong(null, 0L);
