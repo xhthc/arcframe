@@ -3,7 +3,13 @@
 **English** · [Русский](ALCHEMIST_INVESTIGATION.ru.md) · [Back to README](../README.md)
 
 > [!WARNING]
-> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use the logs you already have. ArcFrame 1.1.5 enables the experimental fixes automatically on Windows for A580, A750 and A770. Tests on physical A580 and A770 cards are still pending.
+> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use the logs you already have. ArcFrame 1.1.5 enables the experimental fixes automatically on Windows for A580, A750 and A770.
+
+## In-game results by GPU
+
+- [LIVE-VERIFIED] **A750.** Visok sent Diagnostics TXT reports for 1.1.2 and 1.1.3. He also reported stable two-hour sessions and a gain of 5–10 FPS with the experimental `Skip invisible clothing` setting.
+- [TESTER-CLAIM] **A580.** Joseph reported that 1.1.4 worked in-game, including multiplayer. He saw about 30–40 FPS, no crashes or flickering, and no invisible cars. He didn't submit a Diagnostics TXT report.
+- **A770.** ArcFrame uses the same Alchemist profile as on A750 and A580. We're still waiting for in-game reports with these fixes.
 
 ## ArcFrame 1.1.5: Viewpoint builds and draw counters
 

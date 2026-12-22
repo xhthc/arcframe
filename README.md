@@ -27,13 +27,16 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 
 | GPU | Status | Evidence |
 |---|---|---|
-| B580 (Battlemage) | **[LIVE-VERIFIED]** | Windows `32.0.101.9261`: 9.5 hours, 667,295 frames, 811/811 wrap waits, `glFinish=0/0`. A separate 1.1.2 run reached 5,829 frames and 9/9 waits. |
-| B570 (Battlemage) | **[VERIFIED]** | Same validated Battlemage path. Offline tests cover detection, the 256 MiB ring and all five draw hooks. Live numbers are from B580. |
-| A750 (Alchemist) | **EXPERIMENTAL** | [In-game results for 1.1.2 and 1.1.3](#arc-a750). Windows defaults in 1.1.5: `Direct` and `Full`. |
-| A580 / A770 (Alchemist) | **EXPERIMENTAL** | Same Windows defaults. Tests on both cards are pending. |
+| B580 (Battlemage) | **[LIVE-VERIFIED]** | The author tested both Viewpoint 0.1.7.2 builds (December 15 and 20) on Windows driver `32.0.101.9261`. Booga-Suga-Jones also confirmed ArcFrame works on an Arc B580 Sparkle Titan OC. |
+| A750 (Alchemist) | **[LIVE-VERIFIED]** · experimental | Visok sent [Diagnostics TXT reports for 1.1.2 and 1.1.3](#arc-a750). He also reported stable two-hour sessions and a gain of 5–10 FPS with the experimental `Skip invisible clothing` setting. |
+| A580 (Alchemist) | **[TESTER-CLAIM]** · experimental | Joseph reported about 30–40 FPS on 1.1.4, including multiplayer, with no crashes, flickering or invisible cars. He didn't submit a Diagnostics TXT report. |
+| A770 (Alchemist) | **EXPERIMENTAL** | Same profile as A750 and A580. Awaiting in-game reports with these fixes. |
+| B570 (Battlemage) | **Offline checks only** | Same profile as B580. Offline tests cover detection, the 256 MiB ring and all five draw hooks. Awaiting in-game reports. |
 | Other Arc models and Xe iGPUs | [GPU detection](#gpu-models) | Automatic Alchemist fixes apply only to A580, A750 and A770. |
 
-On B580, the first switch from 2D to 3D can pause while the shader cache builds. One test took 38 seconds cold and 1.2 seconds with a warm cache.
+On Windows, ArcFrame 1.1.5 defaults to `Direct` and `Full` on A580, A750 and A770.
+
+On B580, a 9.5-hour run covered 667,295 frames with 811/811 wrap waits and `glFinish=0/0`. A separate 1.1.2 run reached 5,829 frames and 9/9 waits. The first switch from 2D to 3D can pause while the shader cache builds. One test took 38 seconds cold and 1.2 seconds with a warm cache.
 
 > [!CAUTION]
 > Disable Viewpoint ArcPatch (`3822444851`), Arc A750 Stream Fix (`3851236258`) and ArsOpenGLFix (`3816745766`).
@@ -79,7 +82,7 @@ Direct draws ran at 5/5 sites: `mesh`, `slots`, `models`, `packs`, `shells`. Two
 
 The launcher skipped `ProjectZomboid64.json`, so every A750 run used the default `direct` mode. `dedicated_bo` is still untested on the A750.
 
-### B580 / B570 performance tip
+### B580 performance tip
 
 **[LIVE-VERIFIED] Try `Upscaler = Off` at native 1080p with `SMAA T2x`.** On B580 this skipped Viewpoint's XeSS OpenGL/Vulkan `vkWaitForFences` wait. CPU time in `WorldRenderer.finish` fell from **6.2–7.6 ms to 3.2–3.7 ms**. Game VRAM use fell by about **300 MiB** in the long run.
 
@@ -228,7 +231,7 @@ If the driver reports only `Intel Arc Graphics`, the status stays yellow: `ACTIV
 
 ### v1.2.x · Research
 
-**[Alchemist](docs/ALCHEMIST_INVESTIGATION.md).** Compare vehicle shader modes on A750, measure VRAM use during baking, check `dedicated_bo` and test on A580 and A770.
+**[Alchemist](docs/ALCHEMIST_INVESTIGATION.md).** Compare vehicle shader modes on A750, measure VRAM use during baking, check `dedicated_bo` and collect a Diagnostics TXT report from A580 and in-game results from A770.
 
 **B580 (Battlemage).** Compare `Default` and `Vivid` pass times with Viewpoint's `GpuParts` profiler.
 
