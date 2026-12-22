@@ -3,13 +3,19 @@
 **English** · [Русский](ALCHEMIST_INVESTIGATION.ru.md) · [Back to README](../README.md)
 
 > [!WARNING]
-> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use the logs you already have. ArcFrame 1.1.4 enables the experimental fixes automatically on Windows for A580, A750 and A770. Tests on physical A580 and A770 cards are still pending.
+> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use the logs you already have. ArcFrame 1.1.5 enables the experimental fixes automatically on Windows for A580, A750 and A770. Tests on physical A580 and A770 cards are still pending.
 
-## ArcFrame 1.1.4: Viewpoint builds and draw counters
+## ArcFrame 1.1.5: Viewpoint builds and draw counters
 
-The December 15 (`5094c574ec90…`) and December 20 (`2acbefd11a76…`) JARs both report Viewpoint 0.1.7.2. ArcFrame 1.1.3 rejected the second hash. [ArcFrame 1.1.4](../CHANGELOG.md#arcframe-114) accepts both. Each passed the offline hook checks.
+The December 15 (`5094c574ec90…`) and December 20 (`2acbefd11a76…`) JARs both report Viewpoint 0.1.7.2. ArcFrame 1.1.3 rejected the second hash. [ArcFrame 1.1.5](../CHANGELOG.md#arcframe-115) accepts both. Each passed the offline hook checks.
 
 `Direct` still issues one draw per nonempty command. ArcFrame now reuses buffer storage when an upload fits. The TXT tracks submissions, commands, uploads and bytes separately for `Direct` and `Dedicated BO`. These are session totals. The vehicle timings below come from earlier releases.
+
+Switch draw modes under `Alchemist (A-Series) > Indirect mode`. Check `Shaders` for warnings about the selected pack. Use `Diagnostics` for GPU readings and TXT export.
+
+`Alchemist (A-Series) > [Alchemist only] Vehicle shader` defaults to `Full`. It reduces work per fragment on the body and glass. `Early-Z` isolates the glass depth change. `Off` uses the original shaders. Restart after changing Vehicle shader or `General > Skip invisible clothing`. The offline B580 test on driver `32.0.101.9261` compiled 60/60 variants and found zero differences across 786,432 RGBA8/RGBA16F test pixels. On Battlemage B580, ArcFrame rewrites 0 vehicle shaders by default.
+
+On a stable system, keep the same scene, camera, XeSS preset and draw mode. Wait at least 10 seconds after each change. Click **Diagnostics > Capture & export report** once per mode. Compare `models` and `glass models` in `[Viewpoint GPU Parts]` and include the rewrite counters `vehicleGlassEarlyZ` and `vehicleMaterialOpt`. The GPU figures come from Viewpoint's latest interval and can include earlier frames.
 
 ## ArcFrame 1.1.3: vehicle fragment cost
 
@@ -28,10 +34,6 @@ The 1.1.3 report covered 5,366 frames. It recorded `gpu_total = 18.43 ms`, `P99 
 Visok reported a steady 40–60 FPS near vehicles, no lag and the same visuals as stock. He felt FPS was slightly lower with `Early-Z` alone than with `Full`. He did not capture a separate `Early-Z` TXT.
 
 In a separate 1.1.2 test, Visok switched from XeSS Ultra Quality to Ultra Performance. With the same 5 multi-draws and 0.03 M triangles, `models` fell to 29.58 ms and `glass models` to 51.76 ms. That pointed to the cost of shading each pixel of the body and glass.
-
-`Shaders > [Alchemist only] Vehicle shader` defaults to `Full`. It reduces work per fragment on the body and glass. `Early-Z` isolates the glass depth change. `Off` uses the original shaders. In 1.1.4, restart the game after changing Vehicle shader or the experimental clothing setting. The offline B580 test on driver `32.0.101.9261` compiled 60/60 variants and found zero differences across 786,432 RGBA8/RGBA16F test pixels. On Battlemage B580, ArcFrame rewrites 0 vehicle shaders by default.
-
-On a stable system, keep the same scene, camera, XeSS preset and draw mode. Wait at least 10 seconds after each change. Click **Diagnostics > Capture & export report** once per mode. Compare `models` and `glass models` in `[Viewpoint GPU Parts]` and include the rewrite counters `vehicleGlassEarlyZ` and `vehicleMaterialOpt`. The GPU figures come from Viewpoint's latest interval and can include earlier frames.
 
 ## ArcFrame 1.1.2: A750 results
 

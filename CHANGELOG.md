@@ -1,16 +1,34 @@
-# ArcFrame 1.1.5 (local candidate)
+# ArcFrame 1.1.5
 
-- General now shows the detected GPU and shared controls, including **Skip invisible clothing**. Alchemist and Battlemage have separate tabs. Diagnostics includes GPU readings. All 28 saved keys and defaults carry over.
-- If Viewpoint's SHA-256 is unknown, ArcFrame stays inactive and logs the build fingerprint once. Diagnostics offers **Copy fingerprint** when the host supports buttons.
-- Shaders and TXT reports identify the selected pack and explain skipped source changes. Switching packs clears the previous generation's warnings.
-- Fixed stale settings, GPU samples and pose cache entries, FrameStream reservations during live changes, and GL cleanup after failed draws and readbacks.
+[v1.1.5-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.5-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский-115)
+
+Build SHA: `1.1.5 · 3f48684c309d`
+
+## Changed
+
+- General (16 settings) shows **Detected GPU**, the active profile and shared controls, including **Skip invisible clothing**. Alchemist (A-Series) has 4 settings, including **Indirect mode** and **Vehicle shader**. Battlemage (B-Series) has 1. The other family's Profile row says `manual override`. Shaders has 3 shared fixes. Diagnostics has 4 logging and telemetry settings, GPU readings and TXT export.
+- All 28 keys and defaults from 1.1.4 still work. The client Lua script is unchanged. ArcFrame accepts the December 15 and 20 builds of Viewpoint 0.1.7.2.
+- If ArcFrame doesn't recognize `Viewpoint.jar`, it stays inactive and immediately logs one `VIEWPOINT_UNSUPPORTED` line with the full SHA-256 and version numbers. If Viewpoint supports buttons, use **Diagnostics > Copy fingerprint** to share it without capturing a frame. The line also appears in the TXT.
+- Shaders and the TXT identify the selected pack. `pattern mismatch` means the expected code is missing, `SHA mismatch` means the source differs from the checked file, and `verification unavailable` means ArcFrame couldn't check it. Switching packs clears the old warnings.
+
+## Fixed
+
+The 19 fixes cover draw failures, GL state and races between threads. FrameStream uses the same allocation path for reserve and grow even if settings change mid-frame. Failed model and pack draws release their bindings. After a readback failure, ArcFrame restores the read buffer on the original framebuffer. Late polls no longer overwrite newer settings. We also fixed stale GPU samples, cached poses and vehicle data from earlier captures.
 
 ## Русский (1.1.5)
 
-- На вкладке General видны видеокарта и общие настройки, включая пропуск невидимой одежды. У Alchemist и Battlemage отдельные вкладки. Показания GPU перенесены в Diagnostics. Все 28 ключей и значения по умолчанию сохранены.
-- Если SHA-256 сборки Viewpoint неизвестен, ArcFrame остаётся выключенным и один раз пишет отпечаток в лог. В Diagnostics его можно скопировать кнопкой **Copy fingerprint**, если Viewpoint поддерживает кнопки.
-- На вкладке Shaders и в TXT видны выбранный пакет и причины пропуска правок. При смене пакета прежние предупреждения исчезают.
-- Исправлены ошибки обновления настроек, показаний GPU и кэша поз. При смене настроек во время кадра FrameStream проверяет резервирование памяти. После сбоя отрисовки или чтения пикселей ArcFrame восстанавливает привязки GL.
+Сборка: `1.1.5 · 3f48684c309d`. Подходят обе сборки Viewpoint 0.1.7.2: от 15 и 20 декабря.
+
+### Настройки и диагностика
+
+- На вкладке General (16 настроек) строка **Detected GPU** показывает видеокарту и профиль. Сюда же перенесли **Skip invisible clothing**. В Alchemist (A-Series) 4 настройки, включая **Indirect mode** и **Vehicle shader**. В Battlemage (B-Series) одна настройка. На вкладке другого семейства в строке Profile видна пометка `manual override`. В Shaders остались 3 общие настройки шейдеров. В Diagnostics собраны 4 настройки журнала и телеметрии, показания GPU и экспорт TXT.
+- Все 28 ключей и значения по умолчанию из 1.1.4 сохранены. Клиентский скрипт Lua не изменился.
+- Если ArcFrame не распознал `Viewpoint.jar`, патч остаётся неактивным и сразу пишет в журнал одну строку `VIEWPOINT_UNSUPPORTED` с полным SHA-256 и версиями. Если Viewpoint поддерживает кнопки, строку можно скопировать через **Diagnostics > Copy fingerprint** без захвата кадра. Отпечаток есть и в TXT.
+- На вкладке Shaders и в TXT указаны пакет и причина пропуска правки. `pattern mismatch` означает, что в коде нет нужного фрагмента, `SHA mismatch` указывает на отличие от проверенного файла, а `verification unavailable` означает, что проверить исходник не удалось. При смене пакета старые предупреждения исчезают.
+
+### Исправления
+
+Исправили 19 ошибок отрисовки, восстановления состояния GL и синхронизации потоков. Если настройки меняются посреди кадра, FrameStream сохраняет выбранный способ выделения памяти до конца операции. После сбоя отрисовки моделей или пакетов ArcFrame снимает привязки GL, а после ошибки чтения пикселей восстанавливает буфер чтения у нужного FBO. Запоздалый опрос больше не затирает новые настройки. Исправили ошибки, из-за которых устаревали показания GPU и записи кэша поз, а данные машин попадали в следующий захват.
 
 # ArcFrame 1.1.4
 

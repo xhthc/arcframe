@@ -16,7 +16,7 @@ body:
         List the four versions below and say whether you installed ArcFrame manually or through Workshop.
 
         Укажите версии всех четырёх компонентов из примера и способ установки ArcFrame: вручную или через Мастерскую.
-      placeholder: "PZ 42.23.0, Viewpoint 0.1.7.2, ZombieBuddy 2.3.4, ArcFrame 1.1.4 (Workshop)"
+      placeholder: "PZ 42.23.0, Viewpoint 0.1.7.2, ZombieBuddy 2.3.4, ArcFrame 1.1.5 (Workshop)"
     validations:
       required: true
   - type: input
@@ -62,8 +62,8 @@ body:
     attributes:
       label: Frame report, logs and screenshots / Отчёт о кадре, журналы и скриншоты
       description: |
-        If the game is stable, wait at least 10 seconds in 3D, then use ArcFrame 1.1.4 → Diagnostics → Capture & export report. Attach the TXT named in the Report row and a screenshot from the same angle if available. For vehicle slowdowns, include the Vehicle shader and Indirect mode settings. If export failed, paste the Report message and matching [ArcFrame][Report] lines from DebugLog.txt.
+        If the game is stable, wait at least 10 seconds in 3D, then use ArcFrame 1.1.5 > Diagnostics > Capture & export report. Attach the TXT named in the Report row and a screenshot from the same angle if available. For vehicle slowdowns, include the Vehicle shader and Indirect mode settings. If export failed, paste the Report message and matching [ArcFrame][Report] lines from DebugLog.txt.
         For other builds or a crash, include the relevant log excerpt if available. Remove personal paths, server details and secrets before posting.
 
-        Если игра стабильна, подождите хотя бы 10 секунд в 3D. В ArcFrame 1.1.4 откройте Diagnostics и один раз нажмите Capture & export report. Приложите TXT по пути из строки Report и по возможности скриншот с того же ракурса. Если рядом с машинами падает частота кадров, укажите настройки Vehicle shader и Indirect mode. Если отчёт не сохранился, скопируйте сообщение из Report и соответствующие строки [ArcFrame][Report] из DebugLog.txt.
+        Если игра стабильна, подождите хотя бы 10 секунд в 3D. В ArcFrame 1.1.5 откройте Diagnostics и один раз нажмите Capture & export report. Приложите TXT по пути из строки Report и по возможности скриншот с того же ракурса. Если рядом с машинами падает частота кадров, укажите настройки Vehicle shader и Indirect mode. Если отчёт не сохранился, скопируйте сообщение из Report и соответствующие строки [ArcFrame][Report] из DebugLog.txt.
         Для других сборок или при вылете приложите фрагмент журнала, если он есть. Перед публикацией удалите личные пути, данные сервера и секреты.

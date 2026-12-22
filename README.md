@@ -8,18 +8,18 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 
 **English** · [Русский](README_RU.md)
 
-[Release 1.1.4](https://github.com/xhthc/arcframe/releases/tag/v1.1.4-pz42.23.0-vp0.1.7.2) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Download ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.4-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.4-42.23.0.zip) · [What It Fixes](#what-arcframe-fixes-and-improves) · [Installation](#installation) · [Diagnostics](#diagnostics) · [Alchemist Notes](docs/ALCHEMIST_INVESTIGATION.md) · [Roadmap](#roadmap) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
+[Release 1.1.5](https://github.com/xhthc/arcframe/releases/tag/v1.1.5-pz42.23.0-vp0.1.7.2) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Download ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.5-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.5-42.23.0.zip) · [What It Fixes](#what-arcframe-fixes-and-improves) · [Installation](#installation) · [Diagnostics](#diagnostics) · [Alchemist Notes](docs/ALCHEMIST_INVESTIGATION.md) · [Roadmap](#roadmap) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
 
 </div>
 
 > [!WARNING]
-> **Intel Arc A580 / A750 / A770: experimental support in 1.1.4.**
+> **Intel Arc A580 / A750 / A770: experimental support in 1.1.5.**
 > Earlier A750 and A770 reports described missing surfaces and PC freezes about 10 seconds into 3D. On [Visok's A750](#arc-a750), 1.1.3 ran at 40–60 FPS near cars without lag in the default `Full` mode.
 > **If your PC froze, needed a hard reboot or lost video output, do not repeat the test.**
 >
 > [Alchemist investigation: ruled-out causes and active hypotheses](docs/ALCHEMIST_INVESTIGATION.md).
 
-[Vulkan research on Intel Arc B580 (Battlemage)](docs/VULKAN_ARC_INTERNALS.md): pre-release measurements and test plan for Viewpoint alpha 0.2. ArcFrame 1.1.4 supports OpenGL only.
+[Vulkan research on Intel Arc B580 (Battlemage)](docs/VULKAN_ARC_INTERNALS.md): pre-release measurements and test plan for Viewpoint alpha 0.2. ArcFrame 1.1.5 supports OpenGL only.
 
 ## Compatibility and GPU status
 
@@ -29,7 +29,7 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 |---|---|---|
 | B580 (Battlemage) | **[LIVE-VERIFIED]** | Windows `32.0.101.9261`: 9.5 hours, 667,295 frames, 811/811 wrap waits, `glFinish=0/0`. A separate 1.1.2 run reached 5,829 frames and 9/9 waits. |
 | B570 (Battlemage) | **[VERIFIED]** | Same validated Battlemage path. Offline tests cover detection, the 256 MiB ring and all five draw hooks. Live numbers are from B580. |
-| A750 (Alchemist) | **EXPERIMENTAL** | [In-game results for 1.1.2 and 1.1.3](#arc-a750). Windows defaults in 1.1.4: `Direct` and `Full`. |
+| A750 (Alchemist) | **EXPERIMENTAL** | [In-game results for 1.1.2 and 1.1.3](#arc-a750). Windows defaults in 1.1.5: `Direct` and `Full`. |
 | A580 / A770 (Alchemist) | **EXPERIMENTAL** | Same Windows defaults. Tests on both cards are pending. |
 | Other Arc models and Xe iGPUs | [GPU detection](#gpu-models) | Automatic Alchemist fixes apply only to A580, A750 and A770. |
 
@@ -94,27 +94,39 @@ The reported gain was **+20–25 FPS**, depending on the scene. Separate runs sh
 - **Arc Safe.** Under **Viewpoint → Settings → Advanced → Addons → ArcFrame → General**, turn on **Arc Safe** and restart to disable FrameBetween and FSR Frame Generation. XeSS Native AA remains available.
 - **In-game diagnostics.** The Addons panel shows live status, conflicting patches, **Build SHA** and optional Windows GPU load and VRAM readings. You can export one frame to TXT. Capture adds no diagnostic GL calls to ordinary frames.
 
-### What's new in 1.1.4
+### What's new in 1.1.5
 
-ArcFrame accepts the December 15 and 20 builds of Viewpoint 0.1.7.2. On Alchemist, it guards against failed FrameStream reservations and reports draw and upload counts by mode. [Release notes and add-on compatibility](CHANGELOG.md#arcframe-114)
+ArcFrame still accepts both Viewpoint 0.1.7.2 builds (December 15 and 20). The 19 fixes cover FrameStream reservations when settings change mid-frame, GL bindings after failed draws and readbacks, stale GPU readings, cached poses and delayed settings updates. [Full changelog](CHANGELOG.md#arcframe-115)
 
-The panel has 5 tabs and 28 settings. **Shaders > Experimental: skip invisible clothing layers** is off by default. Restart after changing it. The following controls apply only to Alchemist:
+Your 1.1.4 settings carry over. All 28 keys and defaults are unchanged, as is the client Lua script. **General > Detected GPU** shows the adapter and profile. Look for `manual override` in the Profile row on the other family's tab. Opening that tab doesn't switch profiles.
 
-- **Barriers & Sync > [Alchemist only] Indirect mode** switches live between `Direct` (default), `Dedicated BO` (separate command buffer) and `Stock` (Viewpoint). No restart required. `-Darcframe.alchemistIndirect=direct|dedicated_bo|stock` overrides the menu. `ModelBatches#issue` now detaches its VBO from binding 6 in `finally`. Offline tests measured 0 B per million warmed hook calls per mode and 0 replacement GL calls on Battlemage.
-- **Shaders > [Alchemist only] Vehicle shader** offers `Full` (default), `Early-Z` and `Off`. Restart to apply. JVM override: `-Darcframe.alchemistVehicleShader=full|early_z|off`. `Early-Z` adds `layout(early_fragment_tests) in;` only to `vehicle_glass.frag`, where depth writes are off. `Off` keeps the original shaders.
+| Tab | Settings | Where to look |
+|---|---:|---|
+| General | 16 | Shared controls, FrameStream, GL barriers and **Skip invisible clothing** (experimental, off by default, restart required) |
+| Alchemist (A-Series) | 4 | FrameStream recovery, Indirect mode, the `glass_water.comp` guard and Vehicle shader |
+| Battlemage (B-Series) | 1 | Hide the unsupported Intel Arc warning |
+| Shaders | 3 | Epipolar, tessellation and model fixes, plus source checks for the selected pack |
+| Diagnostics | 4 | Logging and telemetry, GPU readings, Build SHA and TXT export |
+
+ArcFrame skips the clothing change if the pack modifies `lib/look.glsl`.
+
+On **Alchemist (A-Series)**:
+
+- **[Alchemist only] Indirect mode** switches live between `Direct` (default), `Dedicated BO` (separate command buffer) and `Stock` (Viewpoint). No restart required. `-Darcframe.alchemistIndirect=direct|dedicated_bo|stock` overrides the menu. `ModelBatches#issue` now detaches its VBO from binding 6 in `finally`. Offline tests measured 0 B per million warmed hook calls per mode and 0 replacement GL calls on Battlemage.
+- **[Alchemist only] Vehicle shader** offers `Full` (default), `Early-Z` and `Off`. Restart to apply. JVM override: `-Darcframe.alchemistVehicleShader=full|early_z|off`. `Early-Z` adds `layout(early_fragment_tests) in;` only to `vehicle_glass.frag`, where depth writes are off. `Off` keeps the original shaders.
 
 `Full` includes Early-Z and checks the SHA-256 of the body and glass sources and `lib/vehicle.glsl` before rewriting them. The quarter-grid decoder cuts zone checks from 51 to 5, removes `ZONES[27]`, `GUARDS[4]`, zone matrices and up to 48 dot products, and uses constant indices only. The shader skips zero-weight HSV, rust, damage and blood work and uses `textureGrad` for conditional samples. The default B580 path rewrites 0 vehicle shaders.
 
 Offline on B580, driver `32.0.101.9261` compiled 60/60 variants across five built-in packs. In the default pack, all 786,432 synthetic test pixels matched between `Off` and `Full` (RGBA8 body, RGBA16F glass). See [Visok's A750 results](#arc-a750) for in-game timings.
 
-Both December builds of Viewpoint passed the offline checks: 78/78 `@Patch` classes (including a simulated Rolling Hills target) and reflection contracts for 69 classes, 125 fields and 36 methods. [Full changelog](CHANGELOG.md#arcframe-114)
+Both December builds of Viewpoint passed the offline checks: 78/78 `@Patch` classes (including a simulated Rolling Hills target) and reflection contracts for 69 classes, 127 fields and 36 methods. [Full changelog](CHANGELOG.md#arcframe-115)
 
 The earlier community patch `1.7.9` reportedly used direct draws for 3 vehicle shaders plus a separate redraw. The other 4 MDI sites stayed indirect. Seeing car bodies in that test didn't establish that stock MDI worked.
 
 ## Installation
 
 1. Subscribe to [Project Viewpoint](https://steamcommunity.com/sharedfiles/filedetails/?id=3809306528) and [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853). **Follow ZombieBuddy's installation instructions. Subscribing alone is not enough.**
-2. Subscribe to ArcFrame on [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) or install [ArcFrame-1.1.4-42.23.0.zip](https://github.com/xhthc/arcframe/releases/download/v1.1.4-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.4-42.23.0.zip). **Enable only one copy.** Remove any manual copy before using Workshop.
+2. Subscribe to ArcFrame on [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) or install [ArcFrame-1.1.5-42.23.0.zip](https://github.com/xhthc/arcframe/releases/download/v1.1.5-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.5-42.23.0.zip). **Enable only one copy.** Remove any manual copy before using Workshop.
 3. Enable **ZombieBuddy → Project Viewpoint → ArcFrame** in that order. Restart the game, then review and accept the ZombieBuddy and Viewpoint prompts. Viewpoint may show `Amber` because the add-on calls the companion Java patch.
 
 <details>
@@ -125,7 +137,7 @@ Close the game. In your Zomboid user directory, move the old `Viewpoint_ArcB580_
 Alternatively, put the ZIP in the repository root and run [scripts/install.ps1](scripts/install.ps1) there:
 
 ```powershell
-powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.4-42.23.0.zip
+powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.5-42.23.0.zip
 ```
 
 Add `-WhatIf` to preview the destination or `-Sha256 <hash>` to check the ZIP against its entry in `SHA256SUMS.txt`. The installer refuses to overwrite an existing copy.
@@ -134,11 +146,15 @@ Add `-WhatIf` to preview the destination or `-Sha256 <hash>` to check the ZIP ag
 
 ## Diagnostics
 
+If the hash of `Viewpoint.jar` is unknown, ArcFrame stays inactive. Look for the single `VIEWPOINT_UNSUPPORTED` line in `console.txt`. It includes the full SHA-256 and the Viewpoint, PZ and ArcFrame versions. If Viewpoint supports buttons, use **Diagnostics > Copy fingerprint** before entering 3D.
+
+**Shaders** and the TXT show warnings for the selected pack. `pattern mismatch` means an expected code fragment is missing. `SHA mismatch` means the source differs from the verified file. `verification unavailable` means ArcFrame couldn't check the source. Switching packs clears the previous warnings.
+
 **Capture only if the game is stable.** After a full-PC freeze, reboot or loss of video, send only the files you already have.
 
 The TXT separates the captured frame, session totals and Viewpoint's latest 10-second GPU sample. On Alchemist, it lists draw submissions, commands, uploads and bytes separately for `Direct` and `Dedicated BO`. Switching modes keeps each mode's totals.
 
-1. Open **Viewpoint → Settings → Advanced → Addons → ArcFrame → Diagnostics**. Check for `Other patches: None detected` and `Build SHA: 1.1.4 · 0963609b0ac1`.
+1. Open **Viewpoint → Settings → Advanced → Addons → ArcFrame → Diagnostics**. Check for `Other patches: None detected` and `Build SHA: 1.1.5 · 3f48684c309d`.
 2. With the problem visible in 3D, keep the camera still and rendering unpaused. Allow at least 10 seconds for a profiler sample. Click **Capture & export report** once. Wait for `saved` in **Report**. GPU pass times cover the latest profiler interval and can include earlier frames.
 3. Use the path shown in **Report**. Attach `viewpoint-arc-report-*.txt` and a screenshot from the same angle to a [GitHub bug report](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml). Include your GPU, driver, versions and game mode. Remove personal details before posting.
 
@@ -173,7 +189,7 @@ In 3D, ArcFrame samples the next world frame. In 2D, it saves a basic report. De
 
 **Other patches: WARNING** means ArcFrame found a known patch class. It can't tell whether the patch ran. You can turn off the four-second 3D entry notification in **General**.
 
-**GPU → Enable full GPU telemetry** is off by default. Windows PDH reports dedicated VRAM, busiest-engine load and sampled peaks for the adapter and the game. `N/A` means the reading is unavailable. Export uses cached readings.
+**Diagnostics → Enable full GPU telemetry** is off by default. Windows PDH reports dedicated VRAM, busiest-engine load and sampled peaks for the adapter and the game. `N/A` means the reading is unavailable. Export uses cached readings.
 
 </details>
 
@@ -207,7 +223,8 @@ If the driver reports only `Intel Arc Graphics`, the status stays yellow: `ACTIV
 | v1.1.1 | Iris tessellation fixes, thread-safe settings sync, multiplayer Lua reset support, GL failure isolation and consistent frame reports. |
 | v1.1.2 | Lower render-thread overhead, runtime hook checks, Intel ICD diagnostics and experimental Alchemist rendering. |
 | v1.1.3 | GPU pass times in TXT, live draw selection, experimental vehicle shaders and corrected FrameBetween warnings. |
-| **v1.1.4 (current)** | December 20 Viewpoint build, FrameStream failure handling, per-mode counters and optional clothing layer skipping. |
+| v1.1.4 | December 20 Viewpoint build, FrameStream failure handling, per-mode counters and optional clothing layer skipping. |
+| **v1.1.5 (current)** | GPU family tabs, Viewpoint fingerprints, shader warnings by pack and 19 stability fixes. |
 
 ### v1.2.x · Research
 
@@ -226,7 +243,7 @@ Support newer Project Zomboid 42.x and Project Viewpoint builds after offline SH
 
 - `Viewpoint_ArcB580_017.jar` contains the ZombieBuddy hooks, [shader fixes](mod/src/viewpoint_arc017/ShaderFix.java), [pose cache checks](mod/src/viewpoint_arc017/BakedPoseCache.java), [FrameStream sync](mod/src/viewpoint_arc017/FrameStreamSync.java), [GL barriers](mod/src/viewpoint_arc017/ArcBarriers.java), Windows PDH and diagnostics.
 - `ArcFixAddon.jar` contains the [settings panel](mod/src_addon/arcfixaddon/ArcFixAddon.java). Viewpoint's allowlist limits it to `viewpoint.api.*`, approved JDK symbols and the companion JAR's `ArcBridge` and `ArcConfig`.
-- The [compatibility check](mod/src/viewpoint_arc017/ArcCompatibility.java) also accepts the previously verified 0.1.7.1 JAR. One-frame capture in 1.1.4 supports both 0.1.7.2 builds: December 15 (`5094c574ec90…`) and December 20 (`2acbefd11a76…`).
+- The [compatibility check](mod/src/viewpoint_arc017/ArcCompatibility.java) also accepts the previously verified 0.1.7.1 JAR. One-frame capture in 1.1.5 supports both 0.1.7.2 builds: December 15 (`5094c574ec90…`) and December 20 (`2acbefd11a76…`).
 
 Use JDK 25 targeting Java 21 and Lua 5.1. In a fresh copy of the repository, set the three PowerShell variables to your client JAR paths and run:
 
@@ -238,7 +255,7 @@ powershell -NoProfile -File .\scripts\build.ps1 `
 lua tests/SettingsSyncSmoke.lua
 ```
 
-The build runs the [offline Java tests](tests/README.md), Viewpoint scanner and ZombieBuddy weaving checks, then writes `build/ArcFrame-1.1.4-42.23.0.zip`. The Lua check runs separately.
+The build runs the [offline Java tests](tests/README.md), Viewpoint scanner and ZombieBuddy weaving checks, then writes `build/ArcFrame-1.1.5-42.23.0.zip`. The Lua check runs separately.
 
 </details>
 

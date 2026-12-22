@@ -22,7 +22,7 @@ Run `scripts/build.ps1` in a disposable copy of `mod`, `assets`, `scripts` and `
 
 First verify delivery on B580 in 2D, then in a stable daylight scene with a wall, floor and vehicle. Check the filename, one new TXT per request, `stateRestored`, both GL boundaries and `samplePoint=VehiclePass.material.exit`. Check the next ordinary frame and an empty scene. Record any missing measurements before comparing A750/A770. Stop on any system failure; never repeat a crash, reboot or display-loss scenario.
 
-For an in-game check, join a server without ArcFrame in its mod list. Open the GPU tab after joining and verify the adapter and status remain visible. Check the four-second notification on 3D entry. Toggle telemetry on, wait for two samples, then turn it off with logging enabled. Check the next summary for `GPU telemetry off`.
+For an in-game check, join a server without ArcFrame in its mod list. Open the Diagnostics tab after joining and verify the adapter and status remain visible. Check the four-second notification on 3D entry. Toggle telemetry on, wait for two samples, then turn it off with logging enabled. Check the next summary for `GPU telemetry off`.
 
 ## Русский
 
@@ -46,4 +46,4 @@ For an in-game check, join a server without ArcFrame in its mod list. Open the G
 
 Сначала проверьте сохранение отчёта на B580 в 2D, затем в стабильной дневной сцене со стеной, полом и машиной. Проверьте имя файла, один новый TXT на запрос, `stateRestored`, обе границы проверки GL и `samplePoint=VehiclePass.material.exit`. Проверьте следующий обычный кадр и пустую сцену. Перед сравнением с A750/A770 отметьте недостающие замеры. При системном сбое остановитесь. Не повторяйте тест после вылета, перезагрузки или пропажи видеосигнала.
 
-Для проверки в сетевой игре подключитесь к серверу без ArcFrame в списке модов. Откройте вкладку GPU и убедитесь, что видны видеокарта и статус. При входе в 3D проверьте четырёхсекундное уведомление. Включите телеметрию, дождитесь двух замеров и выключите её при включённом журнале. В следующей сводке должна появиться строка `GPU telemetry off`.
+Для проверки в сетевой игре подключитесь к серверу без ArcFrame в списке модов. На вкладке Diagnostics проверьте, видны ли видеокарта и статус. При входе в 3D проверьте четырёхсекундное уведомление. Включите телеметрию, дождитесь двух замеров и выключите её при включённом журнале. В следующей сводке должна появиться строка `GPU telemetry off`.

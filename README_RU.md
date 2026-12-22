@@ -8,18 +8,18 @@
 
 [English](README.md) · **Русский**
 
-[Версия 1.1.4](https://github.com/xhthc/arcframe/releases/tag/v1.1.4-pz42.23.0-vp0.1.7.2) · [Мастерская Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Скачать ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.4-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.4-42.23.0.zip) · [Что исправляет](#что-исправляет-и-улучшает-arcframe) · [Установка](#установка) · [Диагностика](#диагностика) · [Заметки по Alchemist](docs/ALCHEMIST_INVESTIGATION.ru.md) · [Планы](#планы-разработки) · [История изменений](CHANGELOG.md#русский) · [Сообщить об ошибке](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
+[Версия 1.1.5](https://github.com/xhthc/arcframe/releases/tag/v1.1.5-pz42.23.0-vp0.1.7.2) · [Мастерская Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) · [Скачать ZIP](https://github.com/xhthc/arcframe/releases/download/v1.1.5-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.5-42.23.0.zip) · [Что исправляет](#что-исправляет-и-улучшает-arcframe) · [Установка](#установка) · [Диагностика](#диагностика) · [Заметки по Alchemist](docs/ALCHEMIST_INVESTIGATION.ru.md) · [Планы](#планы-разработки) · [История изменений](CHANGELOG.md#русский-115) · [Сообщить об ошибке](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml)
 
 </div>
 
 > [!WARNING]
-> **Intel Arc A580 / A750 / A770: экспериментальная поддержка в 1.1.4.**
+> **Intel Arc A580 / A750 / A770: экспериментальная поддержка в 1.1.5.**
 > В прежних версиях владельцы A750 и A770 сообщали о пропаже поверхностей и зависании всего ПК примерно через 10 секунд после входа в 3D. [Visok проверил 1.1.3 на своей A750](#arc-a750) в стандартном режиме `Full`. Рядом с машинами держалось 40–60 FPS без подтормаживаний.
 > **Если ПК завис, потребовалась принудительная перезагрузка или пропал видеосигнал, не повторяйте тест.**
 >
 > [Исследование Alchemist: исключённые причины и рабочие гипотезы](docs/ALCHEMIST_INVESTIGATION.ru.md).
 
-[Исследование Vulkan на Intel Arc B580 (Battlemage)](docs/VULKAN_ARC_INTERNALS.ru.md): замеры и план проверок перед выходом Viewpoint alpha 0.2. ArcFrame 1.1.4 поддерживает только OpenGL.
+[Исследование Vulkan на Intel Arc B580 (Battlemage)](docs/VULKAN_ARC_INTERNALS.ru.md): замеры и план проверок перед выходом Viewpoint alpha 0.2. ArcFrame 1.1.5 поддерживает только OpenGL.
 
 ## Совместимость и видеокарты
 
@@ -29,7 +29,7 @@
 |---|---|---|
 | B580 (Battlemage) | **[LIVE-VERIFIED]** | Windows `32.0.101.9261`: 9,5 часа, 667 295 кадров, 811/811 ожиданий при возврате к началу буфера, `glFinish=0/0`. Отдельный запуск 1.1.2: 5 829 кадров и 9/9 ожиданий. |
 | B570 (Battlemage) | **[VERIFIED]** | Тот же проверенный код Battlemage. Офлайн-тесты охватывают определение модели, кольцевой буфер на 256 МиБ и все пять хуков отрисовки. Игровые замеры сделаны на B580. |
-| A750 (Alchemist) | **EXPERIMENTAL** | [Проверка 1.1.2 и 1.1.3 в игре](#arc-a750). В Windows в 1.1.4 по умолчанию выбраны `Direct` и `Full`. |
+| A750 (Alchemist) | **EXPERIMENTAL** | [Проверка 1.1.2 и 1.1.3 в игре](#arc-a750). В Windows в 1.1.5 по умолчанию выбраны `Direct` и `Full`. |
 | A580 / A770 (Alchemist) | **EXPERIMENTAL** | Те же настройки в Windows. Проверка на обеих картах ещё предстоит. |
 | Другие Arc и встроенные Xe | [Определение модели](#gpu-models) | Исправления для Alchemist автоматически включаются только на A580, A750 и A770. |
 
@@ -94,27 +94,39 @@
 - **Arc Safe.** Откройте **Viewpoint > Settings > Advanced > Addons > ArcFrame > General**, включите **Arc Safe** и перезапустите игру. Режим отключает FrameBetween и генерацию кадров FSR. XeSS Native AA остаётся доступен.
 - **Диагностика в игре.** На панели Addons видны текущий статус, конфликтующие патчи и **Build SHA**. В Windows можно включить показ загрузки GPU и расхода видеопамяти. По запросу патч сохраняет данные одного кадра в TXT. На обычных кадрах диагностика не добавляет вызовов GL.
 
-### Что нового в 1.1.4
+### Что нового в 1.1.5
 
-ArcFrame распознаёт обе сборки Viewpoint 0.1.7.2: от 15 и 20 декабря. На Alchemist при неудачном переключении FrameStream продолжает запись в текущий буфер. Если во время отрисовки не удаётся зарезервировать место, ArcFrame прерывает кадр. В TXT счётчики отрисовки и загрузок разбиты по режимам. [Изменения и совместимость с аддонами](CHANGELOG.md#русский)
+ArcFrame по-прежнему распознаёт обе сборки Viewpoint 0.1.7.2: от 15 и 20 декабря. Исправили 19 ошибок. Теперь смена настроек посреди кадра не прерывает резервирование памяти FrameStream. После сбоя отрисовки или чтения пикселей патч восстанавливает привязки GL. Исправления коснулись и обновления настроек, показаний GPU и кэша поз. [Все изменения](CHANGELOG.md#русский-115)
 
-На панели 5 вкладок и 28 настроек. На вкладке **Shaders** можно включить **Experimental: skip invisible clothing layers**. Тогда шейдер пропускает расчёты для невидимых слоёв одежды. Если пакет меняет исходный шейдер одежды, ArcFrame пропускает эту правку. По умолчанию настройка выключена. После её изменения перезапустите игру. Две следующие настройки действуют только на Alchemist:
+Все 28 ключей из 1.1.4 работают с прежними значениями по умолчанию. Клиентский скрипт Lua не изменился. В строке **General > Detected GPU** видны видеокарта и профиль. На вкладке другого семейства в строке Profile есть пометка `manual override`. При переходе на эту вкладку профиль не меняется.
 
-- **Barriers & Sync > [Alchemist only] Indirect mode** переключает режим без перезапуска: `Direct` (по умолчанию), `Dedicated BO` (отдельный буфер команд) или `Stock` (код Viewpoint). Приоритет у `-Darcframe.alchemistIndirect=direct|dedicated_bo|stock`. В `ModelBatches#issue` блок `finally` снимает привязку VBO с позиции 6 даже при ошибке. После прогрева тест зафиксировал 0 байт выделений на миллион вызовов хука в каждом режиме. На Battlemage подмен вызовов GL не было.
-- **Shaders > [Alchemist only] Vehicle shader** предлагает `Full` (по умолчанию), `Early-Z` и `Off`. После изменения перезапустите игру. Параметр JVM `-Darcframe.alchemistVehicleShader=full|early_z|off` имеет приоритет. `Early-Z` добавляет `layout(early_fragment_tests) in;` только в `vehicle_glass.frag`, где запись в буфер глубины выключена. `Off` оставляет исходные шейдеры.
+| Вкладка | Настроек | Что здесь искать |
+|---|---:|---|
+| General | 16 | Общие настройки, FrameStream, барьеры GL и **Skip invisible clothing**. Пропуск невидимых слоёв одежды пока экспериментальный. По умолчанию он выключен. После изменения перезапустите игру |
+| Alchemist (A-Series) | 4 | Восстановление FrameStream, Indirect mode, защита glass_water.comp и Vehicle shader |
+| Battlemage (B-Series) | 1 | Скрытие предупреждения о неподдерживаемой видеокарте Intel Arc |
+| Shaders | 3 | Исправления шейдеров освещения, тесселяции и моделей, проверка исходников выбранного пакета |
+| Diagnostics | 4 | Журнал и телеметрия, показания GPU, Build SHA и экспорт TXT |
+
+Если пакет меняет исходный шейдер одежды, ArcFrame пропускает эту правку.
+
+На вкладке **Alchemist (A-Series)**:
+
+- **[Alchemist only] Indirect mode** переключает режим без перезапуска: `Direct` (по умолчанию), `Dedicated BO` (отдельный буфер команд) или `Stock` (код Viewpoint). Приоритет у `-Darcframe.alchemistIndirect=direct|dedicated_bo|stock`. В `ModelBatches#issue` блок `finally` снимает привязку VBO с позиции 6 даже при ошибке. После прогрева тест зафиксировал 0 байт выделений на миллион вызовов хука в каждом режиме. На Battlemage подмен вызовов GL не было.
+- **[Alchemist only] Vehicle shader** предлагает `Full` (по умолчанию), `Early-Z` и `Off`. После изменения перезапустите игру. Параметр JVM `-Darcframe.alchemistVehicleShader=full|early_z|off` имеет приоритет. `Early-Z` добавляет `layout(early_fragment_tests) in;` только в `vehicle_glass.frag`, где запись в буфер глубины выключена. `Off` оставляет исходные шейдеры.
 
 `Full` включает Early-Z. Перед заменой ArcFrame сверяет SHA-256 исходников кузова, стёкол и `lib/vehicle.glsl`. Определение зоны по сетке с шагом 0,25 требует 5 проверок вместо 51. Убрали `ZONES[27]`, `GUARDS[4]`, матрицы зон и до 48 скалярных произведений. Все индексы постоянные. При нулевом весе шейдер пропускает расчёты HSV, ржавчины, повреждений и крови. Для выборок внутри условий использует `textureGrad`. На B580 со штатными настройками замен шейдеров машин не было.
 
 Вне игры на B580 драйвер `32.0.101.9261` скомпилировал 60/60 вариантов из пяти встроенных пакетов. При сравнении `Off` и `Full` в пакете по умолчанию совпали все 786 432 пикселя синтетического теста (кузов RGBA8, стёкла RGBA16F). [Замеры Visok на A750 в игре](#arc-a750).
 
-Обе декабрьские сборки Viewpoint прошли офлайн-проверку: 78/78 классов `@Patch` (включая имитацию Rolling Hills) и доступ через рефлексию к 69 классам, 125 полям и 36 методам. [История изменений](CHANGELOG.md#русский)
+Обе декабрьские сборки Viewpoint прошли офлайн-проверку: 78/78 классов `@Patch` (включая имитацию Rolling Hills) и доступ через рефлексию к 69 классам, 127 полям и 36 методам. [История изменений](CHANGELOG.md#русский-115)
 
 По отчёту о старом патче сообщества `1.7.9`, для 3 шейдеров машин использовали прямую отрисовку и отдельный повторный проход. В остальных 4 точках сохранились косвенные вызовы MDI. Кузова в том тесте появились, но он не подтвердил их отрисовку через штатный MDI.
 
 ## Установка
 
 1. Подпишитесь на [Project Viewpoint](https://steamcommunity.com/sharedfiles/filedetails/?id=3809306528) и [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853). **Установите ZombieBuddy по инструкции на его странице. Одной подписки недостаточно.**
-2. Подпишитесь на ArcFrame в [Мастерской Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) или установите [ArcFrame-1.1.4-42.23.0.zip](https://github.com/xhthc/arcframe/releases/download/v1.1.4-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.4-42.23.0.zip). **Включайте только одну копию.** Перед переходом на версию из Мастерской уберите локальную копию.
+2. Подпишитесь на ArcFrame в [Мастерской Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3856928158) или установите [ArcFrame-1.1.5-42.23.0.zip](https://github.com/xhthc/arcframe/releases/download/v1.1.5-pz42.23.0-vp0.1.7.2/ArcFrame-1.1.5-42.23.0.zip). **Включайте только одну копию.** Перед переходом на версию из Мастерской уберите локальную копию.
 3. Сначала включите **ZombieBuddy**, затем **Project Viewpoint** и последним **ArcFrame**. Перезапустите игру, проверьте и подтвердите запросы ZombieBuddy и Viewpoint. Viewpoint может показать `Amber`, поскольку аддон обращается к Java-патчу ArcFrame.
 
 <details>
@@ -125,7 +137,7 @@ ArcFrame распознаёт обе сборки Viewpoint 0.1.7.2: от 15 и 
 Можно положить ZIP в корень репозитория и оттуда запустить [scripts/install.ps1](scripts/install.ps1):
 
 ```powershell
-powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.4-42.23.0.zip
+powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.5-42.23.0.zip
 ```
 
 Добавьте `-WhatIf`, чтобы посмотреть путь установки, или `-Sha256 <хеш>`, чтобы сверить ZIP со значением из `SHA256SUMS.txt`. Установщик не перезаписывает существующую копию.
@@ -134,11 +146,15 @@ powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.4-42.2
 
 ## Диагностика
 
+Если хеш `Viewpoint.jar` неизвестен, ArcFrame остаётся неактивным. В `console.txt` сразу появится одна строка `VIEWPOINT_UNSUPPORTED` с полным SHA-256 и версиями Viewpoint, PZ и ArcFrame. Если Viewpoint поддерживает кнопки, строку можно скопировать через **Diagnostics > Copy fingerprint** ещё до входа в 3D.
+
+На вкладке **Shaders** и в TXT видны предупреждения для выбранного пакета. `pattern mismatch` означает, что в коде нет нужного фрагмента. При `SHA mismatch` исходник отличается от проверенного файла. При `verification unavailable` ArcFrame не смог проверить исходник. После смены пакета старые предупреждения исчезают.
+
 **Делайте захват только при стабильной работе игры.** Если ПК завис, перезагрузился или пропал видеосигнал, пришлите только уже собранные файлы.
 
 В TXT отдельно показаны захваченный кадр, счётчики за сеанс и последняя 10-секундная сводка Viewpoint по GPU. На Alchemist у `Direct` и `Dedicated BO` свои счётчики: вызовы отрисовки, команды, загрузки и объём данных в байтах. При смене режима счётчики сохраняются.
 
-1. Откройте **Viewpoint > Settings > Advanced > Addons > ArcFrame > Diagnostics**. Проверьте строки `Other patches: None detected` и `Build SHA: 1.1.4 · 0963609b0ac1`.
+1. Откройте **Viewpoint > Settings > Advanced > Addons > ArcFrame > Diagnostics**. Проверьте строки `Other patches: None detected` и `Build SHA: 1.1.5 · 3f48684c309d`.
 2. Когда дефект виден в 3D, оставьте камеру на месте и не ставьте рендер на паузу. Подождите хотя бы 10 секунд. Один раз нажмите **Capture & export report**. Дождитесь `saved` в строке **Report**. Время проходов GPU берётся из последней сводки Viewpoint и может учитывать предыдущие кадры.
 3. ArcFrame сохраняет TXT в папку кэша игры. Если вы задали `-cachedir`, ищите отчёт там. Полный путь указан в строке **Report**. Приложите `viewpoint-arc-report-*.txt` и скриншот с того же ракурса к [сообщению об ошибке на GitHub](https://github.com/xhthc/arcframe/issues/new?template=bug_report.yml). Укажите видеокарту, драйвер, версии игры и модов, режим игры. Перед публикацией уберите личные данные.
 
@@ -173,7 +189,7 @@ powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.4-42.2
 
 **Other patches: WARNING** означает, что найден класс известного патча. Детектор не проверяет, сработал ли патч. Четырёхсекундное уведомление при входе в 3D можно отключить в **General**.
 
-**GPU > Enable full GPU telemetry** по умолчанию выключена. Windows PDH показывает расход выделенной видеопамяти, загрузку самого занятого движка GPU и пиковые значения отдельно для карты и игры. `N/A` означает, что показание недоступно. Экспорт использует данные из кэша.
+**Diagnostics > Enable full GPU telemetry** по умолчанию выключена. Windows PDH показывает расход выделенной видеопамяти, загрузку самого занятого движка GPU и пиковые значения отдельно для карты и игры. `N/A` означает, что показание недоступно. Экспорт использует данные из кэша.
 
 </details>
 
@@ -207,7 +223,8 @@ powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.4-42.2
 | v1.1.1 | Исправления тесселяции Iris, синхронизация настроек между потоками, сохранение настроек при сбросе Lua в сетевой игре, изоляция сбоев GL и согласованные данные в отчётах. |
 | v1.1.2 | Снижение нагрузки на поток рендера, проверка хуков в игре, диагностика Intel ICD и экспериментальные исправления для Alchemist. |
 | v1.1.3 | Время проходов GPU в TXT, смена режима отрисовки без перезапуска, шейдеры машин для Alchemist и исправление предупреждений FrameBetween. |
-| **v1.1.4 (текущая)** | Сборка Viewpoint от 20 декабря, обработка ошибок FrameStream, счётчики по режимам и настройка пропуска невидимых слоёв одежды. |
+| v1.1.4 | Сборка Viewpoint от 20 декабря, обработка ошибок FrameStream, счётчики по режимам и настройка пропуска невидимых слоёв одежды. |
+| **v1.1.5 (текущая)** | Вкладки по семействам GPU, отпечаток Viewpoint, предупреждения по пакетам шейдеров и 19 исправлений. |
 
 ### v1.2.x · Исследования
 
@@ -226,7 +243,7 @@ powershell -NoProfile -File .\scripts\install.ps1 -ZipPath .\ArcFrame-1.1.4-42.2
 
 - `Viewpoint_ArcB580_017.jar` содержит хуки ZombieBuddy, [исправления шейдеров](mod/src/viewpoint_arc017/ShaderFix.java), [проверки кэша поз](mod/src/viewpoint_arc017/BakedPoseCache.java), [синхронизацию FrameStream](mod/src/viewpoint_arc017/FrameStreamSync.java), [барьеры GL](mod/src/viewpoint_arc017/ArcBarriers.java), работу с Windows PDH и диагностику.
 - `ArcFixAddon.jar` содержит [панель настроек](mod/src_addon/arcfixaddon/ArcFixAddon.java). Viewpoint разрешает аддону использовать `viewpoint.api.*`, проверенные элементы JDK и только два класса основного JAR: `ArcBridge` и `ArcConfig`.
-- [Проверку совместимости](mod/src/viewpoint_arc017/ArcCompatibility.java) проходит и ранее проверенный JAR 0.1.7.1. Захват кадра в 1.1.4 поддерживает обе сборки 0.1.7.2: от 15 декабря (`5094c574ec90…`) и 20 декабря (`2acbefd11a76…`).
+- [Проверку совместимости](mod/src/viewpoint_arc017/ArcCompatibility.java) проходит и ранее проверенный JAR 0.1.7.1. Захват кадра в 1.1.5 поддерживает обе сборки 0.1.7.2: от 15 декабря (`5094c574ec90…`) и 20 декабря (`2acbefd11a76…`).
 
 Нужны JDK 25 с целевой версией Java 21 и Lua 5.1. В свежей копии репозитория задайте в трёх переменных PowerShell пути к вашим клиентским JAR и выполните команды:
 
@@ -238,7 +255,7 @@ powershell -NoProfile -File .\scripts\build.ps1 `
 lua tests/SettingsSyncSmoke.lua
 ```
 
-Сборка запускает [офлайн-тесты Java](tests/README.md), сканер Viewpoint и проверку внедрения хуков ZombieBuddy, затем создаёт `build/ArcFrame-1.1.4-42.23.0.zip`. Тест Lua запускается отдельно.
+Сборка запускает [офлайн-тесты Java](tests/README.md), сканер Viewpoint и проверку внедрения хуков ZombieBuddy, затем создаёт `build/ArcFrame-1.1.5-42.23.0.zip`. Тест Lua запускается отдельно.
 
 </details>
 
