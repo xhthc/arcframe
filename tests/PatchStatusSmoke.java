@@ -28,6 +28,8 @@ public final class PatchStatusSmoke {
             }
             if (fakePollMode == 2) throw new IllegalStateException("simulated transient polling error");
             if (fakePollMode == 3 && "ringSizeMiB".equals(key)) ArcBridge.setAlchemistIndirectMode("stock");
+            if (fakePollMode == 4 && "ringSizeMiB".equals(key)) ArcBridge.setGeneral(false, true, true, true);
+            if (fakePollMode == 5 && "debugScope".equals(key)) FAKE_SYS.loader.hub.visible = Map.of("intel-arc-fix", new FakeHost());
             return switch (key) {
                 case "enabled", "intelOnly", "corpseNpeFix", "frameStreamSync", "shadowBarriers",
                      "carLampBarriers", "skyCloudBarriers", "worldBarriers", "postBarriers",
@@ -74,11 +76,11 @@ public final class PatchStatusSmoke {
     }
 
     private static void testBuildSha() {
-        expect("1.1.4 \u00b7 5094c574ec90",
+        expect("1.1.5 \u00b7 5094c574ec90",
                 ArcBridge.buildSha(ArcDiagnostics.VERSION, "5094c574ec906308dfdad8fbba67c63ba7dbbb2364f1647093fa43772082c485"));
-        expect("1.1.4 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.UNKNOWN));
-        expect("1.1.4 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, null));
-        expect("1.1.4 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, "short"));
+        expect("1.1.5 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.UNKNOWN));
+        expect("1.1.5 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, null));
+        expect("1.1.5 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, "short"));
     }
 
     private static void testPollAddonSettingsCme() throws Exception {
@@ -226,6 +228,14 @@ public final class PatchStatusSmoke {
             nextPoll.setLong(null, 0L);
             ArcBridge.pollAddonSettings();
             expect("stock", ArcConfig.alchemistIndirectMode());
+            for (int race : List.of(4, 5)) {
+                fakePollMode = race;
+                ArcBridge.setGeneral(race == 4, true, false, true);
+                ArcConfig.ringSizeMiB = 128;
+                nextPoll.setLong(null, 0L);
+                ArcBridge.pollAddonSettings();
+                if (ArcConfig.enabled || ArcConfig.ringSizeMiB != 128) throw new AssertionError("obsolete settings poll: " + race);
+            }
         } finally {
             runtimeCurrent.set(null, prevStatus);
             lookupDone.setBoolean(null, prevDone);

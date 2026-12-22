@@ -43,9 +43,9 @@ public final class HookAbiSmoke {
             var scan = new viewpoint.addons.scan.Scanner(list, ClassSource.of(loader)).scan(Files.readAllBytes(jar));
             if (!scan.accepted()) throw new AssertionError(scan.refusals());
             for (var item : scan.findings()) if (item.grade() == viewpoint.addons.scan.Grade.RED ||
-                    !item.subject().matches("viewpoint_arc017\\.(ArcBridge\\.(statusLine|dumpNow|reportResult|setReportListener|gpuValue|labelIndirectModes|labelVehicleShader|setAlchemistIndirectMode|setAlchemistVehicleShader|bufferOwnership|vehicleSource|clothingSource|requestLayerSkip)|ArcConfig\\.setDisplay)\\(.*"))
+                    !item.subject().matches("viewpoint_arc017\\.(ArcBridge\\.(statusLine|dumpNow|reportResult|setReportListener|gpuValue|settingKey|setAlchemistIndirectMode|setAlchemistVehicleShader|bufferOwnership|vehicleSource|clothingSource|requestLayerSkip|viewpointFingerprint|copyViewpointFingerprint|shaderPack|shaderWarning)|ArcConfig\\.setDisplay)\\(.*"))
                 throw new AssertionError(item);
-            System.out.println("PASS: Viewpoint scanner accepted addon; reviewed bridge references=" + scan.findings().size());
+            System.out.println("PASS: Viewpoint scanner accepted addon; 0 RED; reviewed bridge references=" + scan.findings().size());
         }
         try (var zip = new java.util.zip.ZipFile(jar.toFile())) {
             for (var entry : Collections.list(zip.entries())) if (entry.getName().endsWith(".class")) {
@@ -230,6 +230,8 @@ public final class HookAbiSmoke {
         checkField(loader, classes, fields, "viewpoint.platform.ShaderPacks$Active", "pack", "viewpoint.platform.ShaderPack", false, false);
         checkField(loader, classes, fields, "viewpoint.platform.ShaderPacks$Active", "generation", "int", false, false);
         checkField(loader, classes, fields, "viewpoint.platform.ShaderPack", "id", "java.lang.String", false, false);
+        checkField(loader, classes, fields, "viewpoint.platform.ShaderPack", "name", "java.lang.String", false, false);
+        checkField(loader, classes, fields, "viewpoint.platform.ShaderPack", "version", "java.lang.String", false, false);
 
         // Capture / CascadeProbe / FrameSnapshot
         checkField(loader, classes, fields, "viewpoint.render.WorldRenderer", "frame", "viewpoint.render.FrameContext", true, false);
@@ -530,7 +532,8 @@ public final class HookAbiSmoke {
                                 empty = nullName = false;
                                 if (!owner.startsWith("viewpoint_arc017/")) return;
                                 wovenInMethod = true;
-                                if (method.equals("patchGlassWater") || method.equals("patchVehicle") || method.equals("patchLook")) {
+                                if (targetClass.endsWith(".Shaders") && desc.contains("ShaderPack;") && owner.endsWith("/ShaderFix")) order.add(method);
+                                if (method.equals("patchGlassWater") || method.equals("patchVehicle") || method.equals("patchLook") || method.equals("observeModel")) {
                                     if (!desc.equals("(Ljava/lang/String;Lviewpoint/platform/ShaderPack;[Z)Ljava/lang/String;"))
                                         throw new AssertionError("Unexpected Shaders.read overload: " + desc);
                                     observers.merge(method, 1, Integer::sum);
@@ -550,6 +553,10 @@ public final class HookAbiSmoke {
 
                             @Override
                             public void visitEnd() {
+                                if (targetClass.endsWith(".Shaders") && desc.contains("ShaderPack;")) {
+                                    if (Collections.frequency(order, "patchShader") != 1) throw new AssertionError(order);
+                                    System.out.println("Woven: Shaders.read(pack) order=" + order);
+                                }
                                 if (issue && !order.equals(List.of("event", "modelBatchesIssue", "event")))
                                     throw new AssertionError("Capture must wrap ModelBatches.issue: " + order);
                                 if (ahead && !order.equals(List.of("ensureProbed", "start")))
@@ -577,7 +584,7 @@ public final class HookAbiSmoke {
                 throw new AssertionError(observers);
             }
             if (targetClass.endsWith(".FrameStream") && puts.size() != 3) throw new AssertionError(puts);
-            if (targetClass.endsWith(".Shaders") && !observers.equals(Map.of("patchGlassWater", 1, "patchVehicle", 1, "patchLook", 1)))
+            if (targetClass.endsWith(".Shaders") && !observers.equals(Map.of("patchGlassWater", 1, "patchVehicle", 1, "patchLook", 1, "observeModel", 1)))
                 throw new AssertionError("Expected one pack-aware call per shader fix: " + observers);
 
             for (var methodEntry : methodMap.entrySet()) {
@@ -598,6 +605,7 @@ public final class HookAbiSmoke {
                 || !wovenMethodDescs.contains("viewpoint.platform.ProgramsAhead.begin(Ljava/util/List;)V"))
             throw new AssertionError("Missing model capture or shader worker hook");
         ReflectionCheckResult refl = verifyReflectionContracts(loader);
+        if (!refl.equals(new ReflectionCheckResult(69, 127, 36))) throw new AssertionError(refl);
         System.out.println("PASS: @Patch discovery=" + discovered.size() + ", woven=" + (activePatches + externalPatches) + "/" + discovered.size()
                 + ", verified Viewpoint/PZ patches=" + activePatches
                 + " across " + patches.size() + " target classes (" + checkedMethods + " method names, "

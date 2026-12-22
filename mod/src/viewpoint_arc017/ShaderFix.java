@@ -71,14 +71,23 @@ public final class ShaderFix {
             "mesh.vert guard", "upscale_inputs.frag", "tessellation control", "tessellation evaluation"};
     private static final String[] last = new String[TARGETS.length];
     private static final boolean[] warned = new boolean[TARGETS.length];
-    private record Source(int generation, String result) {}
-    private static volatile Source vehicleBody, vehicleGlass, look;
+    private static final String UNAVAILABLE = "verification unavailable";
+    private static final String NOT_SEEN = "not seen";
+    private static final String POSITION_GUARD = "isnan(gl_Position.x)";
+    private record Source(int generation, String result, String reason) {
+        String display() { return reason == null ? result : "SKIPPED: " + reason; }
+    }
+    private static final Source UNSEEN = new Source(-1, NOT_SEEN, null);
+    private static final java.util.Map<String, Source> sources = new java.util.HashMap<>();
+    private static volatile java.lang.reflect.Method packRead;
 
     private static synchronized void observed(int id, boolean enabled, boolean applied, boolean present) {
         last[id] = !enabled ? "DISABLED" : applied ? "APPLIED" : present ? "ALREADY PRESENT" : "PATTERN MISMATCH";
         if (enabled && !applied && !present && !warned[id]) {
             warned[id] = true;
-            ArcDiagnostics.IO.execute(() -> System.out.println("[ArcFrame] shader pattern mismatch (session): " + TARGETS[id]));
+            try {
+                ArcDiagnostics.IO.execute(() -> System.out.println("[ArcFrame] shader pattern mismatch (session): " + TARGETS[id]));
+            } catch (RuntimeException | LinkageError unavailable) { /* Diagnostics may already be shut down. */ }
         }
     }
 
@@ -96,6 +105,32 @@ public final class ShaderFix {
         if (states==null) { w.println("unavailable (snapshot failed)"); return; }
         w.println("Last source observation per target, session only; may predate pack switch. APPLIED verifies text replacement only.");
         for (int i=0;i<TARGETS.length;i++) w.println(TARGETS[i] + "=" + states[i]);
+    }
+
+    private static boolean skinAnchor(String text) {
+        return text.contains("void skin(int palette, out vec4 r0, out vec4 r1, out vec4 r2)") && text.contains(SKIN_OLD);
+    }
+
+    private static String positionAnchor(String text) {
+        if (text.contains("gl_Position = uViewProjection * world;")) return "gl_Position = uViewProjection * world;";
+        if (text.contains("gl_Position = uViewProjection * vec4(lifted, 1.0);")) return "gl_Position = uViewProjection * vec4(lifted, 1.0);";
+        if (text.contains("gl_Position = uViewProjection * vec4(vPos, 1.0);")) return "gl_Position = uViewProjection * vec4(vPos, 1.0);";
+        return null;
+    }
+
+    public static void observeModel(String source, Object pack) {
+        Object active = selected(pack);
+        if (active == null) return;
+        if (!ArcConfig.isEnabled() || !ArcConfig.modelSkinFix) publish(active, "model", "stock", null);
+        else if (source == null) publish(active, "model", "skipped", UNAVAILABLE);
+        else {
+            boolean skin = source.contains(SKIN_NEW), guard = source.contains(POSITION_GUARD);
+            boolean missingSkin = !skin && !skinAnchor(source);
+            boolean missingGuard = !guard && positionAnchor(source) == null;
+            String reason = missingSkin ? (missingGuard ? "skin and position guard" : "skin") : missingGuard ? "position guard" : null;
+            publish(active, "model", skin && guard ? "already present" : "pattern matched",
+                    reason == null ? null : reason + ", pattern mismatch");
+        }
     }
 
     public static String patchShader(String path, String source) {
@@ -119,8 +154,7 @@ public final class ShaderFix {
             }
         }
 
-        if (ArcConfig.modelSkinFix && "model.vert".equals(path) && out.contains("void skin(int palette, out vec4 r0, out vec4 r1, out vec4 r2)")
-                && out.contains("uPalettes[at]")) {
+        if (ArcConfig.modelSkinFix && "model.vert".equals(path) && skinAnchor(out)) {
             String fixed = out.replace(SKIN_OLD, SKIN_NEW);
             if (!fixed.equals(out)) {
                 out = fixed;
@@ -133,20 +167,10 @@ public final class ShaderFix {
         }
 
         int guard = switch (path) { case "model.vert" -> 2; case "shadow.vert" -> 3; case "mesh.vert" -> 4; case null, default -> -1; };
-        if (ArcConfig.modelSkinFix && guard >= 0 && !out.contains("isnan(gl_Position.x)")) {
-            String fixed = out;
-            if (fixed.contains("gl_Position = uViewProjection * world;")) {
-                fixed = fixed.replace("gl_Position = uViewProjection * world;",
-                        "gl_Position = uViewProjection * world;" + VERTEX_GUARD);
-            } else if (fixed.contains("gl_Position = uViewProjection * vec4(lifted, 1.0);")) {
-                fixed = fixed.replace("gl_Position = uViewProjection * vec4(lifted, 1.0);",
-                        "gl_Position = uViewProjection * vec4(lifted, 1.0);" + VERTEX_GUARD);
-            } else if (fixed.contains("gl_Position = uViewProjection * vec4(vPos, 1.0);")) {
-                fixed = fixed.replace("gl_Position = uViewProjection * vec4(vPos, 1.0);",
-                        "gl_Position = uViewProjection * vec4(vPos, 1.0);" + VERTEX_GUARD);
-            }
-            if (!fixed.equals(out)) {
-                out = fixed;
+        if (ArcConfig.modelSkinFix && guard >= 0 && !out.contains(POSITION_GUARD)) {
+            String anchor = positionAnchor(out);
+            if (anchor != null) {
+                out = out.replace(anchor, anchor + VERTEX_GUARD);
                 ArcDiagnostics.hit(ArcDiagnostics.P_SHADER_VERTEX_GUARD);
                 if (!loggedVertexGuard) {
                     loggedVertexGuard = true;
@@ -173,7 +197,7 @@ public final class ShaderFix {
             observed(0,ArcConfig.epipolarFix,epipolarChanged,source.contains("int sampleIndex"));
         if ("model.vert".equals(path))
             observed(1,ArcConfig.modelSkinFix,!source.contains(SKIN_NEW) && out.contains(SKIN_NEW),source.contains(SKIN_NEW));
-        if (guard>=0) observed(guard,ArcConfig.modelSkinFix,!source.contains(VERTEX_GUARD) && out.contains(VERTEX_GUARD),source.contains("isnan(gl_Position.x)"));
+        if (guard>=0) observed(guard,ArcConfig.modelSkinFix,!source.contains(VERTEX_GUARD) && out.contains(VERTEX_GUARD),source.contains(POSITION_GUARD));
         if ("upscale_inputs.frag".equals(path)) observed(5,ArcConfig.modelSkinFix,upscaleChanged,source.contains("isnan(fragDepth)"));
         return out;
     }
@@ -184,10 +208,13 @@ public final class ShaderFix {
         return ArcGpu.isProbed();
     }
 
-    public static String patchGlassWater(String source) {
-        if (ArcCompatibility.status() != ArcCompatibility.Status.CANDIDATE_42_23_0172 || !shaderGpuReady()) return source;
+    public static String patchGlassWater(String source, Object pack) {
+        if (!Capture.abi()) return source;
+        Object active = selected(pack);
+        if (!shaderGpuReady()) return source;
         if (!ArcConfig.alchemistGlassWaterActive()) {
             if (ArcGpu.isAlchemist() || ArcConfig.FORCE_ALCHEMIST) ArcDiagnostics.glassWaterStatus = "SKIPPED";
+            publish(active, "glass_water", "stock", null);
             return source;
         }
 
@@ -203,6 +230,10 @@ public final class ShaderFix {
             int at = text.indexOf(anchor);
             if (at < 0 || text.lastIndexOf(anchor) != at) {
                 ArcDiagnostics.glassWaterStatus = "SKIPPED";
+                boolean present = text.contains("uint raw = imageLoad(uLists,") && text.contains("int(clamp(cells, 0.0, 32.0))")
+                        && text.contains("atomicMin(glassCount, uint(glassTexels.length()))") && text.contains("if (ring < 0 || uint(total + region)");
+                if (present) publish(active, "glass_water", "already present", null);
+                else publish(active, "glass_water", "skipped", source == null ? UNAVAILABLE : "pattern mismatch");
                 return source;
             }
         }
@@ -220,6 +251,7 @@ public final class ShaderFix {
             .replace(trail, "  if (ring < 0 || uint(total + region) >= uint(taken.length())) return;\n" + trail + "\n"
               + "  if (at >= uint(drops.length()) || at >= uint(taken.length())) return;");
         ArcDiagnostics.glassWaterStatus = "APPLIED";
+        publish(active, "glass_water", "applied", null);
         return fixed;
     }
 
@@ -229,39 +261,91 @@ public final class ShaderFix {
     }
 
     // AheadPlan may also expand a different pack. Only attribute reads matching the selected pack.
-    private static int generation(Object pack) {
-        if (ArcCompatibility.status() != ArcCompatibility.Status.CANDIDATE_42_23_0172) return -1;
-        Object active = FrameFields.get("platform.ShaderPacks", "active");
-        if (pack != null && FrameFields.get(active, "pack") != pack) return -1;
-        return FrameFields.get(active, "generation") instanceof Integer n ? n : -1;
+    private static Object active() {
+        return Capture.abi() ? FrameFields.get("platform.ShaderPacks", "active") : null;
     }
 
-    private static String result(Source source, int generation) {
-        return source != null && source.generation == generation ? source.result : "not seen";
+    private static Object selected(Object pack) {
+        if (pack == null) return null;
+        Object active = active();
+        return FrameFields.get(active, "pack") == pack ? active : null;
     }
 
-    static String vehicleObserved() {
-        int generation = generation(null);
-        String body = result(vehicleBody, generation), glass = result(vehicleGlass, generation);
-        return (body.equals("not seen") && glass.equals("not seen") ? "not seen" : "body:" + body + ",glass:" + glass)
-                + (generation < 0 ? "" : " generation=" + generation);
+    // Active is immutable. Recheck its identity under the publication lock after all source work.
+    static void publish(Object active, String target, String result, String reason) {
+        if (active == null || !(FrameFields.get(active, "generation") instanceof Integer generation) || generation < 0) return;
+        synchronized (sources) {
+            if (active == active()) sources.put(target, new Source(generation, result, reason));
+        }
     }
 
-    static String lookObserved() {
-        int generation = generation(null);
-        return result(look, generation) + (generation < 0 ? "" : " generation=" + generation);
+    private static Source source(String target, int generation) {
+        Source source = sources.get(target);
+        return source != null && source.generation == generation ? source : UNSEEN;
+    }
+
+    record Verification(String pack, int generation, Source model, Source water, Source body, Source glass, Source look) {
+        String warning(String target) {
+            return switch (target) {
+                case "model" -> model.display();
+                case "glass_water" -> water.display();
+                case null, default -> NOT_SEEN;
+            };
+        }
+
+        String vehicle(String requested) {
+            String observed = body == UNSEEN && glass == UNSEEN ? NOT_SEEN : "body:" + body.result + ",glass:" + glass.result;
+            String reason = body.reason == null ? "" : "body: " + body.reason;
+            if (glass.reason != null) reason += (reason.isEmpty() ? "" : "; ") + "glass: " + glass.reason;
+            if (!reason.isEmpty()) return "SKIPPED: " + reason + " | " + requested + suffix();
+            return requested + " observed=" + observed + suffix();
+        }
+
+        String clothing(boolean requested) {
+            return (look.reason == null ? "" : look.display() + " | ") + "requested=" + requested + " observed=" + look.result + suffix();
+        }
+
+        private String suffix() { return generation < 0 ? "" : " generation=" + generation; }
+
+        void print(java.io.PrintWriter w) {
+            w.println("Selected pack: " + pack);
+            w.println("model.vert: " + model.display());
+            w.println("glass_water.comp: " + water.display());
+            w.println("vehicle_gbuffer.frag: " + body.display());
+            w.println("vehicle_glass.frag: " + glass.display());
+            w.println("lib/look.glsl: " + look.display());
+        }
+    }
+
+    static Verification verification(boolean report) {
+        Object active = active();
+        int g = FrameFields.get(active, "generation") instanceof Integer n ? n : -1;
+        String label = g < 0 ? "unavailable" : FrameFields.selectedPack(active, report);
+        synchronized (sources) {
+            return new Verification(label, g, source("model", g), source("glass_water", g), source("body", g), source("glass", g), source("look", g));
+        }
     }
 
     public static String patchLook(String source, Object pack) {
         if (source == null || ArcCompatibility.status() != ArcCompatibility.Status.CANDIDATE_42_23_0172) return source;
-        int generation = generation(pack);
-        String label = "stock";
+        Object active = selected(pack);
+        String label = "stock", reason = null;
         try {
             if (!ArcConfig.skipLayersAtBoot || !ArcConfig.isEnabled()) return source;
-            label = "skipped (source mismatch)";
+            label = "skipped";
             String apply = "    lookApply(c, layer, texel, lookFull(layer, uv, own, texel));";
-            if (!pinned(source, "08b4fadd981e86c4eb7c4dcd6f6c917212924f1f30d4754de785c457ab515757")
-                    || source.indexOf(apply) < 0 || source.indexOf(apply) != source.lastIndexOf(apply)) return source;
+            boolean verified = pinned(source, "08b4fadd981e86c4eb7c4dcd6f6c917212924f1f30d4754de785c457ab515757");
+            int at = source.indexOf(apply);
+            boolean ambiguous = at < 0 || at != source.lastIndexOf(apply);
+            if (!verified || ambiguous) {
+                if (at < 0 && source.contains("int times = lookTimes(layer, texel, bits.y);") && source.contains("if (times == 0) continue;")) {
+                    label = "already present";
+                } else {
+                    reason = verified ? "lib/look.glsl" : "lib/look.glsl SHA mismatch";
+                    if (ambiguous) reason += ": anchor missing/ambiguous";
+                }
+                return source;
+            }
             String text = source.replace("uint flags, vec2 uv, ivec2 texel)", "uint flags, vec2 uv, ivec2 texel, uint parts)")
                     .replace("texelFetch(uLookBits, texel, 0).x", "parts")
                     .replace("vec4 own, ivec2 texel)", "vec4 own, ivec2 texel, uint parts)")
@@ -276,10 +360,11 @@ public final class ShaderFix {
                             + "    for (int i = 0; i < times; i++) lookOver(c, full);");
             label = "early skip";
             return text;
-        } catch (NoSuchAlgorithmException | RuntimeException unavailable) {
+        } catch (NoSuchAlgorithmException | RuntimeException | LinkageError unavailable) {
+            reason = UNAVAILABLE;
             return source;
         } finally {
-            if (generation >= 0 && pack != null) look = new Source(generation, label);
+            publish(active, "look", label, reason);
         }
     }
 
@@ -288,20 +373,33 @@ public final class ShaderFix {
         if (source == null || (!glass && !"vehicle_gbuffer.frag".equals(path))) return source;
         String mode = ArcConfig.vehicleShader.mode();
         boolean full = mode.equals("full");
-        int generation = generation(pack);
-        String label = "stock";
+        Object active = selected(pack);
+        String label = "stock", reason = null;
         try {
             if (mode.equals("off") || (!glass && !full) || !ArcConfig.alchemistSupported()
                     || !shaderGpuReady() || !ArcConfig.alchemistActive()) return source;
-            label = "skipped (source mismatch)";
+            label = "skipped";
             if (!pinned(source, glass ? "b07b7f44d5213305e7759f05efcb66ed111354b3785e30dfbf1e42283a6e62d9"
-                                     : "7f32098574033731beb7ffd9eea6a12ab2f4fce447ea6f9529695f289b031b43")) return source;
+                                      : "7f32098574033731beb7ffd9eea6a12ab2f4fce447ea6f9529695f289b031b43")) {
+                if ((!full || source.contains("int arcGrid(vec3 m)")) && (!glass || source.startsWith("#version 330\nlayout(early_fragment_tests) in;\n")))
+                    label = "already present";
+                else reason = "fragment SHA mismatch";
+                return source;
+            }
             // Resolve the pack's own include. Inline only here: shadow, flow and Iris share the same library.
-            var read = FrameFields.type("platform.Shaders").getDeclaredMethod("read", String.class,
-                    FrameFields.type("platform.ShaderPack"), boolean[].class);
-            if (!read.trySetAccessible()) return source;
+            var read = packRead;
+            if (read == null) {
+                read = FrameFields.type("platform.Shaders").getDeclaredMethod("read", String.class,
+                        FrameFields.type("platform.ShaderPack"), boolean[].class);
+                if (!read.trySetAccessible()) { reason = UNAVAILABLE; return source; }
+                packRead = read;
+            }
             String lib = (String) read.invoke(null, "lib/vehicle.glsl", pack, fromPack);
-            if (!pinned(lib, "a17426eb6dc9dbb34c13a2a232a749f1e7e0b393b9ea26ee64ce3968d14b006b")) return source;
+            if (lib == null) { reason = UNAVAILABLE; return source; }
+            if (!pinned(lib, "a17426eb6dc9dbb34c13a2a232a749f1e7e0b393b9ea26ee64ce3968d14b006b")) {
+                reason = "lib/vehicle.glsl SHA mismatch";
+                return source;
+            }
             String out = full ? vehicleMaterial(source, lib, glass) : source;
             // Shaders.expand enables ARB_shader_image_load_store after #version. VehiclePass.glass masks depth writes.
             if (glass) {
@@ -312,12 +410,11 @@ public final class ShaderFix {
             label = mode;
             return out;
         } catch (ReflectiveOperationException | NoSuchAlgorithmException | RuntimeException | LinkageError unavailable) {
+            reason = UNAVAILABLE;
             return source;
         } finally {
-            if (generation >= 0 && pack != null) {
-                Source observation = new Source(generation, label);
-                if (glass) vehicleGlass = observation; else vehicleBody = observation;
-            }
+            if (reason != null) reason += glass ? (full ? " (material + Early-Z)" : " (Early-Z)") : " (material)";
+            publish(active, glass ? "glass" : "body", label, reason);
         }
     }
 

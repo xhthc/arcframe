@@ -18,6 +18,7 @@ public final class Capture {
     final boolean in3D;
     final long[] intervals = ArcDiagnostics.INTERVALS.copy();
     long[] hits;
+    private String[] sessionShaders;
     boolean hookSeen;
     private volatile String stage = "waiting";
     private long deadline;
@@ -100,6 +101,7 @@ public final class Capture {
             scene = null;
             // A timeout or basic report has no frozen frame and must not read render-owned data.
             hits = snapshot == null ? ArcDiagnostics.snapshotHits() : snapshot.totals;
+            sessionShaders = snapshot == null ? ShaderFix.snapshot() : snapshot.shaders;
             hookSeen = ArcBridge.hookSeen(hits);
             ArcDiagnostics.IO.execute(() -> ArcDiagnostics.writeReport(this, result, detail, snapshot));
         }
@@ -298,7 +300,7 @@ public final class Capture {
         w.println("window=WorldRenderer.begin..finish 3D=" + in3D + " scope=first surface pass, first vehicle batch/run, CPU intervals");
         FrameSnapshot.print(w, f, reason);
         FrameIntervals.report(w, intervals);
-        ShaderFix.report(w, f == null ? ShaderFix.snapshot() : f.shaders);
+        ShaderFix.report(w, sessionShaders);
         w.println("vehicleGlassEarlyZ=" + hits[ArcDiagnostics.P_SHADER_VEHICLE_GLASS_EARLY_Z]
                 + " vehicleMaterialOpt=" + hits[ArcDiagnostics.P_SHADER_VEHICLE_MATERIAL_OPT]);
     }

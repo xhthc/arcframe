@@ -99,6 +99,8 @@ public final class VehicleShaderFixSmoke {
 
     private static void fallback(Path home) throws Exception {
         String lib = stock(LIB);
+        var active = ShaderPacks.active();
+        var pack = active.pack;
         Path override = home.resolve(LIB);
         Files.createDirectories(override.getParent());
         Settings.dev = true;
@@ -108,8 +110,13 @@ public final class VehicleShaderFixSmoke {
                 Files.writeString(override, changed);
                 check(read(LIB).equals(changed), "override not resolved");
                 check(read(GLASS).equals(stock(GLASS)) && read(BODY).equals(stock(BODY)), "partial library patch");
+                check(ShaderFix.patchVehicle(BODY, stock(BODY), pack, new boolean[1]).equals(stock(BODY))
+                        && ArcBridge.vehicleSource().contains("body: lib/vehicle.glsl SHA mismatch"), ArcBridge.vehicleSource());
                 ArcBridge.setAlchemistVehicleShader("early_z");
                 check(read(GLASS).equals(stock(GLASS)), "early tests on unknown vehicle library");
+                ShaderFix.patchVehicle(GLASS, stock(GLASS), pack, new boolean[1]);
+                check(ArcBridge.vehicleSource().contains("glass: lib/vehicle.glsl SHA mismatch") && ArcBridge.vehicleSource().contains("Early-Z"), ArcBridge.vehicleSource());
+                check(ArcBridge.vehicleSource().length() <= 200 && ArcBridge.vehicleSource().contains("restart required"), "clipped: " + ArcBridge.vehicleSource());
                 ArcBridge.setAlchemistVehicleShader("full");
             }
         } finally {
@@ -118,12 +125,19 @@ public final class VehicleShaderFixSmoke {
         }
         for (String file : List.of(GLASS, BODY)) {
             String original = stock(file);
+            String changed = original + " ";
+            check(ShaderFix.patchVehicle(file, changed, pack, new boolean[1]) == changed
+                    && ArcBridge.vehicleSource().contains((file.equals(GLASS) ? "glass" : "body") + ": fragment SHA mismatch"), ArcBridge.vehicleSource());
+            check(ShaderFix.patchVehicle(file, original, pack, "invalid argument") == original
+                    && ArcBridge.vehicleSource().contains("verification unavailable"), ArcBridge.vehicleSource());
             for (String drift : List.of(original.replace("vehicle();", "custom();"), original + EARLY, original + original))
                 check(ShaderFix.patchVehicle(file, drift, null, new boolean[1]) == drift, "fragment drift");
             check(ShaderFix.patchVehicle("iris/" + file, original, null, new boolean[1]) == original, "path alias");
         }
         ArcConfig.enabled = false;
         inspect("off");
+        for (String file : List.of(BODY, GLASS)) ShaderFix.patchVehicle(file, "stock", pack, new boolean[1]);
+        check(!ArcBridge.vehicleSource().contains("SKIPPED"), ArcBridge.vehicleSource());
         ArcConfig.enabled = true;
     }
 
@@ -328,6 +342,12 @@ public final class VehicleShaderFixSmoke {
                 && ArcDiagnostics.count(ArcDiagnostics.P_SHADER_VEHICLE_MATERIAL_OPT) == 0, "B580 rewrites");
         ShaderPacks.useBuiltIn("default");
         expanded(home, "off");
+        check(!ArcBridge.vehicleSource().contains("SKIPPED"), "B580 warning");
+        var selected = ShaderPacks.active().pack;
+        Patch_ShadersReadPack.exit("custom/model.vert", selected, new boolean[1], "custom");
+        check(ArcBridge.shaderWarning("model").equals("not seen"), "model alias");
+        read.invoke(null, "model.vert", selected, new boolean[1]);
+        check(List.of("already present", "pattern matched").contains(ArcBridge.shaderWarning("model")), "woven model observer");
         gpu("A750");
         check(ArcGpu.isAlchemist(), "A750 identification");
         check(ArcConfig.vehicleShader.source().equals("default"), "default source");
@@ -354,6 +374,7 @@ public final class VehicleShaderFixSmoke {
         ArcBridge.setAlchemistVehicleShader("invalid");
         inspect("early_z");
         expanded(home, "early_z");
+        check(!ArcBridge.vehicleSource().contains("SKIPPED"), "successful reload");
         ArcBridge.setAlchemistVehicleShader("off");
         inspect("off");
         check(ArcDiagnostics.count(ArcDiagnostics.P_SHADER_VEHICLE_GLASS_EARLY_Z) == 4

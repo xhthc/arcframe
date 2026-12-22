@@ -21,48 +21,59 @@ public final class ArcConfig {
     static final int GRP_COMPUTE = 6;
     private static volatile int failedGroups;
 
-    public static volatile boolean enabled = true;
-    public static volatile boolean intelOnly = true;
-    public static volatile boolean suppressWarning = false;
-    public static volatile boolean corpseNpeFix = true;
-
-    public static volatile boolean frameStreamSync = true;
-    public static volatile boolean frameStreamPutBarrier = true;
-    static boolean alchemistPingPong = true;
+    public static volatile boolean enabled, intelOnly, suppressWarning, corpseNpeFix;
+    public static volatile boolean frameStreamSync, frameStreamPutBarrier;
+    static final boolean alchemistPingPong, alchemistGlassWaterGuard;
     static volatile Indirect indirect = new Indirect(parseIndirectMode(INDIRECT_OVERRIDE), INDIRECT_OVERRIDE == null ? "default" : "jvm");
-    static boolean alchemistGlassWaterGuard = true;
     record VehicleShader(String mode, String source) {}
-    static volatile VehicleShader vehicleShader = new VehicleShader("full", "default");
+    static volatile VehicleShader vehicleShader = new VehicleShader(ArcSetting.alchemistVehicleShader.fallback, "default");
     static final String vehicleAtBoot;
-    static boolean skipLayersAtBoot;
+    static final boolean skipLayersAtBoot;
     static volatile boolean skipLayersRequested;
-    public static volatile int ringSizeMiB = 256;
-    public static volatile boolean shadowBarriers = true;
-    public static volatile boolean carLampBarriers = true;
-    public static volatile boolean skyCloudBarriers = true;
-    public static volatile boolean worldBarriers = true;
-    public static volatile boolean postBarriers = true;
-    public static volatile boolean computeBarriers = true;
-    public static volatile boolean disableFrameBetween = true;
+    public static volatile int ringSizeMiB;
+    public static volatile boolean shadowBarriers, carLampBarriers, skyCloudBarriers;
+    public static volatile boolean worldBarriers, postBarriers, computeBarriers, disableFrameBetween;
     private static boolean safeAtBoot;
     private static volatile boolean frameBetweenBlocked;
 
-    public static volatile boolean epipolarFix = true;
-    public static volatile boolean tessellationFix = true;
-    public static volatile boolean modelSkinFix = true;
-
-    public static volatile boolean debugLog = false;
-    static boolean showStatusToast;
-    public static volatile String debugScope = "all";
-    public static volatile int debugIntervalSec = 15;
+    public static volatile boolean epipolarFix, tessellationFix, modelSkinFix;
+    public static volatile boolean debugLog;
+    static volatile boolean showStatusToast;
+    public static volatile String debugScope;
+    public static volatile int debugIntervalSec;
 
     static {
-        loadEarlyFromViewpointLive();
+        Properties p = loadEarlyFromViewpointLive();
+        enabled = ArcSetting.enabled.toggle(p);
+        intelOnly = ArcSetting.intelOnly.toggle(p);
+        suppressWarning = ArcSetting.suppressWarning.toggle(p);
+        corpseNpeFix = ArcSetting.corpseNpeFix.toggle(p);
+        frameStreamSync = ArcSetting.frameStreamSync.toggle(p);
+        frameStreamPutBarrier = ArcSetting.frameStreamPutBarrier.toggle(p);
+        String savedMode = ArcSetting.alchemistIndirectMode.saved(p);
+        if (INDIRECT_OVERRIDE == null && savedMode != null) indirect = new Indirect(parseIndirectMode(savedMode), "ui");
+        loadVehicleShader(ArcSetting.alchemistVehicleShader.saved(p), "ui");
         loadVehicleShader(System.getProperty("arcframe.alchemistVehicleShader"), "jvm");
         vehicleAtBoot = vehicleShader.mode;
+        skipLayersAtBoot = ArcSetting.skipInvisibleLayers.toggle(p);
         skipLayersRequested = skipLayersAtBoot;
-        alchemistPingPong = bool(System.getProperties(), "arcframe.alchemistPingPong", alchemistPingPong);
-        alchemistGlassWaterGuard = bool(System.getProperties(), "arcframe.alchemistGlassWater", alchemistGlassWaterGuard);
+        alchemistPingPong = toggle(System.getProperty("arcframe.alchemistPingPong"), ArcSetting.alchemistPingPong.toggle(p));
+        alchemistGlassWaterGuard = toggle(System.getProperty("arcframe.alchemistGlassWater"), ArcSetting.alchemistGlassWaterGuard.toggle(p));
+        ringSizeMiB = clampInt(p, ArcSetting.ringSizeMiB, 64, 512);
+        shadowBarriers = ArcSetting.shadowBarriers.toggle(p);
+        carLampBarriers = ArcSetting.carLampBarriers.toggle(p);
+        skyCloudBarriers = ArcSetting.skyCloudBarriers.toggle(p);
+        worldBarriers = ArcSetting.worldBarriers.toggle(p);
+        postBarriers = ArcSetting.postBarriers.toggle(p);
+        computeBarriers = ArcSetting.computeBarriers.toggle(p);
+        disableFrameBetween = ArcSetting.disableFrameBetween.toggle(p);
+        safeAtBoot = ArcSetting.arcSafe.toggle(p);
+        epipolarFix = ArcSetting.epipolarFix.toggle(p);
+        tessellationFix = ArcSetting.tessellationFix.toggle(p);
+        modelSkinFix = ArcSetting.modelSkinFix.toggle(p);
+        debugLog = ArcSetting.debugLog.toggle(p);
+        debugScope = scope(ArcSetting.debugScope.saved(p));
+        debugIntervalSec = clampInt(p, ArcSetting.debugIntervalSec, 5, 60);
         setPutBarrier(frameStreamPutBarrier);
         refreshFrameBetweenBlocked();
     }
@@ -132,7 +143,7 @@ public final class ArcConfig {
         return switch (raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT)) {
             case "dedicated_bo" -> "dedicated_bo";
             case "stock" -> "stock";
-            default -> "direct";
+            default -> ArcSetting.alchemistIndirectMode.fallback;
         };
     }
 
@@ -218,65 +229,48 @@ public final class ArcConfig {
      * Reads saved addon.intel_arc_fix.* keys from viewpoint-live.properties on JVM boot
      * so early shader/startup patches respect user preferences before Lua initializes.
      */
-    private static void loadEarlyFromViewpointLive() {
+    private static Properties loadEarlyFromViewpointLive() {
+        Properties p = new Properties();
         try {
             File f = new File(cacheDir(), "viewpoint-live.properties");
-            if (!f.isFile()) {
-                return;
-            }
-            Properties p = new Properties();
+            if (!f.isFile()) return p;
             try (FileInputStream in = new FileInputStream(f)) {
                 p.load(in);
             }
-            String pref = "addon.intel_arc_fix.";
-            enabled = bool(p, pref + "enabled", true);
-            intelOnly = bool(p, pref + "intelOnly", true);
-            suppressWarning = bool(p, pref + "suppressWarning", false);
-            corpseNpeFix = bool(p, pref + "corpseNpeFix", true);
-            frameStreamSync = bool(p, pref + "frameStreamSync", true);
-            frameStreamPutBarrier = !"false".equalsIgnoreCase(p.getProperty(pref + "frameStreamPutBarrier", "").trim());
-            alchemistPingPong = bool(p, pref + "alchemistPingPong", true);
-            String savedMode = p.getProperty(pref + "alchemistIndirectMode");
-            if (INDIRECT_OVERRIDE == null && savedMode != null) indirect = new Indirect(parseIndirectMode(savedMode), "ui");
-            alchemistGlassWaterGuard = bool(p, pref + "alchemistGlassWaterGuard", true);
-            loadVehicleShader(p.getProperty(pref + "alchemistVehicleShader"), "ui");
-            skipLayersAtBoot = bool(p, pref + "skipInvisibleLayers", false);
-            ringSizeMiB = clampInt(p, pref + "ringSizeMiB", 256, 64, 512);
-            shadowBarriers = bool(p, pref + "shadowBarriers", true);
-            carLampBarriers = bool(p, pref + "carLampBarriers", true);
-            skyCloudBarriers = bool(p, pref + "skyCloudBarriers", true);
-            worldBarriers = bool(p, pref + "worldBarriers", true);
-            postBarriers = bool(p, pref + "postBarriers", true);
-            computeBarriers = bool(p, pref + "computeBarriers", true);
-            disableFrameBetween = bool(p, pref + "disableFrameBetween", true);
-            safeAtBoot = bool(p, pref + "arcSafe", false);
-            epipolarFix = bool(p, pref + "epipolarFix", true);
-            tessellationFix = bool(p, pref + "tessellationFix", true);
-            modelSkinFix = bool(p, pref + "modelSkinFix", true);
-            debugLog = bool(p, pref + "debugLog", false);
-            String scope = p.getProperty(pref + "debugScope");
-            if (scope != null && !scope.isBlank()) {
-                debugScope = scope.trim();
-            }
-            debugIntervalSec = clampInt(p, pref + "debugIntervalSec", 15, 5, 60);
-        } catch (Throwable ignored) {
-            // Fall back to safe defaults
+        } catch (Exception | LinkageError unavailable) {
+            p.clear();
         }
+        return p;
     }
 
-    private static boolean bool(Properties p, String k, boolean def) {
-        String v = p.getProperty(k);
-        return v == null ? def : Boolean.parseBoolean(v.trim());
+    static boolean toggle(String raw, boolean fallback) {
+        if (raw == null) return fallback;
+        String s = raw.trim();
+        if ("true".equalsIgnoreCase(s)) return true;
+        if ("false".equalsIgnoreCase(s)) return false;
+        return fallback;
     }
 
-    private static int clampInt(Properties p, String k, int def, int min, int max) {
-        String v = p.getProperty(k);
+    static String scope(String raw) {
+        String scope = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        return switch (scope) {
+            case "framestream", "shadows", "lamps", "sky", "world", "post", "compute", "shaders", "corpse" -> scope;
+            default -> ArcSetting.debugScope.fallback;
+        };
+    }
+
+    static int bounded(double value, int fallback, int min, int max) {
+        return Double.isFinite(value) ? Math.clamp(Math.round(value), min, max) : fallback;
+    }
+
+    private static int clampInt(Properties p, ArcSetting key, int min, int max) {
+        int def = Integer.parseInt(key.fallback);
+        String v = key.saved(p);
         if (v == null) {
             return def;
         }
         try {
-            int n = (int) Math.round(Double.parseDouble(v.trim()));
-            return Math.max(min, Math.min(max, n));
+            return bounded(Double.parseDouble(v.trim()), def, min, max);
         } catch (NumberFormatException e) {
             return def;
         }

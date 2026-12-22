@@ -9,6 +9,7 @@ final class ShaderPacks {
     final ShaderPacks pack = this;
     int generation = 3;
     String id = "default";
+    String name = "Default", version = "1.0";
 }
 final class GlProgram { static final ShaderPacks pack = ShaderPacks.drawn; }
 final class LiveSettings { static Graphics find(String name) { return Graphics.FRAME_GENERATION; } }

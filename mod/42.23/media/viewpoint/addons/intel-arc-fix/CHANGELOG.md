@@ -1,3 +1,15 @@
+## ArcFrame 1.1.5 (local candidate)
+
+- General shows the detected GPU and shared settings. Alchemist and Battlemage have separate tabs. All 28 saved keys carry over.
+- Shaders explains skipped changes for the selected pack. Diagnostics shows GPU readings and lets you copy the fingerprint of an unsupported Viewpoint build.
+- Fixed FrameStream reservations during live changes, GL cleanup after errors and stale readings in TXT reports.
+
+### Русский (1.1.5)
+
+- На вкладке General видны видеокарта и общие настройки. У Alchemist и Battlemage отдельные вкладки. Сохранены все 28 ключей.
+- На вкладке Shaders указаны причины пропуска правок для выбранного пакета. В Diagnostics можно посмотреть показания GPU и скопировать отпечаток неизвестной сборки Viewpoint.
+- Исправлены ошибки резервирования памяти FrameStream при смене настроек, восстановления привязок GL и записи устаревших показаний в TXT.
+
 ## ArcFrame 1.1.4
 
 - Supports the December 15 and 20 builds of Viewpoint 0.1.7.2.

@@ -5,6 +5,7 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.Properties;
 import javax.tools.ToolProvider;
 
 public final class CompatibilitySmoke {
@@ -18,6 +19,8 @@ public final class CompatibilitySmoke {
     public static void main(String[] args) throws Exception {
         expect(ArcCompatibility.Status.BASELINE_42_22, 42, 22, 0, null);
         expect(ArcCompatibility.Status.BASELINE_42_22, 42, 22, 2, null);
+        expect(ArcCompatibility.Status.VIEWPOINT_MISSING, 42, 23, 0, ArcBuildInfo.MISSING);
+        expect(ArcCompatibility.Status.VIEWPOINT_UNAVAILABLE, 42, 23, 0, ArcBuildInfo.UNKNOWN);
         expect(ArcCompatibility.Status.CANDIDATE_42_23, 42, 23, 0, VIEWPOINT_0171);
         String december20 = "2acbefd11a7676c28efa661d440967c75ae992156b6ea52b2b35b38597f7f4bc";
         expect(ArcCompatibility.Status.CANDIDATE_42_23_0172, 42, 23, 0, december20);
@@ -38,7 +41,22 @@ public final class CompatibilitySmoke {
         expect(ArcCompatibility.Status.GAME_UNSUPPORTED, 43, 0, 0, VIEWPOINT_0171);
         System.out.println("PASS: baseline 42.22, pinned 42.23.0, fail-closed unknown builds");
         cacheDir();
+        bounds();
         tessellation();
+    }
+
+    private static void bounds() {
+        for (double n : new double[]{4294967296d, -4294967297d, Double.NaN, Double.POSITIVE_INFINITY}) {
+            ArcConfig.ringSizeMiB = 256;
+            ArcConfig.debugIntervalSec = 15;
+            ArcBridge.setBarriers(true, n, true, true, true, true, true);
+            ArcBridge.setDiagnostics(false, "all", n, false);
+            int ring = !Double.isFinite(n) ? 256 : n > 0 ? 512 : 64;
+            int seconds = !Double.isFinite(n) ? 15 : n > 0 ? 60 : 5;
+            if (ArcConfig.ringSizeMiB != ring || ArcConfig.debugIntervalSec != seconds)
+                throw new AssertionError(n + " -> " + ArcConfig.ringSizeMiB + ", " + ArcConfig.debugIntervalSec);
+        }
+        System.out.println("PASS: SettingsSync finite bounds and retention on invalid numbers");
     }
 
     private static void cacheDir() throws Exception {
@@ -51,7 +69,9 @@ public final class CompatibilitySmoke {
             String file = "viewpoint-live.properties", key = "addon.intel_arc_fix.ringSizeMiB=";
             Files.writeString(fallback.resolve(file), key + "128\naddon.intel_arc_fix.alchemistPingPong=false"
                     + "\naddon.intel_arc_fix.alchemistGlassWaterGuard=false");
-            Files.writeString(custom.resolve(file), key + "384\naddon.intel_arc_fix.frameStreamPutBarrier=false");
+            Files.writeString(custom.resolve(file), key + "384\naddon.intel_arc_fix.frameStreamPutBarrier=false"
+                    + "\naddon.intel_arc_fix.debugIntervalSec=4294967296\naddon.intel_arc_fix.enabled=broken"
+                    + "\naddon.intel_arc_fix.debugScope=private/path");
             if (ArcConfig.ringSizeMiB != 128) throw new AssertionError("missing game class fallback");
             if (ArcConfig.alchemistPingPong || ArcConfig.alchemistGlassWaterGuard) throw new AssertionError("saved Alchemist settings");
 
@@ -76,6 +96,10 @@ public final class CompatibilitySmoke {
                     if (ring != (ready ? 384 : 128)) throw new AssertionError("cache ready=" + ready + ", ring=" + ring);
                     boolean put = loader.loadClass("viewpoint_arc017.ArcConfig").getField("frameStreamPutBarrier").getBoolean(null);
                     if (put == ready) throw new AssertionError("saved put barrier, cache ready=" + ready);
+                    Class<?> config = loader.loadClass("viewpoint_arc017.ArcConfig");
+                    if (config.getField("debugIntervalSec").getInt(null) != (ready ? 60 : 15)
+                            || !config.getField("enabled").getBoolean(null) || !config.getField("debugScope").get(null).equals("all"))
+                        throw new AssertionError("invalid saved settings or overflow");
                     var bridge = loader.loadClass("viewpoint_arc017.ArcBridge");
                     bridge.getMethod("dumpNow").invoke(null);
                     var io = loader.loadClass("viewpoint_arc017.ArcDiagnostics").getDeclaredField("IO");
@@ -89,13 +113,44 @@ public final class CompatibilitySmoke {
                     }
                 }
             }
+            // These are the persisted 1.1.4 names. Display options are owned by HostSettings (PanelSmoke).
+            var off = java.util.List.of("enabled", "intelOnly", "corpseNpeFix", "frameStreamSync", "frameStreamPutBarrier",
+                    "shadowBarriers", "carLampBarriers", "skyCloudBarriers", "worldBarriers", "postBarriers", "computeBarriers",
+                    "disableFrameBetween", "epipolarFix", "tessellationFix", "modelSkinFix", "alchemistPingPong", "alchemistGlassWaterGuard");
+            var legacy = new Properties();
+            String prefix = "addon.intel_arc_fix.";
+            for (String name : off) legacy.setProperty(prefix + name, "false");
+            for (String name : java.util.List.of("suppressWarning", "arcSafe", "debugLog", "skipInvisibleLayers")) legacy.setProperty(prefix + name, "true");
+            legacy.setProperty(prefix + "alchemistIndirectMode", "dedicated_bo");
+            legacy.setProperty(prefix + "alchemistVehicleShader", "early_z");
+            legacy.setProperty(prefix + "debugScope", "world");
+            legacy.setProperty(prefix + "debugIntervalSec", "55");
+            legacy.setProperty(prefix + "ringSizeMiB", "448");
+            try (var out = Files.newOutputStream(fallback.resolve(file))) { legacy.store(out, "upgrade"); }
+            try (var loader = new URLClassLoader(urls, ClassLoader.getPlatformClassLoader())) {
+                Class<?> config = loader.loadClass("viewpoint_arc017.ArcConfig");
+                for (String name : off) verifySaved(config, name, false);
+                for (String name : java.util.List.of("suppressWarning", "safeAtBoot", "debugLog", "skipLayersAtBoot")) verifySaved(config, name, true);
+                verifySaved(config, "vehicleAtBoot", "early_z");
+                verifySaved(config, "debugScope", "world");
+                verifySaved(config, "debugIntervalSec", 55);
+                verifySaved(config, "ringSizeMiB", 448);
+                if (!config.getMethod("alchemistIndirectMode").invoke(null).equals("dedicated_bo") || legacy.size() != 26)
+                    throw new AssertionError("legacy profile");
+            }
         } finally {
             System.setProperty("user.home", home);
             try (var paths = Files.walk(tmp)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
             }
         }
-        System.out.println("PASS: custom cache directory, early init and missing game fallback");
+        System.out.println("PASS: custom cache directory, early init, missing game fallback and 26 saved boot keys");
+    }
+
+    private static void verifySaved(Class<?> config, String name, Object expected) throws Exception {
+        var field = config.getDeclaredField(name);
+        field.setAccessible(true);
+        if (!expected.equals(field.get(null))) throw new AssertionError("lost saved value for " + name);
     }
 
     private static void tessellation() throws Exception {

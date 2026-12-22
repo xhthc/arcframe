@@ -29,6 +29,7 @@ public final class ArcBridge {
     private static volatile boolean addonLinked;
     private static volatile long nextAddonPollNs;
     private static volatile int addonPollFailures;
+    private static volatile long settingsRevision;
     private static volatile long hitsBeforeView;
 
     private ArcBridge() {}
@@ -52,6 +53,7 @@ public final class ArcBridge {
             return;
         }
         try {
+            long revision = settingsRevision;
             Object host = resolveVisibleHost();
             if (host == null) {
                 addonLinked = false;
@@ -90,21 +92,26 @@ public final class ArcBridge {
             double debugIntervalSec = asDouble(value.invokeExact(host, "debugIntervalSec"), ArcConfig.debugIntervalSec);
             boolean dumpReport = asBool(value.invokeExact(host, "dumpReport"), lastDumpFlag);
 
+            // Lua may have committed a newer group, or the host may have been replaced during a reset.
+            if (host != resolveVisibleHost()) { addonLinked = false; return; }
+            synchronized (ArcBridge.class) {
+                if (revision != settingsRevision) return;
+                setGeneral(enabled, intelOnly, suppressWarning, corpseNpeFix);
+                setBarriers(frameStreamSync, ringSizeMiB, shadowBarriers, carLampBarriers,
+                        skyCloudBarriers, worldBarriers, postBarriers);
+                ArcConfig.setPutBarrier(putBarrier);
+                if (indirect instanceof String mode && !beforePoll.mode.equals(mode)) ArcConfig.setIndirectMode(mode, beforePoll);
+                setComputeBarriers(computeBarriers);
+                setDisableFrameBetween(disableFrameBetween);
+                setShaders(epipolarFix, tessellationFix, modelSkinFix);
+                if (vehicle instanceof String mode && !beforeShader.mode().equals(mode)) ArcConfig.setVehicleShader(mode, beforeShader);
+                setDiagnostics(debugLog, debugScope, debugIntervalSec, dumpReport);
+            }
             addonPollFailures = 0;
             if (!addonLinked) {
                 addonLinked = true;
                 System.out.println("[Viewpoint ArcB580] Linked to Viewpoint AddonSystem via SettingsHub.visible (live MP+SP sync active)");
             }
-            setGeneral(enabled, intelOnly, suppressWarning, corpseNpeFix);
-            setBarriers(frameStreamSync, ringSizeMiB, shadowBarriers, carLampBarriers,
-                    skyCloudBarriers, worldBarriers, postBarriers);
-            ArcConfig.setPutBarrier(putBarrier);
-            if (indirect instanceof String mode && !beforePoll.mode.equals(mode)) ArcConfig.setIndirectMode(mode, beforePoll);
-            setComputeBarriers(computeBarriers);
-            setDisableFrameBetween(disableFrameBetween);
-            setShaders(epipolarFix, tessellationFix, modelSkinFix);
-            if (vehicle instanceof String mode && !beforeShader.mode().equals(mode)) ArcConfig.setVehicleShader(mode, beforeShader);
-            setDiagnostics(debugLog, debugScope, debugIntervalSec, dumpReport);
         } catch (Throwable t) {
             addonLinked = false;
             if (isConcurrentModification(t)) {
@@ -187,7 +194,7 @@ public final class ArcBridge {
 
     private static boolean asBool(Object v, boolean fallback) {
         if (v instanceof Boolean b) return b;
-        if (v instanceof String s) return Boolean.parseBoolean(s.trim());
+        if (v instanceof String s) return ArcConfig.toggle(s, fallback);
         return fallback;
     }
 
@@ -207,7 +214,8 @@ public final class ArcBridge {
         return addonLinked;
     }
 
-    public static void setGeneral(boolean enabled, boolean intelOnly, boolean suppressWarning, boolean corpseNpeFix) {
+    public static synchronized void setGeneral(boolean enabled, boolean intelOnly, boolean suppressWarning, boolean corpseNpeFix) {
+        settingsRevision++;
         ArcConfig.enabled = enabled;
         ArcConfig.intelOnly = intelOnly;
         ArcConfig.suppressWarning = suppressWarning;
@@ -215,11 +223,12 @@ public final class ArcBridge {
         ArcConfig.refreshFrameBetweenBlocked();
     }
 
-    public static void setBarriers(boolean frameStreamSync, double ringSizeMiB,
+    public static synchronized void setBarriers(boolean frameStreamSync, double ringSizeMiB,
             boolean shadowBarriers, boolean carLampBarriers, boolean skyCloudBarriers,
             boolean worldBarriers, boolean postBarriers) {
+        settingsRevision++;
         ArcConfig.frameStreamSync = frameStreamSync;
-        ArcConfig.ringSizeMiB = Math.max(64, Math.min(512, (int) Math.round(ringSizeMiB)));
+        ArcConfig.ringSizeMiB = ArcConfig.bounded(ringSizeMiB, ArcConfig.ringSizeMiB, 64, 512);
         ArcConfig.shadowBarriers = shadowBarriers;
         ArcConfig.carLampBarriers = carLampBarriers;
         ArcConfig.skyCloudBarriers = skyCloudBarriers;
@@ -227,18 +236,23 @@ public final class ArcBridge {
         ArcConfig.postBarriers = postBarriers;
     }
 
-    public static void labelIndirectModes() {
-        if (ArcCompatibility.status() == ArcCompatibility.Status.CANDIDATE_42_23_0172
-                && FrameFields.liveSetting("addon.intel_arc_fix.alchemistIndirectMode") instanceof viewpoint.platform.LiveSettings.Choice choice)
-            choice.shownAs(new String[]{"Direct", "Dedicated BO", "Stock"});
-    }
-
-    public static void labelVehicleShader() {
-        if (ArcCompatibility.status() == ArcCompatibility.Status.CANDIDATE_42_23_0172
-                && FrameFields.liveSetting("addon.intel_arc_fix.alchemistVehicleShader") instanceof viewpoint.platform.LiveSettings.Choice choice) {
-            choice.shownAs(new String[]{"Full", "Early-Z", "Off"});
-            choice.describe("Full optimizes body and glass. Early-Z only changes glass depth testing. Restart required after changes. JVM override takes priority.");
+    // The add-on constant pool admits String but not String[]. Called only during page registration.
+    public static String settingKey(String section, int index) {
+        for (var key : ArcSetting.values()) {
+            if (!key.section.equals(section) || index-- != 0) continue;
+            if (!Capture.abi()) return key.name();
+            try {
+                if (FrameFields.liveSetting("addon.intel_arc_fix." + key.name()) instanceof viewpoint.platform.LiveSettings.Setting setting) {
+                    setting.describe(key.tooltip());
+                    if (setting instanceof viewpoint.platform.LiveSettings.Choice choice) {
+                        if (key == ArcSetting.alchemistIndirectMode) choice.shownAs(new String[]{"Direct", "Dedicated BO", "Stock"});
+                        if (key == ArcSetting.alchemistVehicleShader) choice.shownAs(new String[]{"Full", "Early-Z", "Off"});
+                    }
+                }
+            } catch (RuntimeException | LinkageError unavailable) { /* Keep the schema label. */ }
+            return key.name();
         }
+        return null;
     }
 
     public static void setAlchemistVehicleShader(String mode) {
@@ -247,15 +261,23 @@ public final class ArcBridge {
 
     public static void requestLayerSkip(boolean enabled) { ArcConfig.skipLayersRequested = enabled; }
 
-    public static String vehicleSource() {
+    public static String shaderPack() { return ShaderFix.verification(false).pack(); }
+
+    public static String shaderWarning(String target) { return ShaderFix.verification(false).warning(target); }
+
+    public static String vehicleSource() { return vehicleSource(ShaderFix.verification(false)); }
+
+    static String vehicleSource(ShaderFix.Verification checks) {
         var shader = ArcConfig.vehicleShader;
-        return "requested=" + shader.mode() + " source=" + shader.source() + " observed=" + ShaderFix.vehicleObserved()
+        return checks.vehicle("requested=" + shader.mode() + " source=" + shader.source())
                 + (shader.mode().equals(ArcConfig.vehicleAtBoot) ? "" : " (restart required)");
     }
 
-    public static String clothingSource() {
+    public static String clothingSource() { return clothingSource(ShaderFix.verification(false)); }
+
+    static String clothingSource(ShaderFix.Verification checks) {
         boolean requested = ArcConfig.skipLayersRequested;
-        return "requested=" + requested + " observed=" + ShaderFix.lookObserved()
+        return checks.clothing(requested)
                 + (requested == ArcConfig.skipLayersAtBoot ? "" : " (restart required)");
     }
 
@@ -268,31 +290,34 @@ public final class ArcBridge {
         ArcConfig.setIndirectMode(mode, null);
     }
 
-    public static void setComputeBarriers(boolean computeBarriers) {
+    public static synchronized void setComputeBarriers(boolean computeBarriers) {
+        settingsRevision++;
         ArcConfig.computeBarriers = computeBarriers;
     }
 
-    public static void setDisableFrameBetween(boolean disable) {
+    public static synchronized void setDisableFrameBetween(boolean disable) {
+        settingsRevision++;
         ArcConfig.disableFrameBetween = disable;
         ArcConfig.refreshFrameBetweenBlocked();
     }
 
-    public static void setShaders(boolean epipolarFix, boolean tessellationFix, boolean modelSkinFix) {
+    public static synchronized void setShaders(boolean epipolarFix, boolean tessellationFix, boolean modelSkinFix) {
+        settingsRevision++;
         ArcConfig.epipolarFix = epipolarFix;
         ArcConfig.tessellationFix = tessellationFix;
         ArcConfig.modelSkinFix = modelSkinFix;
     }
 
     public static void setDiagnostics(boolean debugLog, String debugScope, double debugIntervalSec, boolean dumpReport) {
-        String scope = (debugScope != null && !debugScope.isBlank()) ? debugScope.trim() : "all";
-        int interval = Math.max(5, Math.min(60, (int) Math.round(debugIntervalSec)));
+        String scope = ArcConfig.scope(debugScope);
         boolean log, dump;
         synchronized (ArcBridge.class) {
+            settingsRevision++;
             log = diagnosticsInitialized && debugLog && (!ArcConfig.debugLog || !scope.equals(ArcConfig.debugScope));
             dump = diagnosticsInitialized && !panelHandlesReports && dumpReport && !lastDumpFlag;
             ArcConfig.debugLog = debugLog;
             ArcConfig.debugScope = scope;
-            ArcConfig.debugIntervalSec = interval;
+            ArcConfig.debugIntervalSec = ArcConfig.bounded(debugIntervalSec, ArcConfig.debugIntervalSec, 5, 60);
             diagnosticsInitialized = true;
             lastDumpFlag = dumpReport;
         }
@@ -310,6 +335,28 @@ public final class ArcBridge {
     }
 
     public static String reportResult() { return Capture.status; }
+
+    private static volatile String copyStatus = "";
+
+    public static String viewpointFingerprint() {
+        return switch (ArcCompatibility.status()) {
+            case VIEWPOINT_MISSING -> "Waiting for Viewpoint";
+            case VIEWPOINT_UNSUPPORTED -> ArcBuildInfo.fingerprint;
+            default -> null;
+        };
+    }
+
+    public static void copyViewpointFingerprint() {
+        if (ArcCompatibility.status() != ArcCompatibility.Status.VIEWPOINT_UNSUPPORTED) return;
+        String line = ArcBuildInfo.fingerprint;
+        if (line == null) return;
+        try {
+            zombie.core.Clipboard.setClipboard(line);
+            copyStatus = "Copy requested";
+        } catch (RuntimeException | LinkageError unavailable) {
+            copyStatus = "Copy unavailable; see log or TXT";
+        }
+    }
 
     // Called on the main thread. Never initiate a GL probe or a layout lookup here.
     public static String statusLine() {
@@ -407,6 +454,20 @@ public final class ArcBridge {
     }
 
     public static String gpuValue(String key) {
+        if ("detected".equals(key)) return ArcSetting.profile(ArcGpu.detected(), ArcConfig.glActiveSnapshot());
+        if ("alchemist".equals(key)) {
+            if (ArcGpu.isBattlemage()) return "[Alchemist A-Series \u2014 manual override on B-Series] "
+                    + (ArcConfig.FORCE_ALCHEMIST ? "Forced by JVM override" : "Inactive unless forced at startup");
+            if (ArcConfig.FORCE_ALCHEMIST) return "Alchemist forced by JVM override";
+            return ArcGpu.isAlchemist() ? "Alchemist | Experimental" : "Requires A580, A750 or A770";
+        }
+        if ("battlemage".equals(key)) {
+            var gpu = ArcGpu.detected();
+            if (gpu != null && gpu.family() == ArcGpu.Family.A)
+                return "[Battlemage B-Series \u2014 manual override on A-Series] Saved for B-Series only";
+            return ArcGpu.isBattlemage() ? "Battlemage" : "Requires Battlemage";
+        }
+        if ("copyStatus".equals(key)) return copyStatus;
         if ("buildSha".equals(key)) return buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.patchSha);
         if ("conflicts".equals(key)) {
             boolean in3D = ArcCompatibility.supported() && viewpoint.core.View.enabled;

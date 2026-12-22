@@ -1,3 +1,17 @@
+# ArcFrame 1.1.5 (local candidate)
+
+- General now shows the detected GPU and shared controls, including **Skip invisible clothing**. Alchemist and Battlemage have separate tabs. Diagnostics includes GPU readings. All 28 saved keys and defaults carry over.
+- If Viewpoint's SHA-256 is unknown, ArcFrame stays inactive and logs the build fingerprint once. Diagnostics offers **Copy fingerprint** when the host supports buttons.
+- Shaders and TXT reports identify the selected pack and explain skipped source changes. Switching packs clears the previous generation's warnings.
+- Fixed stale settings, GPU samples and pose cache entries, FrameStream reservations during live changes, and GL cleanup after failed draws and readbacks.
+
+## Русский (1.1.5)
+
+- На вкладке General видны видеокарта и общие настройки, включая пропуск невидимой одежды. У Alchemist и Battlemage отдельные вкладки. Показания GPU перенесены в Diagnostics. Все 28 ключей и значения по умолчанию сохранены.
+- Если SHA-256 сборки Viewpoint неизвестен, ArcFrame остаётся выключенным и один раз пишет отпечаток в лог. В Diagnostics его можно скопировать кнопкой **Copy fingerprint**, если Viewpoint поддерживает кнопки.
+- На вкладке Shaders и в TXT видны выбранный пакет и причины пропуска правок. При смене пакета прежние предупреждения исчезают.
+- Исправлены ошибки обновления настроек, показаний GPU и кэша поз. При смене настроек во время кадра FrameStream проверяет резервирование памяти. После сбоя отрисовки или чтения пикселей ArcFrame восстанавливает привязки GL.
+
 # ArcFrame 1.1.4
 
 [v1.1.4-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.4-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский)

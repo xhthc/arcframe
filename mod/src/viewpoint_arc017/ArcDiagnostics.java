@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.lwjgl.opengl.GL32;
 
 public final class ArcDiagnostics {
-    public static final String VERSION = "1.1.4";
+    public static final String VERSION = "1.1.5";
 
     // Patch telemetry IDs
     public static final int P_SHADER_EPIPOLAR = 0;
@@ -269,11 +269,11 @@ public final class ArcDiagnostics {
     }
 
     private record ReportState(
-            ArcCompatibility.Status build, ArcGpu.Adapter gpu, boolean probed,
+            ArcCompatibility.Status build, String viewpointSha, String fingerprint, ArcGpu.Adapter gpu, boolean probed,
             String vendor, String renderer, String glVersion, String limits,
             int maxFragUnits, int maxCombinedUnits,
             boolean layoutKnown, boolean layoutFailed, boolean addonSyncOk,
-            boolean enabled, boolean intelOnly, boolean suppressWarning, boolean corpseNpeFix,
+            boolean enabled, boolean intelOnly, boolean suppressWarning, boolean corpseNpeFix, boolean toast, boolean telemetry,
             boolean frameStreamSync, boolean frameStreamPutBarrier, int ringSizeMiB, int failedGroups, long frames,
             boolean shadowBarriers, boolean carLampBarriers, boolean skyCloudBarriers,
             boolean worldBarriers, boolean postBarriers, boolean computeBarriers,
@@ -281,7 +281,8 @@ public final class ArcDiagnostics {
             boolean epipolarFix, boolean tessellationFix, boolean modelSkinFix,
             boolean debugLog, String debugScope, int debugIntervalSec,
             long completedWaits, long totalWrapWaitNs, long maxWrapWaitNs, String waitSummary,
-            PoolStats pool, String rotationEvents, String ownership, String glassWater, String indirect, String vehicle, String clothing) {
+            PoolStats pool, String rotationEvents, String ownership, String glassWater, String indirect, String vehicle, String clothing,
+            ShaderFix.Verification shaders) {
         static ReportState capture() {
             // Read probed first so happens-before with ArcGpu.probeOnGlThread() keeps all GPU metadata consistent.
             boolean probed = ArcGpu.isProbed();
@@ -297,11 +298,14 @@ public final class ArcDiagnostics {
             long totalWait = ArcDiagnostics.totalWrapWaitNs;
             long maxWait = ArcDiagnostics.maxWrapWaitNs;
             String waits = ArcDiagnostics.waitSummary(completedWaits);
+            var build = ArcCompatibility.status();
+            var shaders = ShaderFix.verification(true);
             return new ReportState(
-                    ArcCompatibility.status(), gpu, probed,
+                    build, ArcBuildInfo.viewpointSha, build == ArcCompatibility.Status.VIEWPOINT_UNSUPPORTED ? ArcBuildInfo.fingerprint : null, gpu, probed,
                     vendor, renderer, glVersion, limits, maxFragUnits, maxCombinedUnits,
                     FrameStreamSync.layoutKnown(), FrameStreamSync.layoutFailed(), ArcBridge.addonSyncOk(),
                     ArcConfig.enabled, ArcConfig.intelOnly, ArcConfig.suppressWarning, ArcConfig.corpseNpeFix,
+                    ArcConfig.showStatusToast, GpuTelemetry.enabled(),
                     ArcConfig.frameStreamSync, ArcConfig.frameStreamPutBarrier, ArcConfig.ringSizeMiB, ArcConfig.failedGroups(), frameCount,
                     ArcConfig.shadowBarriers, ArcConfig.carLampBarriers, ArcConfig.skyCloudBarriers,
                     ArcConfig.worldBarriers, ArcConfig.postBarriers, ArcConfig.computeBarriers,
@@ -309,7 +313,7 @@ public final class ArcDiagnostics {
                     ArcConfig.epipolarFix, ArcConfig.tessellationFix, ArcConfig.modelSkinFix,
                     ArcConfig.debugLog, ArcConfig.debugScope, ArcConfig.debugIntervalSec,
                     completedWaits, totalWait, maxWait, waits, poolStats, AlchemistFrameStream.events(), ArcBridge.bufferOwnership(),
-                    glassWaterStatus, AlchemistIndirect.statusSummary(), ArcBridge.vehicleSource(), ArcBridge.clothingSource());
+                    glassWaterStatus, AlchemistIndirect.statusSummary(), ArcBridge.vehicleSource(shaders), ArcBridge.clothingSource(shaders), shaders);
         }
 
         boolean glActive() {
@@ -606,8 +610,8 @@ public final class ArcDiagnostics {
         Path temp = null;
         Path saved = null;
         String message;
-        ReportState state = takeFrozenState(request.hits);
         try {
+            ReportState state = takeFrozenState(request.hits);
             if (!STARTED.get()) ArcBuildInfo.collect();
             Path dir = ArcConfig.cacheDir().toPath().toAbsolutePath().normalize();
             temp = Files.createTempFile(dir, "viewpoint-arc-report-", ".tmp");
@@ -622,7 +626,8 @@ public final class ArcDiagnostics {
             w.println("Load order: " + ArcCompatibility.loadOrder());
             w.println("Viewpoint ImGui (Java snapshot): " + imGuiState());
             w.println("Patch JAR SHA-256: " + ArcBuildInfo.patchSha);
-            w.println("Viewpoint JAR SHA-256: " + ArcBuildInfo.viewpointSha);
+            w.println("Viewpoint JAR SHA-256: " + (state.build == ArcCompatibility.Status.BASELINE_42_22 ? ArcBuildInfo.viewpointSha : state.viewpointSha));
+            if (state.fingerprint != null) w.println("Viewpoint build: " + state.fingerprint);
             w.println("Timestamp:   " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
             w.println("OS / Java:   " + safe(System.getProperty("os.name")) + " / Java " + Runtime.version().feature());
             w.println();
@@ -630,6 +635,7 @@ public final class ArcDiagnostics {
             var sample = GpuTelemetry.snapshot(now);
             writeGpuReport(w, request, state, now, sample);
             request.print(w, result, reason, frame);
+            state.shaders.print(w);
             GpuTelemetry.memoryReport(w, now, sample, frame == null ? "unavailable (no frame)" : frame.compression);
             w.println("[GPU]");
             w.println("Probed:          " + state.probed);
@@ -652,7 +658,7 @@ public final class ArcDiagnostics {
             w.println("pingPong=" + pingPong + ", slotsMiB=" + mib(pool.first) + "/" + mib(pool.second)
                     + ", rotations=" + pool.rotations + ", waits=" + pool.waits
                     + ", totalWait=" + ms(pool.totalNs) + " ms, maxWait=" + ms(pool.maxNs) + " ms");
-            w.println("glass_water.comp=" + state.glassWater + " (source only)");
+            w.println("glass_water.comp=" + state.glassWater + " (source only, session)");
             w.println(state.rotationEvents);
             w.println();
             // Read the cached Viewpoint sample only on the report IO worker.
@@ -682,9 +688,14 @@ public final class ArcDiagnostics {
             w.println("Reflection OK:   FrameStream=" + state.layoutKnown
                     + ", AddonSync=" + state.addonSyncOk);
             w.println();
+            w.println("[Settings profile]");
+            w.println(ArcSetting.report(state.gpu, state.glActive()));
+            w.println();
             w.println("[Active Settings]");
             w.println("enabled=" + state.enabled + ", intelOnly=" + state.intelOnly
                     + ", suppressWarning=" + state.suppressWarning + ", corpseNpeFix=" + state.corpseNpeFix);
+            w.println("showStatusToast=" + state.toast + ", fullGpuTelemetry=" + state.telemetry);
+            w.println("alchemistPingPong=" + ArcConfig.alchemistPingPong + ", alchemistGlassWaterGuard=" + ArcConfig.alchemistGlassWaterGuard);
             w.println("frameStreamSync=" + state.frameStreamSync + (pingPong ? " (two fenced slots)"
                     : " (ringSizeMiB=" + state.ringSizeMiB + ", 3-fence)"));
             w.println("frameStreamPutBarrier=" + state.frameStreamPutBarrier + " (0x2049)");
@@ -696,10 +707,8 @@ public final class ArcDiagnostics {
             w.println("shaders: epipolarFix=" + state.epipolarFix + ", tessellationFix=" + state.tessellationFix
                     + ", modelSkinFix=" + state.modelSkinFix);
             w.println("skipInvisibleLayers " + state.clothing);
-            w.println("Vehicle and clothing: restart required after changes. Observed = shader source read for the active pack generation; GPU execution unverified.");
-            String scope = state.debugScope;
-            if (scope == null || !scope.matches("all|framestream|shadows|lamps|sky|world|post|compute|shaders|corpse")) scope = "unknown";
-            w.println("debugLog=" + state.debugLog + ", debugScope=" + scope
+            w.println("Observed = shader source read for the active pack generation; GPU execution unverified.");
+            w.println("debugLog=" + state.debugLog + ", debugScope=" + ArcConfig.scope(state.debugScope)
                     + ", debugIntervalSec=" + state.debugIntervalSec);
             w.println();
             w.println("[Per-Patch Hit Counters]");

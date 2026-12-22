@@ -17,6 +17,16 @@ import viewpoint.api.SettingsPage;
 
 /** API doubles and a real HostPage. No game, Lua VM, render context or native counters. */
 public final class PanelSmoke {
+    private static final String A = "Alchemist (A-Series)", B = "Battlemage (B-Series)";
+    private static final java.util.Map<String, List<String>> KEYS = java.util.Map.of(
+            "General", List.of("enabled", "showStatusToast", "intelOnly", "corpseNpeFix", "arcSafe", "disableFrameBetween",
+                    "frameStreamSync", "frameStreamPutBarrier", "ringSizeMiB", "shadowBarriers", "carLampBarriers", "skyCloudBarriers",
+                    "worldBarriers", "postBarriers", "computeBarriers", "skipInvisibleLayers"),
+            A, List.of("alchemistPingPong", "alchemistIndirectMode", "alchemistGlassWaterGuard", "alchemistVehicleShader"),
+            B, List.of("suppressWarning"),
+            "Shaders", List.of("epipolarFix", "tessellationFix", "modelSkinFix"),
+            "Diagnostics", List.of("debugLog", "debugScope", "debugIntervalSec", "fullGpuTelemetry"));
+
     private static <T> T stub(Class<T> type, InvocationHandler handler) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
     }
@@ -29,9 +39,12 @@ public final class PanelSmoke {
         List<Supplier<?>> buildShaRows = new ArrayList<>();
         List<Supplier<?>> gpuRows = new ArrayList<>();
         var status = new HashMap<String, Supplier<?>>();
+        String[] tab = {""};
+        var extra = new HashMap<String, Supplier<?>>();
         List<Runnable> buttons = new ArrayList<>();
         List<Supplier<?>> reports = new ArrayList<>();
         SettingsPage page = stub(SettingsPage.class, (self, method, params) -> {
+            if (method.getName().equals("tab")) tab[0] = (String) params[0];
             if (method.getName().equals("button")) {
                 if (!params[0].equals("Capture & export report")) throw new AssertionError(params[0]);
                 buttons.add((Runnable) params[1]);
@@ -45,7 +58,10 @@ public final class PanelSmoke {
                     case "Other patches" -> otherPatchesRows.add(supplier);
                     case "Build SHA" -> buildShaRows.add(supplier);
                     case "Buffer ownership", "Vehicle source", "Clothing source" -> status.put(label, supplier);
-                    default -> gpuRows.add(supplier);
+                    default -> {
+                        if (tab[0].equals("Diagnostics")) gpuRows.add(supplier);
+                        else extra.put(tab[0] + "/" + label, supplier);
+                    }
                 }
             }
             return self;
@@ -90,6 +106,8 @@ public final class PanelSmoke {
             throw new AssertionError("Unexpected rows: status=" + patchStatusRows.size()
                     + " other=" + otherPatchesRows.size() + " sha=" + buildShaRows.size() + " gpu=" + gpuRows.size());
         if (!ArcConfig.showStatusToast) throw new AssertionError("Toast not initialized");
+        for (String key : List.of("General/Detected GPU", A + "/Profile", B + "/Profile", "Shaders/Selected pack", "Shaders/Model", "Shaders/glass_water.comp"))
+            if (!extra.containsKey(key)) throw new AssertionError("Missing " + key);
         if (status.size() != 3 || !status.get("Clothing source").get().toString().contains("requested=false")
                 || !status.get("Vehicle source").get().toString().contains("observed=")) throw new AssertionError(status);
         options.put("skipInvisibleLayers", true);
@@ -150,6 +168,7 @@ public final class PanelSmoke {
         long prevHitsBaseline = hitsBeforeView.getLong(null);
         try {
             runtimeCurrent.set(null, ArcCompatibility.Status.VIEWPOINT_UNSUPPORTED);
+            fingerprintPanel(runtimeCurrent, exports, io, saved + 1);
             var failingView = stub(viewpoint.platform.AddonsView.class, (self, method, params) -> {
                 throw new AssertionError("Patch_ArcFrameStatusRow touched AddonsView on unsupported Viewpoint: " + method.getName());
             });
@@ -164,6 +183,14 @@ public final class PanelSmoke {
             runtimeCurrent.set(null, ArcCompatibility.Status.CANDIDATE_42_23_0172);
             adapterField.set(null, ArcGpu.identify("Intel", "Intel(R) Arc(TM) B580 Graphics"));
             probedField.setBoolean(null, true);
+            for (String code : List.of("A580", "A750", "A770", "B570", "B580")) {
+                boolean a = code.startsWith("A");
+                adapterField.set(null, ArcGpu.identify("Intel", "Intel Arc " + code));
+                String detected = extra.get("General/Detected GPU").get().toString();
+                if (!detected.contains("Intel Arc " + code) || !detected.contains(a ? "Alchemist / A-Series" : "Battlemage / B-Series")
+                        || !extra.get((a ? B : A) + "/Profile").get().toString().contains("manual override on " + (a ? "A-Series" : "B-Series"))
+                        || extra.get((a ? A : B) + "/Profile").get().toString().contains("manual override")) throw new AssertionError(detected);
+            }
             bufferField.set(null, ArcGpu.class.getDeclaredField("maxFragUnits"));
             viewpoint.core.View.enabled = true;
             ArcDiagnostics.hit(ArcDiagnostics.P_WORLD_FINISH);
@@ -227,7 +254,7 @@ public final class PanelSmoke {
         var vehicle = schema.find("alchemistVehicleShader");
         var skip = schema.find("skipInvisibleLayers");
         if (skip == null || !skip.fallback().equals("false") || !skip.apply().name().equals("RESTART")) throw new AssertionError(skip);
-        if (names.size() != 28 || vehicle == null || !vehicle.label().contains("Vehicle shader") || !vehicle.label().contains("restart") || !vehicle.lua()
+        if (names.size() != 28 || vehicle == null || !vehicle.label().contains("Vehicle shader") || !vehicle.label().contains("Restart required") || !vehicle.lua()
                 || !vehicle.apply().name().equals("RESTART") || !vehicle.fallback().equals("full")
                 || !vehicle.choices().equals(List.of("full", "early_z", "off"))) throw new AssertionError(vehicle);
         var indirect = schema.find("alchemistIndirectMode");
@@ -278,9 +305,7 @@ public final class PanelSmoke {
                 case "BUTTON" -> { if (button>=0 || !item.text().equals("Capture & export report")) throw new AssertionError(item); button = i; }
                 case "SETTING" -> {
                     String key = item.key().substring("addon.intel_arc_fix.".length());
-                    if ((key.equals("alchemistVehicleShader") || key.equals("skipInvisibleLayers")) && !"Shaders".equals(currentTab)) throw new AssertionError(item);
-                    if (key.equals("alchemistIndirectMode") && (!"Barriers & Sync".equals(currentTab)
-                            || !visible.getLast().equals("alchemistPingPong"))) throw new AssertionError(item);
+                    if (!KEYS.get(currentTab).contains(key)) throw new AssertionError(currentTab + ": " + item);
                     visible.add(key);
                 }
                 case "VALUE" -> {
@@ -295,13 +320,27 @@ public final class PanelSmoke {
                 }
             }
         }
-        if (!List.copyOf(statusPerTab.keySet()).equals(List.of("General", "Barriers & Sync", "Shaders", "Diagnostics", "GPU"))
+        if (!List.copyOf(statusPerTab.keySet()).equals(List.of("General", A, B, "Shaders", "Diagnostics"))
                 || visible.size() != names.size() || !visible.containsAll(names) || buildSha < 0 || button < 0 || result < 0)
             throw new AssertionError(host.layout());
         for (String tabName : statusPerTab.keySet()) {
             if (statusPerTab.get(tabName) != 1 || otherPerTab.get(tabName) != 1) {
                 throw new AssertionError("Expected 1 Patch status and 1 Other patches on tab " + tabName
                         + ": status=" + statusPerTab.get(tabName) + " other=" + otherPerTab.get(tabName));
+            }
+        }
+        if (!visible.equals(statusPerTab.keySet().stream().flatMap(k -> KEYS.get(k).stream()).toList())) throw new AssertionError(visible);
+        if (!skip.label().contains("[Experimental | Restart required]")) throw new AssertionError(skip.label());
+        if (ArcSetting.values().length != names.size()) throw new AssertionError("metadata key count");
+        for (var def : schema.defs()) {
+            var meta = ArcSetting.valueOf(def.name());
+            if (meta.requiresRestart != def.apply().name().equals("RESTART") || meta.requiresRestart != def.label().contains("Restart required")
+                    || meta.experimental != def.label().contains("Experimental") || !meta.fallback.equals(def.fallback())) throw new AssertionError(def);
+            for (String code : List.of("A580", "A750", "A770", "B570", "B580", "A380", "140V")) {
+                boolean applies = KEYS.get(A).contains(def.name()) ? List.of("A580", "A750", "A770").contains(code)
+                        : !KEYS.get(B).contains(def.name()) || code.startsWith("B");
+                String actual = meta.defaultFor(ArcGpu.identify("Intel", "Intel Arc " + code));
+                if (!actual.equals(applies ? def.fallback() : "inactive")) throw new AssertionError(code + " " + def + " " + actual);
             }
         }
         var frame = type.getDeclaredMethod("frame",long.class);
@@ -352,6 +391,58 @@ public final class PanelSmoke {
         addon.disable();
         System.out.println("PASS: legacy schema, saved ON and rising edge without duplicate polling");
         System.out.println("PASS: five Patch status + Other patches rows, Diagnostics Build SHA and nine live GPU readings without client Lua");
+    }
+
+    private static void fingerprintPanel(java.lang.reflect.Field runtime, Path exports,
+                                         ExecutorService io, int saved) throws Exception {
+        String line = "Viewpoint 0.1.7.2 | SHA-256 " + "a".repeat(64) + " | PZ 42.23.0 | ArcFrame 1.1.5";
+        ArcBuildInfo.fingerprint = line;
+        for (boolean legacy : new boolean[]{false, true}) {
+            var actions = new HashMap<String, Runnable>();
+            var values = new HashMap<String, Supplier<?>>();
+            var toggles = new ArrayList<String>();
+            String[] tab = {""};
+            SettingsPage page = stub(SettingsPage.class, (self, method, params) -> {
+                switch (method.getName()) {
+                    case "tab" -> tab[0] = (String) params[0];
+                    case "button" -> {
+                        if (legacy) throw new NoSuchMethodError();
+                        if (!tab[0].equals("Diagnostics") || actions.put((String) params[0], (Runnable) params[1]) != null) throw new AssertionError();
+                    }
+                    case "setting" -> { if (params[0].equals("dumpReport")) toggles.add("dumpReport"); }
+                    case "value" -> { if (tab[0].equals("Diagnostics")) values.put((String) params[0], (Supplier<?>) params[1]); }
+                }
+                return self;
+            });
+            AddonSettings settings = stub(AddonSettings.class, (self, method, params) -> switch (method.getName()) {
+                case "page" -> page;
+                case "choice" -> "direct";
+                case "toggle" -> params[0].equals("showStatusToast");
+                case "onChange" -> null;
+                default -> throw new AssertionError(method);
+            });
+            runtime.set(null, legacy ? ArcCompatibility.Status.VIEWPOINT_UNSUPPORTED : ArcCompatibility.Status.VIEWPOINT_MISSING);
+            new ArcFixAddon().enable(stub(AddonContext.class, (self, method, params) -> settings));
+            if (legacy) {
+                if (!toggles.equals(List.of("dumpReport"))) throw new AssertionError(toggles);
+            } else {
+                if (!actions.keySet().equals(java.util.Set.of("Copy fingerprint", "Capture & export report")) || !toggles.isEmpty()) throw new AssertionError(actions);
+                expect("Waiting for Viewpoint", values.get("Viewpoint build"));
+                actions.get("Copy fingerprint").run();
+                expect("", values.get("Copy status"));
+                runtime.set(null, ArcCompatibility.Status.CANDIDATE_42_23_0172);
+                actions.get("Copy fingerprint").run();
+                expect("", values.get("Copy status"));
+                expect("Check complete; see Patch status", values.get("Viewpoint build"));
+                runtime.set(null, ArcCompatibility.Status.VIEWPOINT_UNSUPPORTED);
+                actions.get("Copy fingerprint").run(); // No PZ class on this classpath.
+                expect("Copy unavailable; see log or TXT", values.get("Copy status"));
+                check(io, exports, saved);
+            }
+            expect(line, values.get("Viewpoint build"));
+            if (line.length() > 200 || line.equals(values.get("Build SHA").get())) throw new AssertionError(line);
+        }
+        ArcBuildInfo.fingerprint = null;
     }
 
     private static void check(ExecutorService io, Path exports, int count) throws Exception {

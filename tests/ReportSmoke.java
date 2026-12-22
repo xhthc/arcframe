@@ -18,6 +18,33 @@ public final class ReportSmoke {
         for (String value : values) if (!text.contains(value)) throw new AssertionError("Missing: " + value);
     }
 
+    static void verifyFingerprint(ClassLoader loader, String line, ExecutorService io) throws Exception {
+        var bridge = loader.loadClass("viewpoint_arc017.ArcBridge");
+        var clipboard = loader.loadClass("zombie.core.Clipboard");
+        var written = clipboard.getField("written");
+        if (!line.equals(bridge.getMethod("viewpointFingerprint").invoke(null)) || written.get(null) != null)
+            throw new AssertionError("uncached fingerprint or unsolicited copy");
+        Path dir = Files.createDirectories(Path.of(System.getProperty("user.home"), "Zomboid"));
+        bridge.getMethod("dumpNow").invoke(null);
+        io.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        try (var files = Files.newDirectoryStream(dir, "viewpoint-arc-report-*.txt")) {
+            Path file = files.iterator().next();
+            String text = Files.readString(file);
+            expect(text, line, "capture=skipped", "INACTIVE \u00b7 Viewpoint SHA mismatch", "unchecked ABI");
+            if (text.contains("TestUser") || text.contains(dir.toString())) throw new AssertionError("private path");
+            Files.delete(file);
+        }
+        var copy = bridge.getMethod("copyViewpointFingerprint");
+        clipboard.getField("fail").setBoolean(null, true);
+        copy.invoke(null);
+        var value = bridge.getMethod("gpuValue", String.class);
+        if (written.get(null) != null || !value.invoke(null, "copyStatus").equals("Copy unavailable; see log or TXT"))
+            throw new AssertionError("failed copy");
+        clipboard.getField("fail").setBoolean(null, false);
+        copy.invoke(null);
+        if (!line.equals(written.get(null)) || !value.invoke(null, "copyStatus").equals("Copy requested")) throw new AssertionError("clipboard content");
+    }
+
     private static String debugLine() throws Exception {
         return logLine("printSummary", "[ArcFrame][DEBUG] ");
     }
@@ -166,10 +193,15 @@ public final class ReportSmoke {
                 ArcConfig.frameStreamSync = true;
                 ArcConfig.ringSizeMiB = 256;
                 ArcConfig.shadowBarriers = true;
+                viewpoint.platform.ShaderPacks.useBuiltIn("vivid");
+                var selected = viewpoint.platform.ShaderPacks.active();
+                ShaderFix.patchLook("changed", selected.pack);
+                ShaderFix.observeModel("custom", selected.pack);
                 ArcBridge.setDiagnostics(false, "all", 15, false);
                 ArcBridge.setDiagnostics(false, "all", 15, true);
                 if (Capture.captureArmed) Capture.pending.expire(System.nanoTime() + 2_100_000_000L);
                 // Mutate settings, wrap waits, and GPU metadata while IO is still blocked before writeReport executes.
+                viewpoint.platform.ShaderPacks.useBuiltIn("somber");
                 ArcConfig.disableGroup(ArcConfig.GRP_WORLD, new IllegalStateException("glMemoryBarrier"));
                 ArcConfig.enabled = false;
                 ArcConfig.frameStreamSync = false;
@@ -264,6 +296,10 @@ public final class ReportSmoke {
             fWaitStartedNs.setLong(null, prevWaitStartedNs);
             fLastWait.set(null, prevLastWait);
         }
+        expect(frozen.toLowerCase(java.util.Locale.ROOT), "selected pack: vivid", "lib/look.glsl: stock",
+                "model.vert: skipped: skin and position guard, pattern mismatch", "model skinning=not seen");
+        expect(frozen, "[Settings profile]", "Profile: Battlemage", "alchemistIndirectMode=inactive", "Restart required: arcSafe",
+                "Experimental: skipInvisibleLayers", "showStatusToast=false, fullGpuTelemetry=true");
         expect(frozen, "ArcFrame: ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage", "GL Sync Active:  true",
                 "Failed GL groups (session): none", "alchemistVehicleShader requested=full source=default observed=not seen",
                 "GL_VENDOR: Intel", "GL_RENDERER: " + b580, "GL_VERSION: 4.6.0 - Build 32.0.101.9261",

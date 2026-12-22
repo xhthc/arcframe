@@ -73,7 +73,7 @@ Run javac (@('--release','21','-encoding','UTF-8','-d',$fixtures) + @(Get-ChildI
 $poses = Join-Path $work 'poses'
 Run javac (@('--release','21','-encoding','UTF-8','-cp',$hookJar,'-d',$poses) + @(Get-ChildItem (Join-Path $root 'tests/poses') -Filter '*.java' -File | ForEach-Object FullName))
 Run java @("-Duser.home=$work",'-cp',(@($poses,$fixtures,$hookJar,$deps[2]) -join [IO.Path]::PathSeparator),'viewpoint_arc017.BakedPoseCacheSmoke')
-Run java @("-Duser.home=$work",'-cp',($testClasses + [IO.Path]::PathSeparator + $hookJar),'viewpoint_arc017.LoadOrderSmoke',$fixtures,$deps[2])
+Run java @("-Duser.home=$work",'-cp',(@($testClasses,$hookJar,$fixtures) -join [IO.Path]::PathSeparator),'viewpoint_arc017.LoadOrderSmoke',$fixtures,$deps[2])
 Run java @("-Duser.home=$work",'-cp',(@($testClasses,$hookJar,$deps[2]) -join [IO.Path]::PathSeparator),'viewpoint_arc017.ViewpointProfilerBridgeSmoke')
 $reportCp = @($fixtures, $testClasses, $hookJar, $work) -join [IO.Path]::PathSeparator
 Run java @("-Duser.home=$work",'-cp',$reportCp,'viewpoint_arc017.ReportSmoke','Viewpoint not on classpath')
@@ -121,6 +121,6 @@ foreach ($path in @("$version/icon.png","$version/poster.png",'common/icon.png',
     $asset = if ($path.EndsWith('/poster.png')) { 'assets/poster.png' } else { 'assets/logo.png' }
     Copy-Item -LiteralPath (Join-Path $root $asset) -Destination (Join-Path $mod $path)
 }
-$zip = Join-Path $root 'build/ArcFrame-1.1.4-42.23.0.zip'
+$zip = Join-Path $root 'build/ArcFrame-1.1.5-42.23.0.zip'
 Compress-Archive -LiteralPath $mod -DestinationPath $zip -Force
 Get-FileHash -LiteralPath $zip

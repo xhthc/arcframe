@@ -8,10 +8,18 @@ import viewpoint_arc017.ArcConfig;
 
 public final class ArcFixAddon implements Addon {
     // Viewpoint polls these suppliers on the main thread, including after a multiplayer Lua reset.
-    private static SettingsPage tab(SettingsPage page, String title, String section) {
-        return page.tab(title).section(section)
+    private static SettingsPage status(SettingsPage page) {
+        return page
             .value("Patch status", ArcBridge::statusLine)
             .value("Other patches", () -> ArcBridge.gpuValue("conflicts"));
+    }
+
+    private static void settings(SettingsPage page, String section) {
+        for (int i = 0; ; i++) {
+            String key = ArcBridge.settingKey(section, i);
+            if (key == null) return;
+            page.setting(key);
+        }
     }
 
     @Override
@@ -19,47 +27,40 @@ public final class ArcFixAddon implements Addon {
         try {
             var settings = context.settings();
             SettingsPage page = settings.page();
-            tab(page, "General", "Activation")
-                .setting("enabled")
-                .setting("showStatusToast")
-                .setting("intelOnly")
-                .setting("suppressWarning")
-                .setting("corpseNpeFix")
-                .setting("arcSafe");
+            page.tab("General").section("All Arc").value("Detected GPU", () -> ArcBridge.gpuValue("detected"));
+            settings(status(page), "Activation");
+            settings(page.section("FrameStream"), "FrameStream");
+            settings(page.section("GL barriers"), "Barriers");
+            settings(page.section("Clothing"), "Clothing");
 
-            tab(page, "Barriers & Sync", "Ring Buffer")
-                .setting("frameStreamSync")
-                .setting("frameStreamPutBarrier")
-                .setting("ringSizeMiB")
-                .setting("alchemistPingPong")
-                .value("Buffer ownership", ArcBridge::bufferOwnership)
-                .setting("alchemistIndirectMode")
-                .setting("disableFrameBetween")
-                .section("Shadows & Lamps")
-                .setting("shadowBarriers")
-                .setting("carLampBarriers")
-                .setting("skyCloudBarriers")
-                .section("World, Post & Compute")
-                .setting("worldBarriers")
-                .setting("postBarriers")
-                .setting("computeBarriers");
+            status(page.tab("Alchemist (A-Series)").section("A580 / A750 / A770"))
+                .value("Profile", () -> ArcBridge.gpuValue("alchemist"));
+            settings(page, "Alchemist");
 
-            tab(page, "Shaders", "GLSL Fixes (applied on shader load / pack switch)")
-                .setting("epipolarFix")
-                .setting("tessellationFix")
-                .setting("modelSkinFix")
-                .setting("alchemistGlassWaterGuard")
-                .setting("alchemistVehicleShader")
+            status(page.tab("Battlemage (B-Series)").section("B580 / B570"))
+                .value("Profile", () -> ArcBridge.gpuValue("battlemage"));
+            settings(page, "Battlemage");
+
+            status(page.tab("Shaders").section("Shader source verification"))
+                .value("Selected pack", ArcBridge::shaderPack)
+                .value("Model", () -> ArcBridge.shaderWarning("model"))
+                .value("glass_water.comp", () -> ArcBridge.shaderWarning("glass_water"))
                 .value("Vehicle source", ArcBridge::vehicleSource)
-                .section("Experimental")
-                .setting("skipInvisibleLayers")
                 .value("Clothing source", ArcBridge::clothingSource);
+            settings(page.section("Shared fixes (on shader load)"), "Shaders");
 
-            tab(page, "Diagnostics", "Debug Telemetry & Bug Reports")
-                .value("Build SHA", () -> ArcBridge.gpuValue("buildSha"))
-                .setting("debugLog")
-                .setting("debugScope")
-                .setting("debugIntervalSec");
+            status(page.tab("Diagnostics").section("Build and reports"))
+                .value("Build SHA", () -> ArcBridge.gpuValue("buildSha"));
+            if (ArcBridge.viewpointFingerprint() != null) {
+                page.value("Viewpoint build", () -> {
+                    String line = ArcBridge.viewpointFingerprint();
+                    return line == null ? "Check complete; see Patch status" : line;
+                });
+                try {
+                    page.button("Copy fingerprint", ArcBridge::copyViewpointFingerprint);
+                    page.value("Copy status", () -> ArcBridge.gpuValue("copyStatus"));
+                } catch (NoSuchMethodError legacy) { /* The full line remains in the log and TXT. */ }
+            }
             // HostPage publishes every unused schema key under Other settings.
             try {
                 page.button("Capture & export report", ArcBridge::dumpNow);
@@ -71,11 +72,12 @@ public final class ArcFixAddon implements Addon {
             }
             page.value("Report", ArcBridge::reportResult);
 
-            tab(page, "GPU", "OpenGL adapter")
+            settings(page.section("Logging and telemetry"), "Diagnostics");
+            page.section("OpenGL adapter")
+                .value("Buffer ownership", ArcBridge::bufferOwnership)
                 .value("Renderer", () -> ArcBridge.gpuValue("renderer"))
                 .value("Intel Arc series", () -> ArcBridge.gpuValue("family"))
                 .value("GL / driver", () -> ArcBridge.gpuValue("driver"))
-                .setting("fullGpuTelemetry")
                 .section("Dedicated VRAM")
                 .value("Used / total", () -> ArcBridge.gpuValue("vram"))
                 .value("This game", () -> ArcBridge.gpuValue("gameVram"))
@@ -86,8 +88,6 @@ public final class ArcFixAddon implements Addon {
                 .value("Source", () -> ArcBridge.gpuValue("source"))
                 .value("Sampled peaks", () -> ArcBridge.gpuValue("peaks"));
 
-            ArcBridge.labelIndirectModes();
-            ArcBridge.labelVehicleShader();
             Runnable syncMode = () -> ArcBridge.setAlchemistIndirectMode(settings.choice("alchemistIndirectMode"));
             settings.onChange("alchemistIndirectMode", syncMode);
             syncMode.run();

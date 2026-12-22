@@ -3,6 +3,8 @@ package viewpoint_arc017;
 /** Pinned Viewpoint fields and settings. Never stringify game objects. */
 final class FrameFields {
     static final String NA = "unavailable (field)";
+    private static final java.util.regex.Pattern PACK_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9][A-Za-z0-9 _+.-]{0,47}");
+    private static final java.util.regex.Pattern PACK_VERSION = java.util.regex.Pattern.compile("[0-9]+(?:\\.[0-9]+)*");
     private FrameFields() {}
 
     static String hex(int n) { return "0x" + Integer.toHexString(n).toUpperCase(java.util.Locale.ROOT); }
@@ -57,8 +59,18 @@ final class FrameFields {
 
     static String pack(Object active) {
         Object id = get(get(active, "pack"), "id");
-        if (!(id instanceof String name)) return "unavailable (pack not initialized)";
+        if (id == NA || !(id instanceof String name)) return "unavailable (pack not initialized)";
         return packLabel(name) + " generation=" + value(active, "generation");
+    }
+
+    static String selectedPack(Object active, boolean forReport) {
+        Object pack = get(active, "pack");
+        Object name = get(pack, "name"), version = get(pack, "version");
+        boolean numeric = version instanceof String v && v.length() <= 24 && PACK_VERSION.matcher(v).matches();
+        if (name instanceof String n && PACK_NAME.matcher(n).matches()
+                && (!forReport || (n.equals("TrueWeathers") && numeric)))
+            return n + (numeric ? " " + version : "") + " generation=" + value(active, "generation");
+        return pack(active);
     }
 
     static String packLabel(String name) {

@@ -342,7 +342,27 @@ public class OneFrameCaptureSmoke {
                 String original=new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
                 check(original == ShaderFix.patchShader("not-" + name,original));
                 check(original == ShaderFix.patchShader("custom/" + name,original));
-                check(!original.equals(ShaderFix.patchShader(name,original)));
+                String patched = ShaderFix.patchShader(name,original);
+                check(!original.equals(patched));
+                if (name.equals("model.vert")) {
+                    Object pack = FrameFields.get("platform.ShaderPacks", "active");
+                    check(ArcBridge.shaderWarning("model").equals("not seen"));
+                    ShaderFix.observeModel(original, pack);
+                    check(ArcBridge.shaderWarning("model").equals("pattern matched"));
+                    ShaderFix.observeModel(patched, pack);
+                    check(ArcBridge.shaderWarning("model").equals("already present"));
+                    ShaderFix.observeModel(original.replace("void skin(", "void custom("), pack);
+                    check(ArcBridge.shaderWarning("model").equals("SKIPPED: skin, pattern mismatch"));
+                    ShaderFix.observeModel(original.replace("gl_Position =", "position ="), pack);
+                    check(ArcBridge.shaderWarning("model").equals("SKIPPED: position guard, pattern mismatch"));
+                    ShaderFix.observeModel("custom", pack);
+                    check(ArcBridge.shaderWarning("model").contains("skin and position guard"));
+                    ArcConfig.modelSkinFix = false;
+                    ShaderFix.observeModel("custom", pack);
+                    check(ArcBridge.shaderWarning("model").equals("stock"));
+                    ArcConfig.modelSkinFix = true;
+                    ShaderFix.observeModel(patched, pack);
+                }
             }
         }
         for (int i=0;i<6;i++) if (!ShaderFix.snapshot()[i].equals("APPLIED")) throw new AssertionError(i);
@@ -359,14 +379,27 @@ public class OneFrameCaptureSmoke {
     static void privacy() throws Exception {
         var active=FrameFields.get("platform.ShaderPacks","active");
         var pack=active.getClass().getDeclaredField("id"); pack.setAccessible(true);
+        var name=active.getClass().getDeclaredField("name"); name.setAccessible(true);
+        var version=active.getClass().getDeclaredField("version"); version.setAccessible(true);
         String raw=dir.getRoot().resolve("TestUser/secret") + "\n[GPU]";
         pack.set(active,raw); ArcConfig.debugScope=raw;
+        name.set(active, "TrueWeathers"); version.set(active, "3.21.4");
+        check(FrameFields.selectedPack(active, true).startsWith("TrueWeathers 3.21.4 generation="));
+        name.set(active, "TrueWeathers-TestUser");
+        check(FrameFields.selectedPack(active, true).startsWith("custom-"));
+        name.set(active, "TrueWeathers"); version.set(active, "3.21.4\n[GPU]");
+        check(FrameFields.selectedPack(active, true).startsWith("custom-"));
+        for (String invalid : List.of(raw, "<tag>", "x/y", "x\\y", "x".repeat(49))) {
+            name.set(active, invalid);
+            check(ArcBridge.shaderPack().startsWith("custom-"));
+        }
+        name.set(active, "TestUser");
         set(ArcGpu.class,"renderer",raw);
         GpuTelemetry.publish(2,raw,10,50,12,10,4);
         ShaderFix.patchShader("not-model.vert",raw);
         check(ShaderFix.snapshot()[2].equals("APPLIED"));
         for(int i=0;i<2;i++) ShaderFix.patchShader("mesh.vert",raw);
-        finish(begin()); report("privacy","mesh.vert guard=PATTERN MISMATCH","packDrawn=custom-","GL_RENDERER: unavailable","inconsistent adapter sample");
+        finish(begin()); report("privacy","mesh.vert guard=PATTERN MISMATCH","packDrawn=custom-","Selected pack: custom-","GL_RENDERER: unavailable","inconsistent adapter sample");
         System.out.println("PASS: session-only mismatch, custom pack, hostile fields and line breaks");
     }
 

@@ -60,8 +60,23 @@ public final class LookShaderFixSmoke {
                 Files.writeString(home.resolve(file), expanded);
             }
         }
-        for (String drift : List.of(raw + "\n", raw.replace(ANCHOR, ""), raw + ANCHOR))
+        for (String drift : List.of(raw + "\n", raw.replace(ANCHOR, ""), raw + ANCHOR)) {
             check(ShaderFix.patchLook(drift, ShaderPacks.active().pack) == drift, "unpinned look.glsl");
+            check(ArcBridge.clothingSource().contains("lib/look.glsl SHA mismatch") == on, ArcBridge.clothingSource());
+            boolean badAnchor = drift.indexOf(ANCHOR) < 0 || drift.indexOf(ANCHOR) != drift.lastIndexOf(ANCHOR);
+            check(ArcBridge.clothingSource().contains("anchor missing/ambiguous") == (on && badAnchor), ArcBridge.clothingSource());
+        }
+        var previous = ShaderPacks.active();
+        ShaderPacks.useBuiltIn("default");
+        ShaderFix.patchLook("invalid", previous.pack);
+        ShaderFix.patchLook("invalid", null);
+        check(ArcBridge.clothingSource().contains("observed=not seen"), ArcBridge.clothingSource());
+        String patched = ShaderFix.patchLook(raw, ShaderPacks.active().pack);
+        Thread stale = Thread.ofPlatform().start(() -> ShaderFix.publish(previous, "look", "skipped", "late result"));
+        stale.join();
+        check(ArcBridge.clothingSource().contains("observed=" + (on ? "early skip" : "stock")), "late worker replaced current source");
+        check(!ArcBridge.clothingSource().contains("SKIPPED"), "success did not clear warning");
+        check(ShaderFix.patchLook(patched, ShaderPacks.active().pack) == patched && !ArcBridge.clothingSource().contains("SKIPPED"), "already present");
         ArcBridge.requestLayerSkip(!on);
         check(ArcBridge.clothingSource().contains("restart required") && (ShaderFix.patchLook(raw, ShaderPacks.active().pack) != raw) == on,
                 "live change bypassed restart");

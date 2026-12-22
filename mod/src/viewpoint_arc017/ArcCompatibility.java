@@ -95,7 +95,10 @@ final class ArcCompatibility {
             if (patch != 0) {
                 return Status.GAME_UNSUPPORTED;
             }
-            return check(major, minor, patch, ArcBuildInfo.viewpointHash());
+            String sha = ArcBuildInfo.viewpointHash();
+            Status status = check(major, minor, patch, sha);
+            if (status == Status.VIEWPOINT_UNSUPPORTED) ArcBuildInfo.prepareFingerprint(major, minor, patch, sha);
+            return status;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             return Status.VERSION_UNAVAILABLE;
         }

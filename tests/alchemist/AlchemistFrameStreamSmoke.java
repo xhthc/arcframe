@@ -145,17 +145,23 @@ public final class AlchemistFrameStreamSmoke {
                 && fixed.indexOf("at >= uint(drops.length())") < fixed.indexOf("drops[at]")
                 && fixed.indexOf("clamp(") < fixed.indexOf("dy = -reach"), "guard ordering");
         String after = key(read.getDeclaringClass());
+        viewpoint.platform.ShaderPacks.useBuiltIn("default");
+        var pack = viewpoint.platform.ShaderPacks.active().pack;
+        check(ArcBridge.shaderWarning("glass_water").equals("not seen"), "session read leaked into pack");
         check(before.matches("[a-f0-9]{64}") && !before.equals(after) && after.equals(key(read.getDeclaringClass())), "cache key");
         for (String anchor : List.of("uint j = imageLoad", "int reach = int", "glassTexels[at] =", "uint at = uint(from")) {
             String drift = stock.replace(anchor, "changed");
-            check(ShaderFix.patchGlassWater(drift) == drift && ArcDiagnostics.glassWaterStatus.equals("SKIPPED"), anchor);
+            check(ShaderFix.patchGlassWater(drift, pack) == drift && ArcDiagnostics.glassWaterStatus.equals("SKIPPED")
+                    && ArcBridge.shaderWarning("glass_water").contains("pattern mismatch"), anchor);
         }
         String duplicate = stock + "  int reach = int(ceil(d.size.x / WIPE_CELL));\n";
-        check(ShaderFix.patchGlassWater(duplicate) == duplicate, "ambiguous anchor");
-        check(ShaderFix.patchGlassWater(fixed).equals(fixed), "double patch");
-        check(ShaderFix.patchGlassWater(stock).equals(fixed) && ArcDiagnostics.glassWaterStatus.equals("APPLIED"), "status");
+        check(ShaderFix.patchGlassWater(duplicate, pack) == duplicate && ArcBridge.shaderWarning("glass_water").contains("pattern mismatch"), "ambiguous anchor");
+        check(ShaderFix.patchGlassWater(fixed, pack).equals(fixed) && ArcBridge.shaderWarning("glass_water").equals("already present"), "double patch");
+        check(read.invoke(null, FILE, pack, new boolean[1]).equals(fixed) && ArcDiagnostics.glassWaterStatus.equals("APPLIED")
+                && ArcBridge.shaderWarning("glass_water").equals("applied"), "status");
         ArcConfig.enabled = false;
-        check(ShaderFix.patchGlassWater(stock) == stock && ArcDiagnostics.glassWaterStatus.equals("SKIPPED"), "disabled reload");
+        check(ShaderFix.patchGlassWater(stock, pack) == stock && ArcDiagnostics.glassWaterStatus.equals("SKIPPED")
+                && ArcBridge.shaderWarning("glass_water").equals("stock"), "disabled reload");
         ArcConfig.enabled = true;
         System.out.println("PASS: stock glass_water.comp, four guards, worker, ProgramCache.key " + before + " -> " + after);
     }
@@ -270,7 +276,7 @@ public final class AlchemistFrameStreamSmoke {
         var compatibility = field(Class.forName("viewpoint_arc017.ArcCompatibility$Runtime"), "current");
         var build = compatibility.get(null);
         compatibility.set(null, ArcCompatibility.Status.VIEWPOINT_UNSUPPORTED);
-        check(ShaderFix.patchGlassWater(stock) == stock && GL11.calls.isEmpty() && !ArcGpu.isProbed(), "unknown build probed GL");
+        check(ShaderFix.patchGlassWater(stock, null) == stock && GL11.calls.isEmpty() && !ArcGpu.isProbed(), "unknown build probed GL");
         compatibility.set(null, build);
         read.invoke(null, "screen.vert", null, new boolean[1]);
         check(!ArcGpu.isProbed() && GL11.calls.isEmpty(), "unrelated shader initiated GL probe");
