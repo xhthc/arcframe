@@ -21,6 +21,8 @@ final class FrameSnapshot {
     String[] shaders;
     boolean streamOn = ArcConfig.groupActive(ArcConfig.GRP_FRAMESTREAM);
     boolean iris, glStopped, fgSkipped, upscaleSeen, rotationFences;
+    Object frameGeneration;
+    String lamps;
     long readNs, glNs, otherNs, waitNs;
     int waitResult;
     private final LinkedHashSet<String> problems = new LinkedHashSet<>();
@@ -61,14 +63,16 @@ final class FrameSnapshot {
         Object branch = get("render.WorldRenderer","irisDrawn");
         iris = Boolean.TRUE.equals(branch);
         Object vanilla = call("platform.Graphics","vanilla");
-        Object strength = get(get(frame,"scene"),"sunStrength");
+        Object scene = get(frame,"scene"), strength = get(scene,"sunStrength");
+        lamps = ViewpointProfilerBridge.captureLamps(scene);
         String sizes = "internal=" + value(frame,"width") + "x" + value(frame,"height") + " output=" + value(frame,"outputWidth")
                 + "x" + value(frame,"outputHeight") + " renderScale=" + value(pipeline,"renderScale") + "%";
         String mode = NA;
         if (get(pipeline,"upscaler") instanceof Integer i && get(pipeline,"UPSCALING_MODES") instanceof List<?> modes
                 && i>=0 && i<modes.size() && modes.get(i) instanceof String name && name.matches("off|fsr3|xess|dlss")) mode = name;
+        frameGeneration = call(get("platform.Graphics","FRAME_GENERATION"),"get");
         upscale = sizes + " upscaler=" + mode + " frame.upscaled=" + value(frame,"upscaled")
-                + " FRAME_GENERATION=" + call(get("platform.Graphics","FRAME_GENERATION"),"get")
+                + " FRAME_GENERATION=" + frameGeneration
                 + " ArcSafe=" + ArcConfig.arcSafe() + " frameBetweenBlocked=" + ArcConfig.frameBetweenBlocked();
         runtime = "viewEnabled=true graphicsMode=" + (vanilla instanceof Boolean b ? b ? "Vanilla" : "Modern" : NA)
                 + " irisDrawn=" + value("render.WorldRenderer","irisDrawn") + " frameIndex=" + value(frame,"index")

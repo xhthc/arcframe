@@ -3,7 +3,9 @@ package viewpoint_arc017;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.StringJoiner;
@@ -45,6 +47,14 @@ public final class ViewpointProfilerBridge {
         "models", "glass models", "glass water", "reflections", "reflection trace",
         "light", "world", "band", "rain map", "outlines", "taa", "fxaa or smaa", "clouds"
     };
+    private static final String[] SCENE_PARTS = {"lamp lists", "lamp shadows", "headlights", "far cells in view", "shell ground"};
+    private static final Map<String, Field> SCENE = counters("platform.Profile", true, "shellsInView", "shellVertices",
+            "bandVertices", "shellVerticesDrawn", "shellUploads", "farLampCards", "farInView", "farDrawn", "farTrees",
+            "farFullColours", "farHalfColours", "farQuarterColours");
+    private static final Map<String, Field> LISTS = counters("render.LampLists", false,
+            "frames", "handed", "kept", "clusterSum", "heldSum", "entries", "most");
+    private static final Map<String, Field> SHADOWS = counters("render.LampShadows", false,
+            "frames", "count", "slots", "size", "facesDrawn", "worldsDrawn", "posesDrawn");
 
     private static final Pattern PIPE_SPLIT = Pattern.compile("\\s*\\|\\s*");
     private static final Pattern LINE_SPLIT = Pattern.compile("\\r?\\n");
@@ -76,10 +86,45 @@ public final class ViewpointProfilerBridge {
     /** Formats a compact ASCII {@code [Viewpoint GPU Parts]} section from live Viewpoint state. */
     public static String formatSection() {
         Snapshot snap = captureSnapshot();
-        if (snap.line() == null) {
-            return unavailableSection(snap.reason());
+        String parts = snap.line() == null ? unavailableSection(snap.reason()) : formatSectionFromReport(snap.line());
+        return parts + "Live Profile fields at export (may differ from the 10 s sample):\n" + values(SCENE, null) + '\n';
+    }
+
+    private static Map<String, Field> counters(String owner, boolean isStatic, String... names) {
+        Map<String, Field> fields = new LinkedHashMap<>();
+        for (String name : names) {
+            Field field = null;
+            try {
+                Field f = FrameFields.type(owner).getDeclaredField(name);
+                if (Modifier.isStatic(f.getModifiers()) == isStatic && (f.getType() == int.class || f.getType() == long.class)
+                        && f.trySetAccessible()) field = f;
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) { /* Keep other counters. */ }
+            fields.put(name, field);
         }
-        return formatSectionFromReport(snap.line());
+        return fields;
+    }
+
+    private static String values(Map<String, Field> fields, Object target) {
+        StringJoiner out = new StringJoiner(" ");
+        fields.forEach((name, field) -> {
+            String value = UNAVAILABLE;
+            if (field != null && (Modifier.isStatic(field.getModifiers()) || field.getDeclaringClass().isInstance(target))) {
+                try { value = Long.toString(field.getLong(target)); }
+                catch (IllegalAccessException | LinkageError | RuntimeException ignored) {}
+            }
+            out.add((name.equals("shellsInView") ? "shell blocks" : name) + "=" + value);
+        });
+        return out.toString();
+    }
+
+    // These accumulators are not volatile. Read them on the render thread only during a manual capture.
+    static String captureLamps(Object scene) {
+        Object lists = FrameFields.get(FrameFields.get("render.WorldRenderer", "surfaces"), "lists");
+        Object shadows = FrameFields.get(FrameFields.get("render.WorldRenderer", "shadows"), "lamps");
+        return "Captured SceneData: lightCount=" + FrameFields.value(scene, "lightCount")
+                + " lampShadowCount=" + FrameFields.value(scene, "lampShadowCount")
+                + " (scene inputs, not shader timings)\nCounters at capture since Viewpoint's last reset (frames=0 means no samples):\nLampLists: " + values(LISTS, lists)
+                + "\nLampShadows: " + values(SHADOWS, shadows);
     }
 
     /** Appends {@link #formatSection()} to {@code sb} when {@code sb} is non-null. */
@@ -108,6 +153,7 @@ public final class ViewpointProfilerBridge {
         TimedPasses gpuTiming = new TimedPasses(Map.of(), null);
         TimedPasses cpuTiming = new TimedPasses(Map.of(), null);
         Map<String, String> gpuParts = new LinkedHashMap<>();
+        Map<String, String> scene = new LinkedHashMap<>();
         String drawsSummary = null;
         String drawsBySource = null;
 
@@ -146,9 +192,14 @@ public final class ViewpointProfilerBridge {
             if (startsWithIgnoreCase(seg, "draws/frame ")) {
                 drawsSummary = sanitizeSummary(normalizeDecimals(seg.substring(12).trim()), MAX_SUMMARY_LEN);
             }
+            // LampLists.report() and LampShadows.report() reset the interval. Use only Profile's saved text.
+            for (String key : SCENE_PARTS) if (startsWithIgnoreCase(seg, key + " ")) {
+                scene.put(key, sanitizeSummary(normalizeDecimals(seg.substring(key.length() + 1).trim()), MAX_SUMMARY_LEN));
+                break;
+            }
         }
 
-        if (gpuTiming.values().isEmpty() && gpuTiming.total() == null && gpuParts.isEmpty()) {
+        if (gpuTiming.values().isEmpty() && gpuTiming.total() == null && gpuParts.isEmpty() && scene.isEmpty()) {
             return unavailableSection("unrecognized or truncated profiler report");
         }
 
@@ -180,7 +231,8 @@ public final class ViewpointProfilerBridge {
         if (drawsBySource != null) {
             sb.append(" | by source: ").append(drawsBySource);
         }
-        sb.append('\n');
+        sb.append("\n\n[Viewpoint Scene Counters]\nLatest profiler interval (10 s):\n");
+        for (String key : SCENE_PARTS) sb.append(key).append(": ").append(valueOrUnavailable(scene.get(key))).append('\n');
         return sb.toString();
     }
 
@@ -349,7 +401,7 @@ public final class ViewpointProfilerBridge {
         if (cleanReason == null) {
             cleanReason = "unknown";
         }
-        return SECTION_HEADER + "\nStatus: unavailable (" + cleanReason + ")\n";
+        return SECTION_HEADER + "\nStatus: unavailable (" + cleanReason + ")\n\n[Viewpoint Scene Counters]\n10 s sample: unavailable\n";
     }
 
     private static String firstNonBlankLine(String raw) {

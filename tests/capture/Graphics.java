@@ -2,7 +2,8 @@ package viewpoint.platform;
 public final class Graphics {
     public static boolean vanilla() { return false; }
     public static final Graphics FRAME_GENERATION = new Graphics();
-    public boolean get() { return false; }
+    public static boolean fg;
+    public boolean get() { return fg; }
 }
 final class ShaderPacks {
     static final ShaderPacks active = new ShaderPacks(), drawn = active;

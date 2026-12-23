@@ -5,6 +5,10 @@ import java.nio.IntBuffer;
 /** Synthetic fields only. No game classes, assets, native methods or scene coordinates. */
 public final class WorldRenderer {
     public static final WorldRenderer frame = new WorldRenderer(), targets = frame, shadows = frame;
+    public static final WorldRenderer surfaces = frame;
+    public final LampLists lists = new LampLists();
+    public final LampShadows lamps = new LampShadows();
+    public int lightCount = 37, lampShadowCount = 9;
     public static final List<int[]> lowArrays = java.util.Arrays.asList(new int[]{21,1,0}, new int[]{22,1,32}, new int[]{23,1,33});
     public static boolean irisDrawn;
     public WorldRenderer scene = this, draws = this, batches = this, uploads = this;
@@ -43,6 +47,14 @@ final class Meshes {
     record Slices(List<int[]> arrays) {}
     final Slices detail = new Slices(List.of(new int[]{12,0,14}, new int[]{0,0,22}));
     final Slices low = new Slices(WorldRenderer.lowArrays);
+}
+final class LampLists {
+    private long frames=8, handed=177, kept=88, clusterSum=340, heldSum=97, entries=239;
+    private int most=11;
+}
+final class LampShadows {
+    private long frames=7, facesDrawn=12, worldsDrawn=8, posesDrawn=4;
+    private int count=6, slots=8, size=512;
 }
 final class FloorBakes { static long baked = 71; }
 final class FrameStream { static long size = 268435456, frameBytes = 1835008, head = size-4; public static int buffer = 1302; }

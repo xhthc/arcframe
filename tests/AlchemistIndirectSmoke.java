@@ -80,8 +80,16 @@ public final class AlchemistIndirectSmoke {
                             public static boolean record = true;
                             public static final int[] binding6 = new int[64];
                             public static int copyWrite;
-                            public static int boundIndirect = -1;
-                            public static int boundVao = -1;
+                            public static int boundIndirect, boundVao;
+                            public static int wait = 0x911A, nextFence, slot;
+                            public static boolean noFence;
+                            public static long slotBytes, start, end;
+                            public static final long[] inFlight = new long[3];
+                            public static final java.util.Map<Long,Integer> fences = new java.util.HashMap<>();
+                            static void mdi(long offset, int count, int stride) {
+                                if (stride != 20 || offset % 20 != 0 || offset < start || offset + count * 20L > end)
+                                    throw new AssertionError("MDI outside last upload: " + offset + " in " + start + ".." + end);
+                            }
                             public static int nextBufferId = 100;
                             public static boolean failBufferData;
                             public static int failBufferDataTarget = -1;
@@ -91,8 +99,7 @@ public final class AlchemistIndirectSmoke {
                             public static int[] lastUploadedInts = new int[0];
                             public static void reset() {
                                 events.clear();
-                                boundIndirect = -1;
-                                boundVao = -1;
+                                boundIndirect = boundVao = copyWrite = 0;
                                 failBufferData = false;
                                 failBufferDataTarget = -1;
                                 failAllocation = failAtlasBind = failFloorReset = false;
@@ -105,6 +112,15 @@ public final class AlchemistIndirectSmoke {
                 write(src, "org/lwjgl/opengl/GL11.java", """
                         package org.lwjgl.opengl;
                         public final class GL11 {
+                            public static int glGetInteger(int key) {
+                                if (GLRec.record) GLRec.events.add("get:" + key);
+                                return switch (key) {
+                                    case 0x8F43 -> GLRec.boundIndirect;
+                                    case 0x85B5 -> GLRec.boundVao;
+                                    case 0x8F37 -> GLRec.copyWrite;
+                                    default -> throw new AssertionError(key);
+                                };
+                            }
                             public static int glGetError() {
                                 GLRec.errorChecks++;
                                 if (GLRec.record) GLRec.events.add("getError");
@@ -145,9 +161,25 @@ public final class AlchemistIndirectSmoke {
                                 if (GLRec.failAllocation) { GLRec.error = 0x0505; return; }
                                 upload(target, data);
                             }
+                            public static void glBufferData(int target, long size, int usage) {
+                                if (target != 36671 || usage != 35040 || size <= 0 || size % 60 != 0) throw new AssertionError();
+                                if (GLRec.record) GLRec.events.add("store:" + size);
+                                if (GLRec.failAllocation) { GLRec.error = 0x0505; return; }
+                                GLRec.slotBytes = size / 3;
+                                java.util.Arrays.fill(GLRec.inFlight, 0L);
+                            }
                             public static void glBufferSubData(int target, long offset, IntBuffer data) {
                                 if (GLRec.record) GLRec.events.add("bufSubData:" + target + ":" + data.remaining() + ":" + offset);
                                 upload(target, data);
+                                if (target == 36671 && GLRec.record) {
+                                    int slot = (int) (offset / GLRec.slotBytes);
+                                    long end = offset + data.remaining() * 4L;
+                                    if (offset % 20 != 0 || data.remaining() % 5 != 0 || offset < GLRec.inFlight[slot]
+                                            || end > (slot + 1) * GLRec.slotBytes) throw new AssertionError("overlap at " + offset);
+                                    GLRec.slot = slot;
+                                    GLRec.start = offset;
+                                    GLRec.end = GLRec.inFlight[slot] = end;
+                                }
                             }
                             private static void upload(int target, IntBuffer data) {
                                 if (GLRec.failBufferData && (GLRec.failBufferDataTarget < 0 || GLRec.failBufferDataTarget == target)) {
@@ -165,9 +197,42 @@ public final class AlchemistIndirectSmoke {
                 write(src, "org/lwjgl/opengl/GL30.java", """
                         package org.lwjgl.opengl;
                         public final class GL30 {
+                            public static int glGetIntegeri(int key, int index) {
+                                if (index != 6) throw new AssertionError();
+                                return switch (key) {
+                                    case 0x8F4F -> GLRec.binding6[GLRec.boundVao];
+                                    case 0x82D8 -> 16;
+                                    default -> throw new AssertionError(key);
+                                };
+                            }
                             public static void glBindVertexArray(int vao) {
                                 GLRec.boundVao = vao;
                                 if (GLRec.record) GLRec.events.add("bindVao:" + vao);
+                            }
+                        }
+                        """),
+                write(src, "org/lwjgl/opengl/GL32.java", """
+                        package org.lwjgl.opengl;
+                        public final class GL32 {
+                            public static long glGetInteger64i(int key, int index) {
+                                if (key != 0x82D7 || index != 6) throw new AssertionError();
+                                return 4294967328L;
+                            }
+                            public static long glFenceSync(int condition, int flags) {
+                                if (condition != 0x9117 || flags != 0) throw new AssertionError();
+                                if (GLRec.noFence) return 0;
+                                long fence = ++GLRec.nextFence;
+                                if (GLRec.record) GLRec.fences.put(fence,GLRec.slot);
+                                return fence;
+                            }
+                            public static int glClientWaitSync(long fence, int flags, long ns) {
+                                if (flags != 0 || ns != 0) throw new AssertionError("blocking wait");
+                                if (GLRec.record && (GLRec.wait == 0x911A || GLRec.wait == 0x911C))
+                                    GLRec.inFlight[GLRec.fences.get(fence)] = 0;
+                                return GLRec.wait;
+                            }
+                            public static void glDeleteSync(long fence) {
+                                if (GLRec.record && GLRec.fences.remove(fence) == null) throw new AssertionError("double delete");
                             }
                         }
                         """),
@@ -215,10 +280,12 @@ public final class AlchemistIndirectSmoke {
                             }
                             public static void glMultiDrawElementsIndirect(
                                     int mode, int type, long indirect, int drawcount, int stride) {
+                                if (GLRec.record) GLRec.mdi(indirect, drawcount, stride);
                                 if (GLRec.record) GLRec.events.add("mdiElem:" + mode + ":" + type + ":" + indirect + ":" + drawcount + ":" + stride);
                             }
                             public static void glMultiDrawArraysIndirect(
                                     int mode, long indirect, int drawcount, int stride) {
+                                if (GLRec.record) GLRec.mdi(indirect, drawcount, stride);
                                 if (GLRec.record) GLRec.events.add("mdiArr:" + mode + ":" + indirect + ":" + drawcount + ":" + stride);
                             }
                         }
@@ -475,7 +542,7 @@ public final class AlchemistIndirectSmoke {
                                         throw new AssertionError("model binding 6, scratch or indirect leak");
                                     GLRec.boundIndirect = FrameStream.buffer();
                                     if (Patch_AlchemistPackDrawsMultiDraw.enter(program, 91, 16L, 0L) != replace
-                                            || GLRec.boundIndirect != (replace ? 0 : FrameStream.buffer()) || GLRec.boundVao != 0)
+                                            || GLRec.boundIndirect != (replace && ArcConfig.alchemistDirectDrawActive() ? 0 : FrameStream.buffer()) || GLRec.boundVao != 0)
                                         throw new AssertionError("pack binding");
                                     GLRec.boundIndirect = 0;
                                     if (Patch_AlchemistShellArenaIssue.enter() != replace || GLRec.boundIndirect != 0
@@ -853,8 +920,9 @@ public final class AlchemistIndirectSmoke {
             enableGpu(loader, "Intel(R) Arc(TM) A750 Graphics");
             Class<?> rec = loader.loadClass("org.lwjgl.opengl.GLRec");
 
-            // 1. MeshArena#multiDraw: slice only [first*5 .. (first+count)*5), restore commandBuffer=77.
+            // 1. Restore the actual incoming binding, even if MeshArena.commandBuffer differs.
             resetRec(loader);
+            field(rec, "boundIndirect").setInt(null, 75);
             field(loader.loadClass("viewpoint.render.MeshArena"), "commands").set(null, directBuf(
                     1, 1, 1, 1, 1,
                     6, 2, 0, 3, 4,
@@ -865,7 +933,7 @@ public final class AlchemistIndirectSmoke {
                     new int[]{6, 2, 0, 3, 4, 9, 1, 2, 5, 6}), "ded meshMultiDraw slice mismatch");
             check(events(loader).contains("barrier:" + GL_COMMAND_BARRIER_BIT)
                     && events(loader).contains("mdiElem:4:5125:0:2:20")
-                    && boundIndirect(loader) == 77, "ded meshMultiDraw GL mismatch: " + events(loader));
+                    && boundIndirect(loader) == 75, "ded meshMultiDraw GL mismatch: " + events(loader));
 
             // 2. MeshArena#multiDrawSlots
             // Keep the command binding from the previous call.
@@ -876,14 +944,16 @@ public final class AlchemistIndirectSmoke {
             check((boolean) loader.loadClass("viewpoint_arc017.Patch_AlchemistMeshMultiDrawSlots")
                     .getMethod("enter", int.class, int.class).invoke(null, 1, 1), "ded meshMultiDrawSlots");
             check(events(loader).contains("barrier:" + GL_COMMAND_BARRIER_BIT)
-                    && events(loader).contains("mdiArr:4:0:1:20")
-                    && boundIndirect(loader) == 77, "ded meshMultiDrawSlots GL mismatch: " + events(loader));
-            check(events(loader).contains("bufSubData:" + GL_DRAW_INDIRECT_BUFFER + ":5:0") && !events(loader).contains("getError"),
+                    && events(loader).contains("mdiArr:4:40:1:20")
+                    && ((int[]) field(rec, "lastUploadedInts").get(null))[3] == 7
+                    && boundIndirect(loader) == 75, "ded meshMultiDrawSlots GL mismatch: " + events(loader));
+            check(events(loader).contains("bufSubData:" + GL_DRAW_INDIRECT_BUFFER + ":5:40") && !events(loader).contains("getError"),
                     "indirect BO reuse: " + events(loader));
 
             // The new frame's command buffer can differ from both the old slot and the current stream after growth.
             Class<?> arena = loader.loadClass("viewpoint.render.MeshArena");
             field(arena, "commandBuffer").setInt(null, 78);
+            field(rec, "boundIndirect").setInt(null, 78);
             IntBuffer heap = IntBuffer.wrap(new int[]{1,2,3,4,5, 6,7,8,9,10, 11}).position(1);
             field(arena, "commands").set(null, heap);
             Method draw = loader.loadClass("viewpoint_arc017.Patch_AlchemistMeshMultiDraw").getMethod("enter", int.class, int.class);
@@ -897,21 +967,32 @@ public final class AlchemistIndirectSmoke {
             field(rec, "failBufferData").setBoolean(null, true);
             check(!(boolean) draw.invoke(null, 0, 1) && boundIndirect(loader) == 78
                     && slice.position() == 9 && slice.limit() == 11, "dedicated upload failure restoration");
+            check(!(boolean) loader.loadClass("viewpoint_arc017.Patch_AlchemistMeshMultiDrawSlots")
+                    .getMethod("enter", int.class, int.class).invoke(null, 0, 1) && boundIndirect(loader) == 78
+                    && slice.position() == 9 && slice.limit() == 11, "slots upload failure restoration");
 
             // 3. ModelBatches#issue
             resetRec(loader);
+            field(rec, "boundIndirect").setInt(null, 73);
+            field(rec, "copyWrite").setInt(null, 24);
+            field(rec, "boundVao").setInt(null, 22);
+            ((int[]) field(rec, "binding6").get(null))[42] = 21;
             Object mb = newModelBatchFixture(loader);
             Object state = loader.loadClass("viewpoint.render.ModelBatches$RecordingState")
                     .getDeclaredConstructor().newInstance();
             check((boolean) loader.loadClass("viewpoint_arc017.Patch_AlchemistModelBatchesIssue")
                     .getMethod("enter", Object.class, Object.class).invoke(null, mb, state), "ded modelBatchesIssue");
             check(events(loader).contains("barrier:" + GL_COMMAND_BARRIER_BIT)
-                    && events(loader).contains("mdiElem:4:5125:0:2:20")
-                    && boundIndirect(loader) == 0 && boundVao(loader) == 0,
+                    && events(loader).contains("mdiElem:4:5125:100:2:20")
+                    && ((int[]) field(rec, "lastUploadedInts").get(null))[4] == 1
+                    && events(loader).contains("bindVB:6:21:4294967328:16") && field(rec,"copyWrite").getInt(null) == 24
+                    && boundIndirect(loader) == 73 && boundVao(loader) == 22,
                     "ded modelBatchesIssue GL mismatch: " + events(loader));
 
             // 4. PackDraws#multiDraw
             resetRec(loader);
+            field(rec, "boundIndirect").setInt(null, 91);
+            field(rec, "boundVao").setInt(null, 23);
             setupPackFixture(loader);
             Class<?> packs = loader.loadClass("viewpoint.render.PackDraws");
             var buckets = (ArrayList<?>) field(packs, "buckets").get(null);
@@ -922,39 +1003,89 @@ public final class AlchemistIndirectSmoke {
             Object prog = glProgCls.getDeclaredConstructor().newInstance();
             check((boolean) loader.loadClass("viewpoint_arc017.Patch_AlchemistPackDrawsMultiDraw")
                     .getMethod("enter", glProgCls, int.class, long.class, long.class)
-                    .invoke(null, prog, 91, 16L, 0L), "ded packDrawsMultiDraw");
+                    .invoke(null, prog, 91, 16L, 8192L), "ded packDrawsMultiDraw");
             check(events(loader).contains("barrier:" + GL_COMMAND_BARRIER_BIT)
-                    && events(loader).contains("mdiElem:4:5125:0:2:20")
-                    && events(loader).contains("mdiElem:4:5125:40:2:20")
-                    && events(loader).stream().filter(e -> e.startsWith("bufData:")).count() == 1
-                    && boundIndirect(loader) == 0, "ded packDrawsMultiDraw GL mismatch: " + events(loader));
+                    && events(loader).contains("mdiElem:4:5125:140:2:20")
+                    && events(loader).contains("mdiElem:4:5125:180:2:20")
+                    && ((int[]) field(rec, "lastUploadedInts").get(null))[14] == 2
+                    && events(loader).stream().filter(e -> e.startsWith("bufSubData:")).count() == 1
+                    && boundIndirect(loader) == 91 && boundVao(loader) == 23, "ded packDrawsMultiDraw GL mismatch: " + events(loader));
 
             // 5. ShellArena#issue
             resetRec(loader);
+            field(rec, "boundIndirect").setInt(null, 92);
+            field(rec, "boundVao").setInt(null, 25);
+            ((int[]) field(rec, "binding6").get(null))[61] = 29;
             setupShellFixture(loader);
             check((boolean) loader.loadClass("viewpoint_arc017.Patch_AlchemistShellArenaIssue")
                     .getMethod("enter").invoke(null), "ded shellArenaIssue");
             IntBuffer sc = (IntBuffer) field(loader.loadClass("viewpoint.render.ShellArena"), "commands").get(null);
             check(sc.position() == 0 && sc.limit() == 15, "ded shellArenaIssue mutated commands buf");
             check(events(loader).contains("barrier:" + GL_COMMAND_BARRIER_BIT)
-                    && events(loader).contains("mdiElem:4:5125:0:2:20")
-                    && events(loader).contains("mdiElem:4:5125:40:1:20")
-                    && boundIndirect(loader) == 0, "ded shellArenaIssue GL mismatch: " + events(loader));
+                    && events(loader).contains("mdiElem:4:5125:220:2:20")
+                    && events(loader).contains("mdiElem:4:5125:260:1:20")
+                    && sc.equals(IntBuffer.wrap((int[]) field(rec, "lastUploadedInts").get(null)))
+                    && events(loader).contains("bindVB:6:29:4294967328:16")
+                    && boundIndirect(loader) == 92 && boundVao(loader) == 25, "ded shellArenaIssue GL mismatch: " + events(loader));
             String summary = loader.loadClass("viewpoint_arc017.AlchemistIndirect").getMethod("statusSummary").invoke(null).toString();
-            check(summary.contains("dedicated_bo[submissions=9,commands=14,uploads=8,bytes=292]"), summary);
+            check(summary.contains("dedicated_bo[submissions=9,commands=14,uploads=8,bytes=292,ringBytes=")
+                    && summary.contains(",offsetMax=260,wraps=0,orphans=0,fenceWaits=0,waitMs=0.0"), summary);
             System.out.println("PASS: dedicated_bo mode all 5 sites verified");
         }
     }
 
-    private static void verifyPackCleanup(URL[] urls, boolean firstDraw) throws Exception {
-        System.setProperty("arcframe.alchemistIndirect", "direct");
+    private static void verifyRing(URL[] urls) throws Exception {
+        System.setProperty("arcframe.alchemistIndirect", "dedicated_bo");
+        try (var loader = new ChildFirstLoader(urls)) {
+            enableGpu(loader, "Intel(R) Arc(TM) A580 Graphics");
+            Class<?> rec = loader.loadClass("org.lwjgl.opengl.GLRec");
+            var ai = loader.loadClass("viewpoint_arc017.AlchemistIndirect");
+            var mesh = field(loader.loadClass("viewpoint.render.MeshArena"), "commands");
+            var draw = ai.getMethod("meshMultiDraw", int.class, int.class);
+            var frames = field(loader.loadClass("viewpoint_arc017.ArcDiagnostics"), "frameCount");
+            mesh.set(null, directBuf(6,1,1,2,3));
+            for (int i=0;i<4;i++) {
+                frames.setLong(null, i);
+                for (int j=0;j<20;j++) {
+                    check((boolean) draw.invoke(null,0,1), "ring draw");
+                    long slot = field(rec,"slotBytes").getLong(null);
+                    check(slot > 0 && field(rec,"start").getLong(null) == (i%3)*slot + 20L*j, "wrong slot or stride");
+                }
+            }
+            var status = ai.getMethod("statusSummary");
+            String result = status.invoke(null).toString();
+            check(result.contains("wraps=1,orphans=0,fenceWaits=1,waitMs="),result);
+            int capacity = (int) (field(rec,"slotBytes").getLong(null) / 20);
+            mesh.set(null, IntBuffer.allocate(5*(capacity+1)));
+            for (int wait : new int[]{0x911B,0x911D}) {
+                field(rec,"wait").setInt(null,wait);
+                int stores = 0;
+                do {
+                    events(loader).clear();
+                    check((boolean) draw.invoke(null,0,capacity), "full slot");
+                    stores++;
+                } while (stores < 3 && !events(loader).contains("store:" + 60L*capacity));
+                check(events(loader).contains("store:" + 60L*capacity) && ((java.util.Map<?,?>)field(rec,"fences").get(null)).isEmpty(),
+                        "busy/failed fence must orphan storage: " + events(loader));
+            }
+            field(rec,"noFence").setBoolean(null,true);
+            check((boolean) draw.invoke(null,0,1) && status.invoke(null).toString().contains("orphans=3,"), "failed fence creation");
+            check((boolean) draw.invoke(null,0,capacity+1) && field(rec,"slotBytes").getLong(null) >= (capacity+1)*20L,
+                    "oversized upload did not grow");
+            System.out.println("PASS: A580 frame and capacity rotation, no in-flight overlap, nonblocking signaled/timeout/failed/missing fences, orphan + grow");
+        }
+    }
+
+    private static void verifyPackCleanup(URL[] urls, boolean firstDraw, boolean dedicated) throws Exception {
+        System.setProperty("arcframe.alchemistIndirect", dedicated ? "dedicated_bo" : "direct");
         System.setProperty("arcframe.forceAlchemist", "false");
         try (var loader = new ChildFirstLoader(urls)) {
             enableGpu(loader, "Intel(R) Arc(TM) A750 Graphics");
             setupPackFixture(loader);
             Class<?> rec = loader.loadClass("org.lwjgl.opengl.GLRec");
             field(rec, "boundIndirect").setInt(null, 55); // PackDraws.issue binds FrameStream.buffer() before multiDraw.
-            field(rec, "boundVao").setInt(null, 0);
+            int vao = dedicated ? 25 : 0;
+            field(rec, "boundVao").setInt(null, vao);
             String failure = firstDraw ? "failDirectDraw" : "failSamplerReset";
             field(rec, failure).setBoolean(null, true);
             Class<?> program = loader.loadClass("viewpoint.platform.GlProgram");
@@ -962,11 +1093,11 @@ public final class AlchemistIndirectSmoke {
             boolean issued = (boolean) loader.loadClass("viewpoint_arc017.Patch_AlchemistPackDrawsMultiDraw")
                     .getMethod("enter", program, int.class, long.class, long.class).invoke(null, prog, 91, 16L, 0L);
             check(issued != firstDraw && drawCounts(loader).size() == (firstDraw ? 0 : 1)
-                    && boundIndirect(loader) == (firstDraw ? 55 : 0), failure + " replay or indirect binding");
+                    && boundIndirect(loader) == (dedicated || firstDraw ? 55 : 0), failure + " replay or indirect binding");
             var uniforms = (List<?>) field(program, "calls").get(prog);
             var mesh = (List<?>) field(loader.loadClass("viewpoint.render.MeshArena"), "events").get(null);
             var filters = (List<?>) field(loader.loadClass("viewpoint.render.TextureFilter"), "calls").get(null);
-            check(boundVao(loader) == 0 && events(loader).containsAll(List.of("bindSampler:0:0", "bindTex:3553:888", "bindTex:35882:0"))
+            check(boundVao(loader) == vao && events(loader).containsAll(List.of("bindSampler:0:0", "bindTex:3553:888", "bindTex:35882:0"))
                     && mesh.contains("unbindModels:89:48") && uniforms.contains("setInt:uModels:0") && filters.contains("apply:SPRITES"),
                     failure + " pack cleanup: " + events(loader) + " mesh=" + mesh + " uniforms=" + uniforms + " filters=" + filters);
         }
@@ -979,7 +1110,11 @@ public final class AlchemistIndirectSmoke {
             enableGpu(loader, "Intel(R) Arc(TM) A750 Graphics");
             setupShellFixture(loader);
             String failure = partialBind ? "failAtlasBind" : "failFloorReset";
-            field(loader.loadClass("org.lwjgl.opengl.GLRec"), failure).setBoolean(null, true);
+            var rec = loader.loadClass("org.lwjgl.opengl.GLRec");
+            field(rec, "boundVao").setInt(null, 24);
+            field(rec, "boundIndirect").setInt(null, 92);
+            ((int[]) field(rec, "binding6").get(null))[61] = 27;
+            field(rec, failure).setBoolean(null, true);
             boolean issued = (boolean) loader.loadClass("viewpoint_arc017.Patch_AlchemistShellArenaIssue")
                     .getMethod("enter").invoke(null);
             Class<?> shell = loader.loadClass("viewpoint.render.ShellArena");
@@ -989,7 +1124,8 @@ public final class AlchemistIndirectSmoke {
             if (!partialBind) check(field(loader.loadClass("viewpoint.render.Meshes"), "floorCalls").get(null)
                     .equals(List.of(333, 0)), "missing floor reset");
             check(atlases.equals(List.of("bind:12:0:2:1", "release:12:2")) && field(shell, "atlasesBound").getInt(null) == 0
-                    && records.equals(List.of(256L, 0L)) && boundVao(loader) == 0 && boundIndirect(loader) == 0,
+                    && records.equals(List.of(256L, 0L)) && boundVao(loader) == 24 && boundIndirect(loader) == 92
+                    && ((int[]) field(rec, "binding6").get(null))[61] == 27,
                     failure + " cleanup: " + atlases + " records=" + records + " GL=" + events(loader));
         }
     }
@@ -1010,9 +1146,10 @@ public final class AlchemistIndirectSmoke {
             }
             List<String> gl = events(loader);
             gl.clear();
-            String allocation = "bufData:" + GL_DRAW_INDIRECT_BUFFER + ":10:" + GL_STREAM_DRAW;
+            int count = growth ? (int) (field(rec,"slotBytes").getLong(null)/20) + 1 : 2;
+            field(loader.loadClass("viewpoint.render.MeshArena"), "commands").set(null, IntBuffer.allocate(count*5));
             field(rec, "failAllocation").setBoolean(null, true);
-            check(!(boolean) draw.invoke(null, 0, 2) && boundIndirect(loader) == 77 && gl.contains(allocation) && gl.contains("getError")
+            check(!(boolean) draw.invoke(null, 0, count) && boundIndirect(loader) == 77 && gl.stream().anyMatch(e -> e.startsWith("store:")) && gl.contains("getError")
                     && field(rec, "error").getInt(null) == 0 && gl.stream().noneMatch(e -> e.startsWith("mdi")),
                     "silent GL_OUT_OF_MEMORY growth=" + growth + ": " + gl);
             // Even a smaller upload must re-establish storage after GL_OUT_OF_MEMORY.
@@ -1020,33 +1157,38 @@ public final class AlchemistIndirectSmoke {
             field(rec, "failAllocation").setBoolean(null, false);
             check((boolean) loader.loadClass("viewpoint_arc017.Patch_AlchemistMeshMultiDrawSlots")
                     .getMethod("enter", int.class, int.class).invoke(null, 0, 1)
-                    && gl.contains("bufData:" + GL_DRAW_INDIRECT_BUFFER + ":5:" + GL_STREAM_DRAW) && gl.contains("getError"), "allocation retry: " + gl);
+                    && gl.stream().anyMatch(e -> e.startsWith("store:")) && gl.contains("getError"), "allocation retry: " + gl);
             Object batch = newModelBatchFixture(loader);
             Object state = loader.loadClass("viewpoint.render.ModelBatches$RecordingState").getConstructor().newInstance();
             gl.clear();
             field(rec, "failAllocation").setBoolean(null, true);
             check(!(boolean) loader.loadClass("viewpoint_arc017.Patch_AlchemistModelBatchesIssue")
                     .getMethod("enter", Object.class, Object.class).invoke(null, batch, state)
-                    && field(rec,"copyWrite").getInt(null) == 0 && boundIndirect(loader) == 0 && boundVao(loader) == 0
+                    && field(rec,"copyWrite").getInt(null) == 0 && boundIndirect(loader) == 77 && boundVao(loader) == 0
                     && gl.stream().noneMatch(e -> e.startsWith("mdi")) && ((IntBuffer) field(batch.getClass(), "instances").get(batch)).position() == 3,
                     "model allocation failure: " + gl);
         }
     }
 
     private static void verifyFailSafeIsolation(URL[] urls) throws Exception {
-        System.setProperty("arcframe.alchemistIndirect", "direct");
         System.setProperty("arcframe.forceAlchemist", "false");
-        for (String failure : List.of("failCopyBind", "failVertexBind")) try (var loader = new ChildFirstLoader(urls)) {
+        for (String mode : List.of("dedicated_bo", "direct")) for (String failure : List.of("failCopyBind", "failVertexBind"))
+                try (var loader = new ChildFirstLoader(urls)) {
+            System.setProperty("arcframe.alchemistIndirect", mode);
             enableGpu(loader, "Intel(R) Arc(TM) A750 Graphics");
             var rec = loader.loadClass("org.lwjgl.opengl.GLRec");
+            int prior = mode.equals("direct") ? 0 : 17;
+            for (String key : List.of("boundVao", "boundIndirect", "copyWrite")) field(rec, key).setInt(null, prior);
+            ((int[]) field(rec, "binding6").get(null))[42] = prior;
             field(rec, failure).setBoolean(null, true);
             Object batch = newModelBatchFixture(loader);
             Object state = loader.loadClass("viewpoint.render.ModelBatches$RecordingState").getConstructor().newInstance();
             boolean issued = (boolean) loader.loadClass("viewpoint_arc017.Patch_AlchemistModelBatchesIssue")
                     .getMethod("enter", Object.class, Object.class).invoke(null, batch, state);
-            check(!issued && boundVao(loader) == 0 && boundIndirect(loader) == 0 && field(rec, "copyWrite").getInt(null) == 0
-                    && ((int[]) field(rec, "binding6").get(null))[42] == 0, failure + ": " + events(loader));
+            check(!issued && boundVao(loader) == prior && boundIndirect(loader) == prior && field(rec, "copyWrite").getInt(null) == prior
+                    && ((int[]) field(rec, "binding6").get(null))[42] == prior, mode + " " + failure + ": " + events(loader));
         }
+        System.setProperty("arcframe.alchemistIndirect", "direct");
         try (var loader = new ChildFirstLoader(urls)) {
             enableGpu(loader, "Intel(R) Arc(TM) A750 Graphics");
             Class<?> rec = loader.loadClass("org.lwjgl.opengl.GLRec");
@@ -1133,7 +1275,7 @@ public final class AlchemistIndirectSmoke {
                     "model VBO reuse: " + events(loader));
             String totals = summary.invoke(null).toString();
             check(totals.contains("direct[submissions=18,commands=18,uploads=3,bytes=36]")
-                    && totals.contains("dedicated_bo[submissions=12,commands=18,uploads=12,bytes=384]"), totals);
+                    && totals.contains("dedicated_bo[submissions=12,commands=18,uploads=12,bytes=384,ringBytes="), totals);
             field(rec, "failDirectDraw").setBoolean(null, true);
             var draw = ai.getMethod("meshMultiDraw", int.class, int.class);
             check(!(boolean) draw.invoke(null, 0, 1), "failure replay");
@@ -1216,10 +1358,12 @@ public final class AlchemistIndirectSmoke {
             verifyDirectMode(urls, "Intel(R) Arc(TM) A750 Graphics", "false", "A750");
             verifyDirectMode(urls, "Intel(R) Arc(TM) B580 Graphics", "true", "B580 forceAlchemist");
             verifyDedicatedBoMode(urls);
+            verifyRing(urls);
             verifyShellCleanup(urls, true);
             verifyShellCleanup(urls, false);
-            verifyPackCleanup(urls, true);
-            verifyPackCleanup(urls, false);
+            verifyPackCleanup(urls, true, false);
+            verifyPackCleanup(urls, false, false);
+            verifyPackCleanup(urls, false, true);
             verifyAllocationError(urls, false);
             verifyAllocationError(urls, true);
             System.out.println("PASS: partial atlas bind, floor cleanup exception, model and command allocation/growth OOM, storage retry");

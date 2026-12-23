@@ -89,11 +89,17 @@ public final class ReportSmoke {
             expect(text, "[One-Frame Capture]", "[Viewpoint Runtime]", "[Shadow Cascade FBOs]", "[Vehicles / SSBO / MDI]", "[Surface / G-buffer]");
             expect(text, "vehicleGlassEarlyZ=0", "vehicleMaterialOpt=0");
             expect(text, "captured frame", "session counters", "latest profiler interval", "skipInvisibleLayers requested=false",
-                    "direct[submissions=0,commands=0,uploads=0,bytes=0]", "dedicated_bo[submissions=0,commands=0,uploads=0,bytes=0]",
+                    "direct[submissions=0,commands=0,uploads=0,bytes=0]", "dedicated_bo[submissions=0,commands=0,uploads=0,bytes=0,ringBytes=0,offsetMax=0,wraps=0,orphans=0,fenceWaits=0,waitMs=0.0",
                     "fenceAttempts=0", "finishEntered=0", "finishReturned=0");
             String header = "[Viewpoint GPU Parts]";
-            String reason = name.equals("inactive") ? "unchecked ABI" : "no 10s profiler sample yet (warming up or not in 3D)";
-            expect(text, String.join(System.lineSeparator(), "", "", header, "Status: unavailable (" + reason + ")", "", "[Telemetry]"));
+            if (name.equals("scene")) {
+                expect(text, header, "[Viewpoint Scene Counters]", "lamp lists: 14.0 lamps, 8.0 listed", "lamp shadows: 2 of 4",
+                        "shell blocks=12", "bandVertices=456789", "Captured lamp counts: unavailable");
+            } else {
+                String reason = name.equals("inactive") ? "unchecked ABI" : "no 10s profiler sample yet (warming up or not in 3D)";
+                expect(text, String.join(System.lineSeparator(), "", "", header, "Status: unavailable (" + reason + ")", ""));
+                if (!name.equals("inactive")) expect(text, "[Viewpoint Scene Counters]", "shell blocks=0", "bandVertices=0");
+            }
             if (text.indexOf(header) != text.lastIndexOf(header)) throw new AssertionError("Duplicate profiler section");
             if (text.contains(System.getProperty("user.home")) || text.contains("TestUser") || text.contains("123456789") || text.contains("987654321"))
                 throw new AssertionError("Private data in report");
@@ -137,11 +143,23 @@ public final class ReportSmoke {
         expect(fresh, "GL_VENDOR: Intel", "GL_RENDERER: " + b580, "GL_VERSION: 4.6.0 - Build 32.0.101.9261",
                 "Model: B580", "Series: B-series (Battlemage)", "ArcFrame: ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage",
                 "active=false, forced=false", "alchemistIndirect=direct active=false source=default", "pingPong=false",
-                "alchemistVehicleShader requested=full source=default observed=not seen",
+                "alchemistVehicleShader requested=full source=default observed=NOT SEEN",
                 "Ring Wraps:      count=1, completedWaits=0,", "noFence=1",
                 "None detected", "other patches may be present", "Source / LUID: " + source, "Sample age:",
                 "card 7300 / 12118 MiB; game 5100 MiB", "card 48.9%; game 41.5%", sample.peaks(), "Peak window:",
                 "saved pointer nonzero", "native context unverified", "Runtime hook check: pending");
+        var profile = field(viewpoint.platform.Profile.class, "report");
+        String oldReport = viewpoint.platform.Profile.report();
+        try {
+            profile.set(null, "60 fps | gpu ms far 1.0 (1.0) | lamp lists 14.0 lamps, 8.0 listed | lamp shadows 2 of 4");
+            viewpoint.platform.Profile.shellsInView = 12;
+            viewpoint.platform.Profile.bandVertices = 456789;
+            export(dir, "scene");
+        } finally {
+            profile.set(null, oldReport);
+            viewpoint.platform.Profile.shellsInView = 0;
+            viewpoint.platform.Profile.bandVertices = 0;
+        }
         // Verify async report freezes config, activation status, wrap waits, and GPU metadata alongside hook counters.
         var io = (ExecutorService) field(ArcDiagnostics.class, "IO").get(null);
         Field fVendor = field(ArcGpu.class, "vendor");
@@ -301,7 +319,7 @@ public final class ReportSmoke {
         expect(frozen, "[Settings profile]", "Profile: Battlemage", "alchemistIndirectMode=inactive", "Restart required: arcSafe",
                 "Experimental: skipInvisibleLayers", "showStatusToast=false, fullGpuTelemetry=true");
         expect(frozen, "ArcFrame: ACTIVE \u00b7 OK \u00b7 B580 \u00b7 Battlemage", "GL Sync Active:  true",
-                "Failed GL groups (session): none", "alchemistVehicleShader requested=full source=default observed=not seen",
+                "Failed GL groups (session): none", "alchemistVehicleShader requested=full source=default observed=NOT SEEN",
                 "GL_VENDOR: Intel", "GL_RENDERER: " + b580, "GL_VERSION: 4.6.0 - Build 32.0.101.9261",
                 "Driver build: 32.0.101.9261", "Capabilities:    arrayLayers=2048 ssboBindings=64 MDI=true copyImage=true",
                 "Texture Units:   frag=32, combined=192",
@@ -345,6 +363,7 @@ public final class ReportSmoke {
         for (String model : new String[]{"B580", "B570"}) {
             fAdapter.set(null, ArcGpu.identify("Intel", "Intel Arc " + model + " Graphics"));
             String line = debugLine();
+            expect(line, "cpuInterval[mode=" + ArcConfig.indirect.label() + " n=0/256");
             if (line.contains("alchemistIndirect=") || line.contains(" rot=") || line.contains(" waitMax=") || line.contains(" disabled="))
                 throw new AssertionError(line);
         }
@@ -355,20 +374,21 @@ public final class ReportSmoke {
             field(ArcGpu.class, "adapter").set(null, ArcGpu.identify("Intel", name));
             expect(export(dir, code), "Model: " + code, "Series: A-series (Alchemist)", "ArcFrame: EXPERIMENTAL", "Telemetry: disabled",
                     "active=true, forced=false", "alchemistIndirect=direct active=true source=ui", "pingPong=true",
-                    "alchemistVehicleShader requested=early_z source=ui observed=not seen",
+                    "alchemistVehicleShader requested=early_z source=ui observed=NOT SEEN",
                     "slotsMiB=0.0/0.0, rotations=0, waits=0");
         }
         ArcDiagnostics.poolStats = new ArcDiagnostics.PoolStats(1, 2, 17, 15, 20_000_000L, 3_456_000L);
         for (String mode : new String[]{"direct", "stock", "dedicated_bo"}) {
             ArcBridge.setAlchemistIndirectMode(mode);
             String line = debugLine();
+            expect(line, "cpuInterval[mode=" + ArcConfig.indirect.label() + " n=0/256");
             if (!line.endsWith("alchemistIndirect=" + mode + " rot=17 waitMax=3.46ms")) throw new AssertionError(line);
         }
         ArcConfig.indirect.disabledSites = 5;
         expect(debugLine(), "waitMax=3.46ms disabled=meshMultiDraw,modelBatchesIssue");
         ArcBridge.setAlchemistIndirectMode("stock");
         ArcBridge.setAlchemistVehicleShader("off");
-        expect(export(dir, "stock"), "alchemistIndirect=stock active=false source=ui", "alchemistVehicleShader requested=off source=ui observed=not seen");
+        expect(export(dir, "stock"), "alchemistIndirect=stock active=false source=ui", "alchemistVehicleShader requested=off source=ui observed=NOT SEEN");
         ArcBridge.setAlchemistIndirectMode("direct");
         GpuTelemetry.setEnabled(true);
         field(ArcGpu.class, "renderer").set(null, "Intel Arc Graphics");

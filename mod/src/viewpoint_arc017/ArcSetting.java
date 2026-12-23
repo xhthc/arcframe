@@ -35,6 +35,8 @@ enum ArcSetting {
     fullGpuTelemetry("Diagnostics", "false", false);
 
     enum Scope { ALL, ALCHEMIST, BATTLEMAGE }
+    static final String BO_WARNING = "Experimental. A580 (32.0.101.9261) reported ~6x worse p95 at offset 0. A/B test 1.1.6 ring uploads vs Direct. Return to Direct if slower, flickering or missing vehicles.";
+    static final String FG_WARNING = "WARNING: On 8 GB cards, Frame Generation can use ~1.5-2.0 GiB extra VRAM. To save memory, disable FG or enable Arc Safe and restart.";
     final String section, fallback;
     final Scope gpuScope;
     final boolean requiresRestart, experimental;
@@ -67,12 +69,13 @@ enum ArcSetting {
     String tooltip() {
         String text = switch (this) {
             case alchemistVehicleShader -> "Full changes body and glass. Early-Z changes glass depth testing only. Applies on shader load. JVM overrides take priority. ";
-            case alchemistIndirectMode -> "Dedicated BO uses a separate command buffer. Stock uses Viewpoint. JVM overrides take priority. ";
+            case arcSafe -> "Blocks Frame Generation. " + FG_WARNING + " ";
+            case alchemistIndirectMode -> "Dedicated BO: " + BO_WARNING + " Stock uses Viewpoint. JVM overrides take priority. ";
             case ringSizeMiB -> "Applies on the next ring allocation. ";
             case epipolarFix, tessellationFix, modelSkinFix -> "Applies when shaders load. ";
             default -> "";
         };
-        return text + (experimental ? "Experimental. " : "") + (requiresRestart ? "Restart required. " : "Live. ") + "Default: " + fallback;
+        return text + (experimental && this != alchemistIndirectMode ? "Experimental. " : "") + (requiresRestart ? "Restart required. " : "Live. ") + "Default: " + fallback;
     }
 
     static String profile(ArcGpu.Adapter gpu, boolean active) {

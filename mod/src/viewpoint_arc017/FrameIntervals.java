@@ -32,8 +32,13 @@ final class FrameIntervals {
         return new Stats(n, copy[(95*n+99)/100-1],copy[(99*n+99)/100-1],copy[n-1]);
     }
 
-    static void report(java.io.PrintWriter w, long[] copy) {
+    static String label(String mode, int size) {
+        return "mode=" + mode + " n=" + (size < 0 ? "?" : size) + "/" + CAPACITY;
+    }
+
+    static void report(java.io.PrintWriter w, String mode, long[] copy) {
         w.println("\n[Performance Snapshot \u2014 Before Capture]");
+        w.print(label(mode, copy == null ? -1 : copy.length) + " ");
         if (copy == null || copy.length == 0) {
             w.println(copy == null ? "N/A (busy window)" : "N/A (need two completed world frames)");
             return;
@@ -47,8 +52,8 @@ final class FrameIntervals {
             if (v>33_330_000) over33++;
         }
         double median = (copy[(n-1)/2] + (double)copy[n/2]) / 2;
-        w.printf(java.util.Locale.ROOT,"n=%d mean=%.2f ms median=%.2f ms P95=%.2f ms P99=%.2f ms max=%.2f ms >16.67ms=%d >33.33ms=%d estimatedWorldFPS=%.2f%n",
-                n,sum/n/1e6,median/1e6,stats.p95Ns/1e6,stats.p99Ns/1e6,stats.maxNs/1e6,over16,over33,1e9*n/sum);
+        w.printf(java.util.Locale.ROOT,"mean=%.2f ms median=%.2f ms P95=%.2f ms P99=%.2f ms max=%.2f ms >16.67ms=%d >33.33ms=%d estimatedWorldFPS=%.2f%n",
+                sum/n/1e6,median/1e6,stats.p95Ns/1e6,stats.p99Ns/1e6,stats.maxNs/1e6,over16,over33,1e9*n/sum);
         w.println("Completed world frames including pauses and waits; presented FPS may differ.");
     }
 

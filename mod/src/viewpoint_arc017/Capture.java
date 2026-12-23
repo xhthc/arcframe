@@ -16,7 +16,8 @@ public final class Capture {
     final long id = ++sequence;
     final String source;
     final boolean in3D;
-    final long[] intervals = ArcDiagnostics.INTERVALS.copy();
+    final long[] intervals;
+    final String intervalMode;
     long[] hits;
     private String[] sessionShaders;
     boolean hookSeen;
@@ -32,6 +33,9 @@ public final class Capture {
     private Capture(String source, boolean in3D) {
         this.source = source;
         this.in3D = in3D;
+        var selection = ArcConfig.indirect;
+        intervalMode = selection.label();
+        intervals = selection.intervals.copy();
     }
 
     static boolean abi() { return ArcCompatibility.status() == ArcCompatibility.Status.CANDIDATE_42_23_0172; }
@@ -299,7 +303,7 @@ public final class Capture {
                 + " source=" + source + " reason=" + reason);
         w.println("window=WorldRenderer.begin..finish 3D=" + in3D + " scope=first surface pass, first vehicle batch/run, CPU intervals");
         FrameSnapshot.print(w, f, reason);
-        FrameIntervals.report(w, intervals);
+        FrameIntervals.report(w, intervalMode, intervals);
         ShaderFix.report(w, sessionShaders);
         w.println("vehicleGlassEarlyZ=" + hits[ArcDiagnostics.P_SHADER_VEHICLE_GLASS_EARLY_Z]
                 + " vehicleMaterialOpt=" + hits[ArcDiagnostics.P_SHADER_VEHICLE_MATERIAL_OPT]);

@@ -1,3 +1,17 @@
+# ArcFrame 1.1.6 (local build)
+
+Build SHA: `1.1.6 · cd5ad88b46c6`
+
+Direct remains the Alchemist default. Experimental Dedicated BO uploads commands to separate ranges in a ring. Switching modes starts a new 256-frame window. Compare both modes in the same scene. Return to Direct if performance drops, vehicles disappear or the image flickers.
+
+General and the TXT report warn about Frame Generation on 8 GB cards. The report shows lamp and shell counts. The Shaders tab shares one snapshot across its rows and identifies the last generation that read each source.
+
+## Русский (1.1.6)
+
+На Alchemist по умолчанию выбран Direct. В экспериментальном режиме Dedicated BO команды занимают отдельные участки кольцевого буфера. При смене режима отсчёт 256 кадров начинается заново. Если частота кадров упала, пропали машины или мерцает изображение, вернитесь к Direct.
+
+На картах с 8 ГБ видеопамяти вкладка General и отчёт TXT предупреждают о расходе памяти при генерации кадров. В отчёте видны счётчики ламп и геометрии. Вкладка Shaders берёт данные для всех строк из одного снимка и показывает, в каком поколении пакета игра прочитала каждый шейдер.
+
 # ArcFrame 1.1.5
 
 [v1.1.5-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.5-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский-115)

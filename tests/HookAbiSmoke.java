@@ -247,6 +247,18 @@ public final class HookAbiSmoke {
         checkField(loader, classes, fields, "viewpoint.render.FrameContext", "upscaled", "boolean", false, false);
         checkField(loader, classes, fields, "viewpoint.render.FrameContext", "sun", "boolean", false, false);
         checkField(loader, classes, fields, "viewpoint.render.SceneData", "sunStrength", "float", false, false);
+        for (String name : new String[]{"lightCount", "lampShadowCount"})
+            checkField(loader, classes, fields, "viewpoint.render.SceneData", name, "int", false, false);
+        checkField(loader, classes, fields, "viewpoint.render.WorldRenderer", "surfaces", "viewpoint.render.SurfacePass", true, false);
+        checkField(loader, classes, fields, "viewpoint.render.SurfacePass", "lists", "viewpoint.render.LampLists", false, false);
+        checkField(loader, classes, fields, "viewpoint.render.ShadowPass", "lamps", "viewpoint.render.LampShadows", false, false);
+        for (String name : new String[]{"frames", "handed", "kept", "clusterSum", "heldSum", "entries"})
+            checkField(loader, classes, fields, "viewpoint.render.LampLists", name, "long", false, false);
+        checkField(loader, classes, fields, "viewpoint.render.LampLists", "most", "int", false, false);
+        for (String name : new String[]{"frames", "facesDrawn", "worldsDrawn", "posesDrawn"})
+            checkField(loader, classes, fields, "viewpoint.render.LampShadows", name, "long", false, false);
+        for (String name : new String[]{"count", "slots", "size"})
+            checkField(loader, classes, fields, "viewpoint.render.LampShadows", name, "int", false, false);
 
         checkField(loader, classes, fields, "viewpoint.platform.Pipeline", "UPSCALING_MODES", "java.util.List", true, false);
         checkField(loader, classes, fields, "viewpoint.platform.Pipeline", "renderScale", "int", false, false);
@@ -365,6 +377,13 @@ public final class HookAbiSmoke {
         checkMethod(loader, classes, methods, "viewpoint.addons.AddonLoader", "settings", new String[0], "viewpoint.addons.SettingsHub", false, false);
         checkMethod(loader, classes, methods, "viewpoint.addons.settings.HostSettings", "luaValue", new String[]{"java.lang.String"}, "java.lang.Object", false, true);
         checkMethod(loader, classes, methods, "viewpoint.platform.Profile", "report", new String[0], "java.lang.String", true, true);
+        for (String name : new String[]{"shellsInView", "shellVertices", "shellUploads", "farLampCards", "farInView",
+                "farDrawn", "farTrees", "farFullColours", "farHalfColours", "farQuarterColours"})
+            checkField(loader, classes, fields, "viewpoint.platform.Profile", name, "int", true, true);
+        for (String name : new String[]{"bandVertices", "shellVerticesDrawn"})
+            checkField(loader, classes, fields, "viewpoint.platform.Profile", name, "long", true, true);
+        for (String name : new String[]{"lampListsReport", "lampShadowsReport", "headlightsReport"})
+            checkField(loader, classes, fields, "viewpoint.platform.Profile", name, "java.util.function.Supplier", true, true);
         checkMethod(loader, classes, methods, "viewpoint.platform.ProfileReports", "last", new String[0], "java.lang.String", true, false);
         checkMethod(loader, classes, methods, "zombie.core.GameVersion", "getPatch", new String[0], "int", false, true);
         checkMethod(loader, classes, methods, "viewpoint.platform.WindowsMemory", "video", new String[]{"long", "java.lang.String"}, "viewpoint.platform.WindowsMemory$Video", true, false);
@@ -605,7 +624,7 @@ public final class HookAbiSmoke {
                 || !wovenMethodDescs.contains("viewpoint.platform.ProgramsAhead.begin(Ljava/util/List;)V"))
             throw new AssertionError("Missing model capture or shader worker hook");
         ReflectionCheckResult refl = verifyReflectionContracts(loader);
-        if (!refl.equals(new ReflectionCheckResult(69, 127, 36))) throw new AssertionError(refl);
+        if (!refl.equals(new ReflectionCheckResult(71, 161, 36))) throw new AssertionError(refl);
         System.out.println("PASS: @Patch discovery=" + discovered.size() + ", woven=" + (activePatches + externalPatches) + "/" + discovered.size()
                 + ", verified Viewpoint/PZ patches=" + activePatches
                 + " across " + patches.size() + " target classes (" + checkedMethods + " method names, "

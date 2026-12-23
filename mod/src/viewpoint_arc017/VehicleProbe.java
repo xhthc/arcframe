@@ -179,10 +179,10 @@ final class VehicleProbe {
     }
 
     // A pre-draw failure hands both source buffers back to stock FrameStream.put.
-    void modelBuffers(int instanceBuffer, int commandBuffer) {
+    void modelBuffers(int instanceBuffer, int commandBuffer, long commandOffset) {
         privateVbo = instanceBuffer != 0;
         vertex = privateVbo ? new Upload(instanceBuffer, 0) : null;
-        indirect = commandBuffer == 0 ? null : new Upload(commandBuffer, 0);
+        indirect = commandBuffer == 0 ? null : new Upload(commandBuffer, commandOffset);
         materialSeen = false;
         pre = binding = draw = glError = null;
         ranges[0] = ranges[1] = null;

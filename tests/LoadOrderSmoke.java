@@ -103,7 +103,7 @@ public final class LoadOrderSmoke extends URLClassLoader {
                 if (version != null) {
                     main.getMethod("main", String[].class).invoke(null, (Object) new String[0]);
                     main.getMethod("onViewpointStartup").invoke(null);
-                    String line = "Viewpoint " + version + " | SHA-256 " + actual + " | PZ 42.23.0 | ArcFrame 1.1.5";
+                    String line = "Viewpoint " + version + " | SHA-256 " + actual + " | PZ 42.23.0 | ArcFrame 1.1.6";
                     String prefix = "[ArcFrame][VIEWPOINT_UNSUPPORTED] ";
                     if (!log.toString().lines().filter(s -> s.contains("[VIEWPOINT_UNSUPPORTED]")).toList().equals(java.util.List.of(prefix + line))
                             || ((java.util.concurrent.ScheduledThreadPoolExecutor) io.get(null)).getTaskCount() != 0)

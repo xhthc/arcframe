@@ -41,7 +41,7 @@ public final class LookShaderFixSmoke {
             ShaderPacks.useBuiltIn(id);
             var active = ShaderPacks.active();
             check(active.pack.id.equals(id), "pack: " + id);
-            check(ArcBridge.clothingSource().contains("observed=not seen"), "previous pack generation");
+            check(ArcBridge.clothingSource().contains("observed=NOT SEEN"), "previous pack generation");
             String text = (String) read.invoke(null, PATH, active.pack, new boolean[1]);
             check(text.equals(raw) != on, "unexpected look source: " + id + " enabled=" + on);
             check(ArcBridge.clothingSource().contains("observed=" + (on ? "early skip" : "stock") + " generation=" + active.generation), id);
@@ -67,10 +67,29 @@ public final class LookShaderFixSmoke {
             check(ArcBridge.clothingSource().contains("anchor missing/ambiguous") == (on && badAnchor), ArcBridge.clothingSource());
         }
         var previous = ShaderPacks.active();
+        var ctor = ShaderPacks.Active.class.getDeclaredConstructor(ShaderPack.class, viewpoint.platform.Pipeline.class, String.class, int.class);
+        ctor.setAccessible(true);
+        var selected = ShaderPacks.class.getDeclaredField("active");
+        selected.setAccessible(true);
+        ShaderFix.patchLook(raw, previous.pack);
+        var before = ShaderFix.verification(false);
+        var relink = ctor.newInstance(previous.pack, previous.pipeline, "", previous.generation + 1);
+        selected.set(null, relink);
+        try {
+            var current = ShaderFix.verification(false);
+            check(before != current && current == ShaderFix.verification(false), "reload did not invalidate UI");
+            check(ArcBridge.clothingSource().contains("LAST OBSERVED (gen " + previous.generation + "; current gen " + relink.generation), "reused body");
+            var out = new java.io.StringWriter();
+            ShaderFix.verification(true).print(new java.io.PrintWriter(out));
+            check(out.toString().contains("lib/look.glsl: LAST OBSERVED"), "TXT dropped the last generation");
+            ShaderFix.patchLook(raw, relink.pack);
+            check(ShaderFix.verification(false) != current && !ArcBridge.clothingSource().contains("LAST OBSERVED"), "fresh publication");
+        } finally { selected.set(null, previous); }
+        System.out.println("PASS: real ShaderPacks.Active relink, UI and TXT observations, re-expansion");
         ShaderPacks.useBuiltIn("default");
         ShaderFix.patchLook("invalid", previous.pack);
         ShaderFix.patchLook("invalid", null);
-        check(ArcBridge.clothingSource().contains("observed=not seen"), ArcBridge.clothingSource());
+        check(ArcBridge.clothingSource().contains("observed=NOT SEEN"), ArcBridge.clothingSource());
         String patched = ShaderFix.patchLook(raw, ShaderPacks.active().pack);
         Thread stale = Thread.ofPlatform().start(() -> ShaderFix.publish(previous, "look", "skipped", "late result"));
         stale.join();

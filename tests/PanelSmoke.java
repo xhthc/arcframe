@@ -106,8 +106,11 @@ public final class PanelSmoke {
             throw new AssertionError("Unexpected rows: status=" + patchStatusRows.size()
                     + " other=" + otherPatchesRows.size() + " sha=" + buildShaRows.size() + " gpu=" + gpuRows.size());
         if (!ArcConfig.showStatusToast) throw new AssertionError("Toast not initialized");
-        for (String key : List.of("General/Detected GPU", A + "/Profile", B + "/Profile", "Shaders/Selected pack", "Shaders/Model", "Shaders/glass_water.comp"))
+        for (String key : List.of("General/Detected GPU", "General/Arc Safe / FG", A + "/Profile", A + "/Dedicated BO", B + "/Profile", "Shaders/Selected pack", "Shaders/Model", "Shaders/glass_water.comp"))
             if (!extra.containsKey(key)) throw new AssertionError("Missing " + key);
+        String warning = extra.get(A + "/Dedicated BO").get().toString();
+        for (String text : List.of("Experimental", "A580", "32.0.101.9261", "6x", "1.1.6", "ring", "Direct", "flicker", "missing vehicles"))
+            if (!warning.contains(text)) throw new AssertionError(warning);
         if (status.size() != 3 || !status.get("Clothing source").get().toString().contains("requested=false")
                 || !status.get("Vehicle source").get().toString().contains("observed=")) throw new AssertionError(status);
         options.put("skipInvisibleLayers", true);
@@ -279,14 +282,18 @@ public final class PanelSmoke {
         var shader = viewpoint.platform.LiveSettings.choice("addon.intel_arc_fix.alchemistVehicleShader",
                 vehicle.label(), "Addons", vehicle.choices().toArray(String[]::new), 0);
         runtimeCurrent.set(null, ArcCompatibility.Status.CANDIDATE_42_23_0172);
+        var fg = viewpoint.platform.LiveSettings.toggle("graphics.frameGeneration", "Frame generation", "Graphics/General", true);
+        if (!fg.get() || !ArcBridge.gpuValue("fg").startsWith("FG on")) throw new AssertionError("FG status from LiveSettings");
         addon.enable(stub(AddonContext.class, (self, method, params) -> live));
         runtimeCurrent.set(null, prevRuntime);
         var labels = choice.getClass().getDeclaredMethod("labels");
         labels.setAccessible(true);
-        if (!java.util.Arrays.equals((String[]) labels.invoke(choice), new String[]{"Direct", "Dedicated BO", "Stock"}))
+        if (!java.util.Arrays.equals((String[]) labels.invoke(choice), new String[]{"Direct", "Dedicated BO (experimental)", "Stock"}))
             throw new AssertionError("Indirect mode labels");
         var tooltip = viewpoint.platform.LiveSettings.Setting.class.getDeclaredMethod("tooltip");
         tooltip.setAccessible(true);
+        if (!tooltip.invoke(choice).toString().contains(warning) || !ArcSetting.arcSafe.tooltip().contains("1.5-2.0 GiB"))
+            throw new AssertionError("Missing indirect or FG warning");
         if (!java.util.Arrays.equals((String[]) labels.invoke(shader), new String[]{"Full", "Early-Z", "Off"})
                 || !tooltip.invoke(shader).toString().toLowerCase().contains("restart")) throw new AssertionError("Vehicle shader UI");
         var statusPerTab = new java.util.LinkedHashMap<String, Integer>();
@@ -395,7 +402,7 @@ public final class PanelSmoke {
 
     private static void fingerprintPanel(java.lang.reflect.Field runtime, Path exports,
                                          ExecutorService io, int saved) throws Exception {
-        String line = "Viewpoint 0.1.7.2 | SHA-256 " + "a".repeat(64) + " | PZ 42.23.0 | ArcFrame 1.1.5";
+        String line = "Viewpoint 0.1.7.2 | SHA-256 " + "a".repeat(64) + " | PZ 42.23.0 | ArcFrame 1.1.6";
         ArcBuildInfo.fingerprint = line;
         for (boolean legacy : new boolean[]{false, true}) {
             var actions = new HashMap<String, Runnable>();

@@ -69,13 +69,16 @@ public final class AlchemistFrameStreamSmoke {
             return null;
         });
         OneFrameCaptureSmoke.full(() -> {
+            boolean dedicated = ArcConfig.alchemistDedicatedIndirectActive();
+            if (dedicated) GL11.state.put(0x8F4F, 1310);
             try { issue.invoke(batch, callback); }
             catch (ReflectiveOperationException e) { throw new AssertionError(e); }
             var v = Capture.active().vehicles;
             check(!v.issuing && v.issueSeen && v.materialSeen, "missing issue or material probe");
             check(instances.position() == 0 && instances.limit() == 2 && commands.position() == 0 && commands.limit() == 10,
                     "issue must leave both buffers flipped once");
-            check(GL11.state.get(0x8F43) == 0 && GL11.state.get(0x85B5) == 0, "stale indirect buffer or VAO");
+            check(GL11.state.get(0x8F43) == (dedicated ? 1303 : 0) && GL11.state.get(0x85B5) == (dedicated ? 10 : 0)
+                    && GL11.state.get(0x8F4F) == (dedicated ? 1310 : 0), "stale indirect buffer, binding 6 or VAO");
             String mode = ArcConfig.alchemistIndirectMode();
             check(GL11.calls.containsAll(List.of(mode + " 0", mode + " 1")), "two model runs");
         });
@@ -147,7 +150,7 @@ public final class AlchemistFrameStreamSmoke {
         String after = key(read.getDeclaringClass());
         viewpoint.platform.ShaderPacks.useBuiltIn("default");
         var pack = viewpoint.platform.ShaderPacks.active().pack;
-        check(ArcBridge.shaderWarning("glass_water").equals("not seen"), "session read leaked into pack");
+        check(ArcBridge.shaderWarning("glass_water").equals("NOT SEEN"), "session read leaked into pack");
         check(before.matches("[a-f0-9]{64}") && !before.equals(after) && after.equals(key(read.getDeclaringClass())), "cache key");
         for (String anchor : List.of("uint j = imageLoad", "int reach = int", "glassTexels[at] =", "uint at = uint(from")) {
             String drift = stock.replace(anchor, "changed");
@@ -158,7 +161,7 @@ public final class AlchemistFrameStreamSmoke {
         check(ShaderFix.patchGlassWater(duplicate, pack) == duplicate && ArcBridge.shaderWarning("glass_water").contains("pattern mismatch"), "ambiguous anchor");
         check(ShaderFix.patchGlassWater(fixed, pack).equals(fixed) && ArcBridge.shaderWarning("glass_water").equals("already present"), "double patch");
         check(read.invoke(null, FILE, pack, new boolean[1]).equals(fixed) && ArcDiagnostics.glassWaterStatus.equals("APPLIED")
-                && ArcBridge.shaderWarning("glass_water").equals("applied"), "status");
+                && ArcBridge.shaderWarning("glass_water").equals("APPLIED (gen " + viewpoint.platform.ShaderPacks.active().generation + ")"), "status");
         ArcConfig.enabled = false;
         check(ShaderFix.patchGlassWater(stock, pack) == stock && ArcDiagnostics.glassWaterStatus.equals("SKIPPED")
                 && ArcBridge.shaderWarning("glass_water").equals("stock"), "disabled reload");

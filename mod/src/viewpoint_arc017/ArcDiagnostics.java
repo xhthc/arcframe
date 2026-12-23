@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.lwjgl.opengl.GL32;
 
 public final class ArcDiagnostics {
-    public static final String VERSION = "1.1.5";
+    public static final String VERSION = "1.1.6";
 
     // Patch telemetry IDs
     public static final int P_SHADER_EPIPOLAR = 0;
@@ -129,8 +129,8 @@ public final class ArcDiagnostics {
     private static volatile long waitsNoFence;
     private static volatile String lastWait = "none";
 
-    static final FrameIntervals INTERVALS = new FrameIntervals();
-    private static volatile long frameCount;
+    private static FrameIntervals lastWindow;
+    static volatile long frameCount;
     private static volatile long longGapCount;
     private static volatile long lastFrameNs;
     private static volatile long frameSpikeCount;
@@ -466,10 +466,13 @@ public final class ArcDiagnostics {
         long prev = lastFrameNs;
         lastFrameNs = nowNs;
         frameCount++;
-        if (excludeInterval || prev == 0L) return;
+        var window = ArcConfig.indirect.intervals;
+        boolean switched = window != lastWindow;
+        lastWindow = window;
+        if (switched || excludeInterval || prev == 0L) return;
         long dt = nowNs - prev;
         if (dt <= 0) return;
-        INTERVALS.add(dt);
+        window.add(dt);
         if (dt > SPIKE_THRESHOLD_NS) frameSpikeCount++;
         if (dt >= LONG_GAP_NS) longGapCount++;
         if (dt > maxFrameNs) maxFrameNs = dt;
@@ -482,10 +485,12 @@ public final class ArcDiagnostics {
     }
 
     private static String intervalSummary() {
-        FrameIntervals.Stats stats = INTERVALS.snapshot();
-        if (stats == null) return "busy window; next snapshot will retry";
-        if (stats.size() == 0) return "n=0 (need two completed world frames)";
-        return "n=" + stats.size() + "/" + FrameIntervals.CAPACITY + ", p95=" + ms(stats.p95Ns()) + " ms"
+        var selection = ArcConfig.indirect;
+        FrameIntervals.Stats stats = selection.intervals.snapshot();
+        String window = FrameIntervals.label(selection.label(), stats == null ? -1 : stats.size());
+        if (stats == null) return window + " (busy window; next snapshot will retry)";
+        if (stats.size() == 0) return window + " (need two completed world frames)";
+        return window + ", p95=" + ms(stats.p95Ns()) + " ms"
                 + ", p99=" + ms(stats.p99Ns()) + " ms, window max=" + ms(stats.maxNs()) + " ms";
     }
 
@@ -637,6 +642,10 @@ public final class ArcDiagnostics {
             request.print(w, result, reason, frame);
             state.shaders.print(w);
             GpuTelemetry.memoryReport(w, now, sample, frame == null ? "unavailable (no frame)" : frame.compression);
+            Object generation = frame == null ? null : frame.frameGeneration;
+            if (generation == null && state.build == ArcCompatibility.Status.CANDIDATE_42_23_0172)
+                generation = FrameFields.call(FrameFields.liveSetting("graphics.frameGeneration"), "get");
+            w.println("Arc Safe / FG: " + ArcBridge.fgStatus(sample.total(), state.arcSafe, generation));
             w.println("[GPU]");
             w.println("Probed:          " + state.probed);
             w.println("Capabilities:    " + state.limits);
@@ -653,6 +662,7 @@ public final class ArcDiagnostics {
             w.println("Scope: session counters");
             w.println("active=" + state.alchemistActive() + ", forced=" + ArcConfig.FORCE_ALCHEMIST);
             w.println(state.indirect);
+            if (state.alchemistActive()) w.println("Dedicated BO: " + ArcSetting.BO_WARNING);
             w.println("Buffer ownership: " + state.ownership);
             w.println("alchemistVehicleShader " + state.vehicle);
             w.println("pingPong=" + pingPong + ", slotsMiB=" + mib(pool.first) + "/" + mib(pool.second)
@@ -666,6 +676,8 @@ public final class ArcDiagnostics {
                 var sb = new StringBuilder();
                 ViewpointProfilerBridge.appendSection(sb);
                 sb.toString().lines().forEach(w::println);
+                if (frame != null && frame.lamps != null) frame.lamps.lines().forEach(w::println);
+                else w.println("Captured lamp counts: unavailable");
             } else {
                 w.println("[Viewpoint GPU Parts]");
                 w.println("Status: unavailable (unchecked ABI)");

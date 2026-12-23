@@ -258,7 +258,7 @@ powershell -NoProfile -File .\scripts\build.ps1 `
 lua tests/SettingsSyncSmoke.lua
 ```
 
-The build runs the [offline Java tests](tests/README.md), Viewpoint scanner and ZombieBuddy weaving checks, then writes `build/ArcFrame-1.1.5-42.23.0.zip`. The Lua check runs separately.
+The build runs the [offline Java tests](tests/README.md), Viewpoint scanner and ZombieBuddy weaving checks, then writes `build/ArcFrame-1.1.6-42.23.0.zip`. The Lua check runs separately.
 
 </details>
 

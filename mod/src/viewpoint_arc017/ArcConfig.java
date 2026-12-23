@@ -150,11 +150,17 @@ public final class ArcConfig {
     // A draw keeps one selection until it returns. Only the GL thread writes its failure mask.
     static final class Indirect {
         final String mode, source;
+        final FrameIntervals intervals = new FrameIntervals();
         volatile int disabledSites;
 
         Indirect(String mode, String source) {
             this.mode = mode;
             this.source = source;
+        }
+
+        String label() {
+            if (!alchemistActive()) return "Stock";
+            return switch (mode) { case "direct" -> "Direct"; case "dedicated_bo" -> "Dedicated BO"; default -> "Stock"; };
         }
     }
 

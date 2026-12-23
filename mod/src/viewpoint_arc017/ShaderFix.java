@@ -1,5 +1,7 @@
 package viewpoint_arc017;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -72,13 +74,32 @@ public final class ShaderFix {
     private static final String[] last = new String[TARGETS.length];
     private static final boolean[] warned = new boolean[TARGETS.length];
     private static final String UNAVAILABLE = "verification unavailable";
-    private static final String NOT_SEEN = "not seen";
+    private static final String NOT_SEEN = "NOT SEEN";
     private static final String POSITION_GUARD = "isnan(gl_Position.x)";
     private record Source(int generation, String result, String reason) {
-        String display() { return reason == null ? result : "SKIPPED: " + reason; }
+        boolean applied() {
+            return reason == null && switch (result) {
+                case "applied", "full", "early_z", "early skip" -> true;
+                default -> false;
+            };
+        }
+
+        boolean previous(int current) { return this != UNSEEN && generation < current; }
+
+        String display(int current) {
+            if (this == UNSEEN) return NOT_SEEN;
+            String detail = reason == null ? result : "SKIPPED: " + reason;
+            if (generation == current) return applied() ? "APPLIED (gen " + current + ")" : detail;
+            return "LAST OBSERVED (gen " + generation + "; current gen " + current + " \u2014 pack reused expanded source)"
+                    + (applied() ? "" : ": " + detail);
+        }
     }
     private static final Source UNSEEN = new Source(-1, NOT_SEEN, null);
     private static final java.util.Map<String, Source> sources = new java.util.HashMap<>();
+    private static Object sourcePack;
+    private static String sourceName;
+    private record UiSnapshot(Object active, Object pack, String name, Verification checks) {}
+    private static volatile UiSnapshot ui;
     private static volatile java.lang.reflect.Method packRead;
 
     private static synchronized void observed(int id, boolean enabled, boolean applied, boolean present) {
@@ -260,9 +281,31 @@ public final class ShaderFix {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))).equals(sha);
     }
 
+    // Resolve the volatile Active field and its immutable keys once on supported builds.
+    private static final class Packs {
+        static final MethodHandle ACTIVE, PACK, GENERATION, NAME;
+        static {
+            MethodHandle active = null, pack = null, generation = null, name = null;
+            try {
+                active = getter(FrameFields.type("platform.ShaderPacks"), "active");
+                pack = getter(active.type().returnType(), "pack");
+                generation = getter(active.type().returnType(), "generation");
+                name = getter(pack.type().returnType(), "name");
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) { active = null; }
+            ACTIVE = active; PACK = pack; GENERATION = generation; NAME = name;
+        }
+
+        private static MethodHandle getter(Class<?> owner, String name) throws ReflectiveOperationException {
+            var field = owner.getDeclaredField(name);
+            field.setAccessible(true);
+            return MethodHandles.lookup().unreflectGetter(field);
+        }
+    }
+
     // AheadPlan may also expand a different pack. Only attribute reads matching the selected pack.
     private static Object active() {
-        return Capture.abi() ? FrameFields.get("platform.ShaderPacks", "active") : null;
+        try { return Capture.abi() && Packs.ACTIVE != null ? Packs.ACTIVE.invoke() : null; }
+        catch (Throwable unavailable) { return null; }
     }
 
     private static Object selected(Object pack) {
@@ -271,58 +314,94 @@ public final class ShaderFix {
         return FrameFields.get(active, "pack") == pack ? active : null;
     }
 
-    // Active is immutable. Recheck its identity under the publication lock after all source work.
+    // ProgramLinker reuses bodies only for the same ShaderPack object. Never key by a redacted label.
+    private static void select(Object pack, String name) {
+        if (sourcePack == pack && java.util.Objects.equals(sourceName, name)) return;
+        sources.clear();
+        sourcePack = pack;
+        sourceName = name;
+        ui = null;
+    }
+
     static void publish(Object active, String target, String result, String reason) {
         if (active == null || !(FrameFields.get(active, "generation") instanceof Integer generation) || generation < 0) return;
         synchronized (sources) {
-            if (active == active()) sources.put(target, new Source(generation, result, reason));
+            if (active != active()) return;
+            Object pack = FrameFields.get(active, "pack");
+            if (!(FrameFields.get(pack, "name") instanceof String name) || name == FrameFields.NA) return;
+            select(pack, name);
+            sources.put(target, new Source(generation, result, reason));
+            ui = null;
         }
     }
 
     private static Source source(String target, int generation) {
         Source source = sources.get(target);
-        return source != null && source.generation == generation ? source : UNSEEN;
+        return source != null && source.generation <= generation ? source : UNSEEN;
     }
 
     record Verification(String pack, int generation, Source model, Source water, Source body, Source glass, Source look) {
         String warning(String target) {
             return switch (target) {
-                case "model" -> model.display();
-                case "glass_water" -> water.display();
+                case "model" -> model.display(generation);
+                case "glass_water" -> water.display(generation);
                 case null, default -> NOT_SEEN;
             };
         }
 
         String vehicle(String requested) {
+            if (body.previous(generation) || glass.previous(generation))
+                return requested + " observed=body:" + body.display(generation) + ",glass:" + glass.display(generation);
             String observed = body == UNSEEN && glass == UNSEEN ? NOT_SEEN : "body:" + body.result + ",glass:" + glass.result;
             String reason = body.reason == null ? "" : "body: " + body.reason;
             if (glass.reason != null) reason += (reason.isEmpty() ? "" : "; ") + "glass: " + glass.reason;
             if (!reason.isEmpty()) return "SKIPPED: " + reason + " | " + requested + suffix();
-            return requested + " observed=" + observed + suffix();
+            return requested + " observed=" + observed + suffix() + applied(body.applied() || glass.applied());
         }
 
         String clothing(boolean requested) {
-            return (look.reason == null ? "" : look.display() + " | ") + "requested=" + requested + " observed=" + look.result + suffix();
+            if (look.previous(generation)) return "requested=" + requested + " observed=" + look.display(generation);
+            return (look.reason == null ? "" : look.display(generation) + " | ") + "requested=" + requested
+                    + " observed=" + look.result + suffix() + applied(look.applied());
         }
 
+        private String applied(boolean changed) { return changed ? " APPLIED (gen " + generation + ")" : ""; }
         private String suffix() { return generation < 0 ? "" : " generation=" + generation; }
 
         void print(java.io.PrintWriter w) {
             w.println("Selected pack: " + pack);
-            w.println("model.vert: " + model.display());
-            w.println("glass_water.comp: " + water.display());
-            w.println("vehicle_gbuffer.frag: " + body.display());
-            w.println("vehicle_glass.frag: " + glass.display());
-            w.println("lib/look.glsl: " + look.display());
+            w.println("model.vert: " + model.display(generation));
+            w.println("glass_water.comp: " + water.display(generation));
+            w.println("vehicle_gbuffer.frag: " + body.display(generation));
+            w.println("vehicle_glass.frag: " + glass.display(generation));
+            w.println("lib/look.glsl: " + look.display(generation));
         }
     }
 
     static Verification verification(boolean report) {
         Object active = active();
-        int g = FrameFields.get(active, "generation") instanceof Integer n ? n : -1;
-        String label = g < 0 ? "unavailable" : FrameFields.selectedPack(active, report);
+        Object pack = null;
+        String name = null;
+        int g = -1;
+        if (active != null) try {
+            pack = Packs.PACK.invoke(active);
+            name = (String) Packs.NAME.invoke(pack);
+            g = (int) Packs.GENERATION.invoke(active);
+        } catch (Throwable unavailable) { active = null; }
+        if (!report) {
+            UiSnapshot cached = ui;
+            if (cached != null && cached.active == active && cached.pack == pack
+                    && cached.name == name && cached.checks.generation == g) return cached.checks;
+        }
         synchronized (sources) {
-            return new Verification(label, g, source("model", g), source("glass_water", g), source("body", g), source("glass", g), source("look", g));
+            if (active != active()) return new Verification("unavailable", -1, UNSEEN, UNSEEN, UNSEEN, UNSEEN, UNSEEN);
+            String label = g < 0 ? "unavailable" : FrameFields.selectedPack(active, report);
+            if (report && (sourcePack != pack || !java.util.Objects.equals(sourceName, name)))
+                return new Verification(label, g, UNSEEN, UNSEEN, UNSEEN, UNSEEN, UNSEEN);
+            if (!report) select(pack, name);
+            var result = new Verification(label, g, source("model", g), source("glass_water", g), source("body", g), source("glass", g), source("look", g));
+            if (!report) ui = new UiSnapshot(active, pack, name, result);
+            return result;
         }
     }
 

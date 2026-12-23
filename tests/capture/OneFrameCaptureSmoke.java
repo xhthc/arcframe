@@ -119,10 +119,10 @@ public class OneFrameCaptureSmoke {
         long ended = diagnostic("lastFrameNs");
         check(!Capture.consumeFrameTainted());
         check(ended >= beforeSync && diagnostic("frameCount") == 4);
-        check(ArcDiagnostics.INTERVALS.snapshot().equals(new FrameIntervals.Stats(2,30_000_000L,30_000_000L,30_000_000L)));
+        check(ArcConfig.indirect.intervals.snapshot().equals(new FrameIntervals.Stats(2,30_000_000L,30_000_000L,30_000_000L)));
         check(diagnostic("frameSpikeCount") == 1 && diagnostic("longGapCount") == 0 && diagnostic("maxFrameNs") == 30_000_000L);
         ArcDiagnostics.recordFrameEnd(ended + 8_000_000L);
-        check(java.util.Arrays.equals(ArcDiagnostics.INTERVALS.copy(), new long[]{10_000_000L,30_000_000L,8_000_000L}));
+        check(java.util.Arrays.equals(ArcConfig.indirect.intervals.copy(), new long[]{10_000_000L,30_000_000L,8_000_000L}));
         System.out.println("PASS: capture excluded from percentiles, spikes and gaps; next interval starts at capture end");
         ArcDiagnostics.hit(ArcDiagnostics.P_FRAME_GEN);
         report("complete", "low.arrays=3 active=2 free=1 textureIDs.nonzero=2 surfaceIDs.nonzero=1",
@@ -141,16 +141,20 @@ public class OneFrameCaptureSmoke {
                 wovenIssue != null && ArcConfig.alchemistDirectDrawActive() ? "indirectBuffer=0 direct" : "commandUploadFits=true",
                 "VehiclePass.material.exit", "cmd0=[1320,1,100,-4,0]", "draws.count*272=24480", "offsetMatch=false", "expected=0 (no skinned bones)",
                 "frameBytes=1835008", "[Performance Snapshot \u2014 Before Capture]",
-                "n=2 mean=20.00 ms median=20.00 ms", "estimatedWorldFPS=50.00", "shadows:cascade_copy delta=1", "sky:cloud_trace delta=unavailable",
+                "mode=" + ArcConfig.indirect.label() + " n=2/256 mean=20.00 ms median=20.00 ms", "estimatedWorldFPS=50.00", "shadows:cascade_copy delta=1", "sky:cloud_trace delta=unavailable",
                 "post:upscale_run delta=2", "post:frame_gen delta=0", "not observed in capture window", "[Shader Patch Verification]",
-                "utilization=75.0%", "remaining=2000 MiB", "otherEstimate=2000 MiB", "textureCompression=true");
+                "utilization=75.0%", "remaining=2000 MiB", "otherEstimate=2000 MiB", "textureCompression=true",
+                "SceneData: lightCount=37 lampShadowCount=9", "LampLists: frames=8 handed=177 kept=88", "entries=239 most=11",
+                "LampShadows: frames=7 count=6 slots=8 size=512 facesDrawn=12 worldsDrawn=8 posesDrawn=4");
         check(reads==18 && frame.instances.position()==2 && frame.commands.position()==10);
         check(java.util.Collections.frequency(calls,"fence") == (wovenIssue == null ? 1 : 0));
         for (int i=8;i<=9;i++) for (int p=0x90D3; p<=0x90D5; p++)
             check(java.util.Collections.frequency(calls, (p==0x90D3 ? "i:" : "l:")+p+":"+i)==1);
-        // Two page queries, six SSBO queries and four vertex binding queries, with no extras.
-        check(calls.stream().filter(s -> s.startsWith("i:") || s.startsWith("l:")).count()==12);
-        check(java.util.Collections.frequency(calls,"get:"+0x8F43)==1 && java.util.Collections.frequency(calls,"i:"+0x8F4F+":6")==1);
+        // The two dedicated model runs each save binding 6 (buffer, offset, stride) for restoration.
+        boolean dedicated = wovenIssue != null && ArcConfig.alchemistDedicatedIndirectActive();
+        check(calls.stream().filter(s -> s.startsWith("i:") || s.startsWith("l:")).count()==(dedicated ? 18 : 12));
+        check(java.util.Collections.frequency(calls,"get:"+0x8F43)==(dedicated ? 2 : 1)
+                && java.util.Collections.frequency(calls,"i:"+0x8F4F+":6")== (dedicated ? 3 : 1));
     }
 
     static void stockWrapAndPartial() throws Exception {
@@ -346,7 +350,7 @@ public class OneFrameCaptureSmoke {
                 check(!original.equals(patched));
                 if (name.equals("model.vert")) {
                     Object pack = FrameFields.get("platform.ShaderPacks", "active");
-                    check(ArcBridge.shaderWarning("model").equals("not seen"));
+                    check(ArcBridge.shaderWarning("model").equals("NOT SEEN"));
                     ShaderFix.observeModel(original, pack);
                     check(ArcBridge.shaderWarning("model").equals("pattern matched"));
                     ShaderFix.observeModel(patched, pack);
@@ -376,6 +380,57 @@ public class OneFrameCaptureSmoke {
         ArcConfig.tessellationFix=true;
         System.out.println("PASS: original shader resources, guards, tessellation, already present and disabled");
     }
+    static void shaderGeneration() throws Exception {
+        Object active = FrameFields.get("platform.ShaderPacks", "active");
+        var generation = active.getClass().getDeclaredField("generation");
+        var name = active.getClass().getDeclaredField("name");
+        generation.setAccessible(true);
+        name.setAccessible(true);
+        name.set(active, "PrivatePack");
+        generation.setInt(active, 10);
+        var first = ShaderFix.verification(false);
+        check(first == ShaderFix.verification(false) && first.pack().contains("PrivatePack"));
+        ShaderFix.publish(active, "glass_water", "applied", null);
+        ShaderFix.publish(active, "body", "full", null);
+        ShaderFix.publish(active, "look", "early skip", null);
+        var applied = ShaderFix.verification(false);
+        check(first != applied && applied.warning("glass_water").equals("APPLIED (gen 10)"));
+        check(ArcBridge.clothingSource().contains("APPLIED (gen 10)") && ArcBridge.vehicleSource().contains("APPLIED (gen 10)"));
+        generation.setInt(active, 11);
+        var reused = ShaderFix.verification(false);
+        String last = "LAST OBSERVED (gen 10; current gen 11 \u2014 pack reused expanded source)";
+        check(applied != reused && reused.warning("glass_water").equals(last));
+        check(ArcBridge.vehicleSource().contains(last) && ArcBridge.clothingSource().contains(last));
+        var txt = ShaderFix.verification(true);
+        check(!txt.pack().contains("PrivatePack") && txt != reused && txt != ShaderFix.verification(true));
+        check(txt.warning("glass_water").equals(last) && ShaderFix.verification(false) == reused);
+        ShaderFix.publish(active, "glass_water", "applied", null);
+        check(ArcBridge.shaderWarning("glass_water").equals("APPLIED (gen 11)") && ArcBridge.clothingSource().contains(last));
+        name.set(active, "Default");
+        check(ArcBridge.shaderWarning("glass_water").equals("NOT SEEN") && ArcBridge.clothingSource().contains("NOT SEEN"));
+        check(ShaderFix.verification(true).warning("glass_water").equals("NOT SEEN"));
+        System.out.println("PASS: generation reuse, partial reload, same-generation pack switch, shared UI cache and private TXT");
+    }
+
+    static void memoryWarning() throws Exception {
+        viewpoint.platform.Graphics.fg = true;
+        for (int total : new int[]{-1, 0, 8098, 8704, 8705, 12118}) {
+            GpuTelemetry.publish(1, "PDH", 6000, total, 4000, 50, 45);
+            check(ArcBridge.gpuValue("fg").contains("1.5-2.0 GiB") == (total > 0 && total <= 8704));
+        }
+        GpuTelemetry.publish(1, "PDH", 6000, 8098, 4000, 50, 45);
+        set(ArcConfig.class, "safeAtBoot", true);
+        check(!ArcBridge.gpuValue("fg").contains("WARNING"));
+        set(ArcConfig.class, "safeAtBoot", false);
+        finish(begin());
+        report("fg-memory", "FRAME_GENERATION=true ArcSafe=false", "WARNING", "1.5-2.0 GiB", "disable FG or enable Arc Safe");
+        viewpoint.platform.Graphics.fg = false;
+        check(!ArcBridge.gpuValue("fg").contains("WARNING"));
+        finish(begin());
+        check(!report("no-fg", "FRAME_GENERATION=false").contains("1.5-2.0 GiB"));
+        System.out.println("PASS: 8.5 GiB boundary, unknown capacity, FG and Arc Safe UI + TXT");
+    }
+
     static void privacy() throws Exception {
         var active=FrameFields.get("platform.ShaderPacks","active");
         var pack=active.getClass().getDeclaredField("id"); pack.setAccessible(true);
@@ -751,6 +806,16 @@ public class OneFrameCaptureSmoke {
         cpu(new Batch(1,new int[]{1,5,0,0,2},c,v,null,null,0),"sampled=4 omitted=2", "checkedCommands=5", "[0,0,0,-1,0] empty",
                 "4294967295","instanceBounds=false","examined=3 invalid=1 maxRecord=255 maxSlot=2 firstInvalid=1");
 
+        reset();
+        id = begin();
+        Capture.event(12, frame, 0); Capture.event(13, null, 0); Capture.event(15, frame, 0);
+        Capture.active().vehicles.modelBuffers(101, 102, 120);
+        state.put(0x8F4F, 101); state.put(0x8F43, 102);
+        Capture.event(16, null, 0); Capture.event(-15, null, 0);
+        Capture.event(14, null, 2); Capture.event(-13, null, 2); Capture.event(-12, null, 0);
+        finish(id);
+        report("dedicated-offset", "indirectBuffer=102 expectedBuffer=102 bufferMatch=true expectedOffset=120 bytes", "commandUploadFits=true");
+
         // Pre-MDI exception must still execute finally GL error drain so errors cannot leak into issue.exit.
         reset();
         long exId = begin();
@@ -760,11 +825,11 @@ public class OneFrameCaptureSmoke {
         Capture.event(15, frame, 0);
         // A pre-draw failure after material() returns both uploads to stock FrameStream.
         var probe = Capture.active().vehicles;
-        probe.modelBuffers(101, 0);
+        probe.modelBuffers(101, 0, 0);
         state.put(0x8F4F, 101);
         state.put(0x8F43, 0);
         Capture.event(16, null, 0);
-        probe.modelBuffers(0, 0);
+        probe.modelBuffers(0, 0, 0);
         reset();
         Capture.upload(frame.instances, 4295016448L);
         Capture.upload(frame.commands, 4295016456L);
@@ -873,7 +938,7 @@ public class OneFrameCaptureSmoke {
         report("no-hooks", "capture=partial", "frameIndex=77", "packRequested=default", "pre-MDI", "unavailable");
         check(Capture.consumeFrameTainted() && !Capture.consumeFrameTainted());
         check(Capture.finishing(frame) == 0);
-        shaderChecks(); full(null); stockWrapAndPartial(); frozenHits();
+        shaderChecks(); shaderGeneration(); full(null); memoryWarning(); stockWrapAndPartial(); frozenHits();
         delivery(); surfaces(); shadows(); commands(); privacy();
         System.out.println("PASS: one-frame delivery, busy, 2D, begin=false, timeouts, stale finish, partial");
     }

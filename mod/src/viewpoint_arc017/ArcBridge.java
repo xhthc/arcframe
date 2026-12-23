@@ -245,7 +245,7 @@ public final class ArcBridge {
                 if (FrameFields.liveSetting("addon.intel_arc_fix." + key.name()) instanceof viewpoint.platform.LiveSettings.Setting setting) {
                     setting.describe(key.tooltip());
                     if (setting instanceof viewpoint.platform.LiveSettings.Choice choice) {
-                        if (key == ArcSetting.alchemistIndirectMode) choice.shownAs(new String[]{"Direct", "Dedicated BO", "Stock"});
+                        if (key == ArcSetting.alchemistIndirectMode) choice.shownAs(new String[]{"Direct", "Dedicated BO (experimental)", "Stock"});
                         if (key == ArcSetting.alchemistVehicleShader) choice.shownAs(new String[]{"Full", "Early-Z", "Off"});
                     }
                 }
@@ -453,7 +453,17 @@ public final class ArcBridge {
         return "ACTIVE \u00b7 OK \u00b7 " + gpu.statusLabel();
     }
 
+    static String fgStatus(long totalMiB, boolean safe, Object generation) {
+        if (safe) return "Arc Safe on: Frame Generation blocked";
+        if (!Boolean.TRUE.equals(generation)) return Boolean.FALSE.equals(generation) ? "Frame Generation off" : "Frame Generation unavailable";
+        if (totalMiB <= 0) return "FG on. Enable GPU telemetry to check dedicated VRAM.";
+        return totalMiB <= 8704 ? ArcSetting.FG_WARNING : "Frame Generation on";
+    }
+
     public static String gpuValue(String key) {
+        if ("dedicated".equals(key)) return ArcSetting.BO_WARNING;
+        if ("fg".equals(key)) return fgStatus(GpuTelemetry.snapshot(System.nanoTime()).total(), ArcConfig.arcSafe(),
+                Capture.abi() ? FrameFields.call(FrameFields.liveSetting("graphics.frameGeneration"), "get") : null);
         if ("detected".equals(key)) return ArcSetting.profile(ArcGpu.detected(), ArcConfig.glActiveSnapshot());
         if ("alchemist".equals(key)) {
             if (ArcGpu.isBattlemage()) return "[Alchemist A-Series \u2014 manual override on B-Series] "

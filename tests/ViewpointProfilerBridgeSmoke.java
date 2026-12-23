@@ -36,6 +36,15 @@ public final class ViewpointProfilerBridgeSmoke {
 
     public static void main(String[] args) throws Exception {
         verifyReflectionAndNoMutation();
+        verifyScene();
+        for (String key : new String[]{"SCENE", "LISTS", "SHADOWS"}) {
+            var fields = ViewpointProfilerBridge.class.getDeclaredField(key);
+            fields.setAccessible(true);
+            var counters = (java.util.Map<?,?>) fields.get(null);
+            if (counters.size() != (key.equals("SCENE") ? 12 : 7) || counters.containsValue(null))
+                throw new AssertionError("missing real fields " + counters);
+        }
+        System.out.println("PASS: resolved 12 Profile + 7 LampLists + 7 LampShadows fields");
         verifyUsSample();
         verifyEuLocaleSample();
         verifySanitization();
@@ -96,6 +105,45 @@ public final class ViewpointProfilerBridgeSmoke {
             throw new AssertionError("Bridge mutated Viewpoint profiler state");
         }
         System.out.println("PASS: reflection lookup (" + source + "), no GL required, zero state mutation");
+    }
+
+    private static void verifyScene() throws Exception {
+        Field report = Profile.class.getDeclaredField("report");
+        report.setAccessible(true);
+        String old = Profile.report();
+        var lists = Profile.lampListsReport;
+        var shadows = Profile.lampShadowsReport;
+        var headlights = Profile.headlightsReport;
+        try {
+            Profile.lampListsReport = Profile.lampShadowsReport = Profile.headlightsReport = () -> {
+                throw new AssertionError("must not consume profiler accumulators");
+            };
+            Profile.shellsInView = 23;
+            Profile.shellVertices = 123456;
+            Profile.bandVertices = 4294967317L;
+            Profile.shellVerticesDrawn = 789L;
+            Profile.farLampCards = 32;
+            report.set(null, SAMPLE_US + " | lamp shadows 2 of 4 (512 texels), faces drawn/frame 0.50 (world 0.25, poses 0.25)"
+                    + " | headlights 2 | lamp lists 17,5 lamps, 9,0 listed; a cluster holding any holds 2,1 (most 6), 30% of clusters hold any"
+                    + " | far cells in view 4 of 8 (1k tree cards, 33 lamp cards; colours 1 full, 2 half, 1 quarter), shell blocks in view 22 (0.1M vertices held; drawn 0.1M in the band, 0.0M past it)");
+            String section = ViewpointProfilerBridge.formatSection();
+            expect(section, "[Viewpoint Scene Counters]", "lamp lists: 17.5 lamps, 9.0 listed", "most 6", "lamp shadows: 2 of 4",
+                    "headlights: 2", "shell blocks in view 22", "shell blocks=23", "shellVertices=123456", "bandVertices=4294967317",
+                    "shellVerticesDrawn=789", "farLampCards=32");
+            if (!section.equals(ViewpointProfilerBridge.formatSection())) throw new AssertionError("destructive read");
+            report.set(null, SAMPLE_US + " | lamp lists off | lamp shadows C:\\Users\\TestUser");
+            String masked = ViewpointProfilerBridge.formatSection();
+            expect(masked, "lamp lists: off", "lamp shadows: unavailable");
+            reject(masked, "TestUser");
+        } finally {
+            report.set(null, old);
+            Profile.lampListsReport = lists;
+            Profile.lampShadowsReport = shadows;
+            Profile.headlightsReport = headlights;
+            Profile.shellsInView = Profile.shellVertices = Profile.farLampCards = 0;
+            Profile.bandVertices = Profile.shellVerticesDrawn = 0;
+        }
+        System.out.println("PASS: cached lamp lists/shadows, headlights, shell blocks, farLampCards, 64-bit bandVertices; no supplier calls");
     }
 
     private static void verifyUsSample() {

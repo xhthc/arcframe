@@ -258,7 +258,7 @@ powershell -NoProfile -File .\scripts\build.ps1 `
 lua tests/SettingsSyncSmoke.lua
 ```
 
-Сборка запускает [офлайн-тесты Java](tests/README.md), сканер Viewpoint и проверку внедрения хуков ZombieBuddy, затем создаёт `build/ArcFrame-1.1.5-42.23.0.zip`. Тест Lua запускается отдельно.
+Сборка запускает [офлайн-тесты Java](tests/README.md), сканер Viewpoint и проверку внедрения хуков ZombieBuddy, затем создаёт `build/ArcFrame-1.1.6-42.23.0.zip`. Тест Lua запускается отдельно.
 
 </details>
 

@@ -345,7 +345,7 @@ public final class VehicleShaderFixSmoke {
         check(!ArcBridge.vehicleSource().contains("SKIPPED"), "B580 warning");
         var selected = ShaderPacks.active().pack;
         Patch_ShadersReadPack.exit("custom/model.vert", selected, new boolean[1], "custom");
-        check(ArcBridge.shaderWarning("model").equals("not seen"), "model alias");
+        check(ArcBridge.shaderWarning("model").equals("NOT SEEN"), "model alias");
         read.invoke(null, "model.vert", selected, new boolean[1]);
         check(List.of("already present", "pattern matched").contains(ArcBridge.shaderWarning("model")), "woven model observer");
         gpu("A750");
@@ -367,7 +367,7 @@ public final class VehicleShaderFixSmoke {
         check(ArcBridge.vehicleSource().contains("requested=early_z source=ui observed=body:full,glass:full")
                 && ArcBridge.vehicleSource().contains("restart required"), "requested mode replaced observation");
         ShaderPacks.useBuiltIn("vivid");
-        check(ArcBridge.vehicleSource().contains("observed=not seen"), "stale pack generation");
+        check(ArcBridge.vehicleSource().contains("observed=NOT SEEN"), "stale pack generation");
         ArcBridge.setAlchemistVehicleShader("full");
         fallback(home);
         ArcBridge.setAlchemistVehicleShader("early_z");
