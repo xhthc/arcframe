@@ -12,14 +12,17 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 
 </div>
 
+> [!IMPORTANT]
+> **ArcFrame 1.1.7 is the final release for Viewpoint 0.1.7.2 on OpenGL.** Active support ends here. We have no further OpenGL fixes or features planned. Players reported stable play on B580 and on A750 and A580 with `Direct`.
+>
+> On December 21, 2026, Viewpoint developer nark announced on Discord that an experimental Vulkan renderer will replace the OpenGL `Modern` renderer in Viewpoint alpha 0.2. Development is on hold until then. Once alpha 0.2 ships, we'll test it on Intel Arc and update ArcFrame if needed. If Vulkan fixes the issues, we'll retire the patch. [Vulkan measurements on Intel Arc B580](docs/VULKAN_ARC_INTERNALS.md)
+
 > [!WARNING]
 > **Intel Arc A580 / A750 / A770: experimental support in 1.1.7.**
 > Earlier A750 and A770 reports described missing surfaces and PC freezes about 10 seconds into 3D. On [Visok's A750](#arc-a750), 1.1.3 ran at 40–60 FPS near cars without lag in the default `Full` mode.
 > **If your PC froze, needed a hard reboot or lost video output, do not repeat the test.**
 >
 > [Alchemist investigation: ruled-out causes and active hypotheses](docs/ALCHEMIST_INVESTIGATION.md).
-
-ArcFrame 1.1.7 is the final maintenance release for Viewpoint 0.1.7.2 on OpenGL. Development is on hold until Viewpoint alpha 0.2 moves fully to Vulkan. [Vulkan measurements on Intel Arc B580](docs/VULKAN_ARC_INTERNALS.md)
 
 ## Compatibility and GPU status
 

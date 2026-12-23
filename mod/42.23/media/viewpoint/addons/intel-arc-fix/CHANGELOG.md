@@ -4,21 +4,25 @@
 
 Build SHA: `1.1.7 · cc17739256c1`
 
+**ArcFrame 1.1.7 is the final release for Viewpoint 0.1.7.2 on OpenGL.** Active support ends here. We have no further OpenGL fixes or features planned. Players reported stable play on B580 and on A750 and A580 with `Direct`.
+
+On December 21, 2026, Viewpoint developer nark announced on Discord that an experimental Vulkan renderer will replace the OpenGL `Modern` renderer in Viewpoint alpha 0.2. Development is on hold until then. Once alpha 0.2 ships, we'll test it on Intel Arc and update ArcFrame if needed. If Vulkan fixes the issues, we'll retire the patch.
+
 - We removed experimental `Dedicated BO` after [Joseph's A580 tests](https://github.com/xhthc/arcframe/issues/4). He saw distorted geometry with that mode and none with `Direct`. Alchemist now offers `Direct` (default) and `Stock`.
 - ArcFrame automatically maps `dedicated_bo` to `direct` when loading saved settings, reading the JVM override or syncing settings during play.
 - **Clothing source** and the Diagnostics TXT now show the current `skipInvisibleLayers` selection as `requested`. If it differs from the startup value, both show `restart required`. The shader still uses the startup value.
 - **Vehicle source** fits Viewpoint's 200-character limit even when both body and glass show `LAST OBSERVED`. The restart notice stays visible. The TXT keeps the full details.
 
-1.1.7 is the final maintenance release for the OpenGL branch of Viewpoint 0.1.7.2. ArcFrame development is on hold until Viewpoint alpha 0.2 moves fully to Vulkan.
-
 ### Русский (1.1.7)
+
+**ArcFrame 1.1.7 — последняя версия для Viewpoint 0.1.7.2 на OpenGL.** Поддержку этой ветки завершаем. Новых исправлений и функций для OpenGL не планируем. По отзывам игроков, игра работала стабильно на B580, а также на A750 и A580 в режиме `Direct`.
+
+21 декабря 2026 года разработчик Viewpoint nark сообщил в Discord, что в Viewpoint alpha 0.2 экспериментальный рендерер на Vulkan заменит `Modern` на OpenGL. До выхода alpha 0.2 приостанавливаем разработку. Затем проверим, как игра работает на Intel Arc. Если проблемы останутся, обновим ArcFrame. Если Vulkan их устранит, завершим работу над патчем.
 
 - Убрали экспериментальный режим `Dedicated BO`. [В тестах на A580](https://github.com/xhthc/arcframe/issues/4) Joseph заметил искажения геометрии в этом режиме. С `Direct` искажений не было. На Alchemist остались `Direct` (по умолчанию) и `Stock`.
 - ArcFrame автоматически заменяет `dedicated_bo` на `direct`, когда читает сохранённые настройки или параметр JVM, а также при синхронизации во время игры.
 - В строке **Clothing source** и в отчёте TXT поле `requested` теперь показывает текущее значение `skipInvisibleLayers`. Если оно отличается от значения при запуске, появляется `restart required`. Шейдер по-прежнему использует значение на момент запуска игры.
 - Строка **Vehicle source** укладывается в 200 символов, даже когда у кузова и стёкол стоит `LAST OBSERVED`. Предупреждение о перезапуске видно целиком. В TXT остались все подробности.
-
-1.1.7 — последнее обновление ArcFrame для ветки Viewpoint 0.1.7.2 на OpenGL. Приостанавливаем разработку до выхода Viewpoint alpha 0.2 с полным переходом на Vulkan.
 
 ## ArcFrame 1.1.6
 
