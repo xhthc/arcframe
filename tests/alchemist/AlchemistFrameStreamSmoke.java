@@ -69,18 +69,15 @@ public final class AlchemistFrameStreamSmoke {
             return null;
         });
         OneFrameCaptureSmoke.full(() -> {
-            boolean dedicated = ArcConfig.alchemistDedicatedIndirectActive();
-            if (dedicated) GL11.state.put(0x8F4F, 1310);
             try { issue.invoke(batch, callback); }
             catch (ReflectiveOperationException e) { throw new AssertionError(e); }
             var v = Capture.active().vehicles;
             check(!v.issuing && v.issueSeen && v.materialSeen, "missing issue or material probe");
             check(instances.position() == 0 && instances.limit() == 2 && commands.position() == 0 && commands.limit() == 10,
                     "issue must leave both buffers flipped once");
-            check(GL11.state.get(0x8F43) == (dedicated ? 1303 : 0) && GL11.state.get(0x85B5) == (dedicated ? 10 : 0)
-                    && GL11.state.get(0x8F4F) == (dedicated ? 1310 : 0), "stale indirect buffer, binding 6 or VAO");
-            String mode = ArcConfig.alchemistIndirectMode();
-            check(GL11.calls.containsAll(List.of(mode + " 0", mode + " 1")), "two model runs");
+            check(GL11.state.get(0x8F43) == 0 && GL11.state.get(0x85B5) == 0 && GL11.state.get(0x8F4F) == 0,
+                    "stale indirect buffer, binding 6 or VAO");
+            check(GL11.calls.containsAll(List.of("direct 0", "direct 1")), "two model runs");
         });
         System.out.println("PASS: forced B580 woven ModelBatches.issue + complete vehicle capture " + ArcConfig.alchemistIndirectMode());
     }
@@ -290,12 +287,12 @@ public final class AlchemistFrameStreamSmoke {
             check(ArcGpu.isBattlemage() && ArcConfig.alchemistActive(), "forced B580");
             if (off) {
                 check(!ArcConfig.alchemistPingPongActive() && !ArcConfig.alchemistGlassWaterActive()
-                        && !ArcConfig.alchemistDirectDrawActive() && !ArcConfig.alchemistDedicatedIndirectActive()
+                        && !ArcConfig.alchemistDirectDrawActive()
                         && ArcConfig.alchemistIndirectMode().equals("stock"), "opt-outs");
                 System.out.println("PASS: forced B580 with ping-pong and glass disabled, stock mode");
                 return;
             }
-            check(ArcConfig.alchemistDedicatedIndirectActive() && !ArcConfig.alchemistDirectDrawActive(), "dedicated mode");
+            check(ArcConfig.alchemistDirectDrawActive() && ArcConfig.indirect.source.equals("jvm"), "legacy JVM mode");
             GL44.limit = 8 * MIB;
             // A reservation before the first frame must also use the real request as its lower bound.
             room.invoke(null, 3*MIB, 4);
@@ -310,14 +307,14 @@ public final class AlchemistFrameStreamSmoke {
             CompletableFuture.runAsync(() -> ArcBridge.setGeneral(true, true, false, true)).join();
             grow.invoke(null, 64*MIB);
             check(size.getLong(null) >= 9*MIB, "live enable skipped required stock grow: capacity=" + size.getLong(null));
-            System.out.println("PASS: forced B580, dedicated_bo, slot clamp and OOM fallback to 8 MiB");
+            System.out.println("PASS: forced B580, legacy JVM mode migrated to Direct, slot clamp and OOM fallback to 8 MiB");
             return;
         }
         for (String model : List.of("B570", "B580")) {
             ahead(model, false);
             GL11.calls.clear();
             check(!ArcConfig.alchemistActive() && !ArcConfig.alchemistPingPongActive() && !ArcConfig.alchemistGlassWaterActive()
-                    && !ArcConfig.alchemistDirectDrawActive() && !ArcConfig.alchemistDedicatedIndirectActive(), model);
+                    && !ArcConfig.alchemistDirectDrawActive(), model);
             start.invoke(null);
             check(read.invoke(null, FILE, null, new boolean[1]).equals(stock) && GL11.calls.isEmpty(), "Battlemage side effects");
         }
@@ -327,7 +324,7 @@ public final class AlchemistFrameStreamSmoke {
 
         String before = key(shaders);
         ahead("A750", true);
-        check(ArcConfig.alchemistDirectDrawActive() && !ArcConfig.alchemistDedicatedIndirectActive(), "default direct mode");
+        check(ArcConfig.alchemistDirectDrawActive(), "default direct mode");
         shader(read, stock, before);
         buffer.setInt(null, 0); size.setLong(null, 0); head.setLong(null, 0);
         GL44.storage.clear(); GL11.calls.clear();

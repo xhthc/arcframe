@@ -89,8 +89,10 @@ public final class ReportSmoke {
             expect(text, "[One-Frame Capture]", "[Viewpoint Runtime]", "[Shadow Cascade FBOs]", "[Vehicles / SSBO / MDI]", "[Surface / G-buffer]");
             expect(text, "vehicleGlassEarlyZ=0", "vehicleMaterialOpt=0");
             expect(text, "captured frame", "session counters", "latest profiler interval", "skipInvisibleLayers requested=false",
-                    "direct[submissions=0,commands=0,uploads=0,bytes=0]", "dedicated_bo[submissions=0,commands=0,uploads=0,bytes=0,ringBytes=0,offsetMax=0,wraps=0,orphans=0,fenceWaits=0,waitMs=0.0",
+                    "direct[submissions=0,commands=0,uploads=0,bytes=0]",
                     "fenceAttempts=0", "finishEntered=0", "finishReturned=0");
+            for (String stale : new String[]{"Dedicated BO", "dedicated_bo", "ringBytes=", "offsetMax=", "orphans=", "fenceWaits="})
+                if (text.contains(stale)) throw new AssertionError(name + ": obsolete indirect diagnostic " + stale);
             String header = "[Viewpoint GPU Parts]";
             if (name.equals("scene")) {
                 expect(text, header, "[Viewpoint Scene Counters]", "lamp lists: 14.0 lamps, 8.0 listed", "lamp shadows: 2 of 4",
@@ -227,7 +229,7 @@ public final class ReportSmoke {
                 ArcConfig.ringSizeMiB = 64;
                 ArcConfig.shadowBarriers = false;
                 ArcConfig.debugScope = "shaders";
-                ArcBridge.setAlchemistIndirectMode("dedicated_bo");
+                ArcBridge.setAlchemistIndirectMode("stock");
                 ArcBridge.setAlchemistVehicleShader("early_z");
                 ArcDiagnostics.hit(ArcDiagnostics.P_FRAMESTREAM_RESERVE_WRAP);
                 ArcDiagnostics.beginWrapWait();
@@ -378,7 +380,7 @@ public final class ReportSmoke {
                     "slotsMiB=0.0/0.0, rotations=0, waits=0");
         }
         ArcDiagnostics.poolStats = new ArcDiagnostics.PoolStats(1, 2, 17, 15, 20_000_000L, 3_456_000L);
-        for (String mode : new String[]{"direct", "stock", "dedicated_bo"}) {
+        for (String mode : new String[]{"stock", "direct"}) {
             ArcBridge.setAlchemistIndirectMode(mode);
             String line = debugLine();
             expect(line, "cpuInterval[mode=" + ArcConfig.indirect.label() + " n=0/256");

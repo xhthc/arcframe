@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.lwjgl.opengl.GL32;
 
 public final class ArcDiagnostics {
-    public static final String VERSION = "1.1.6";
+    public static final String VERSION = "1.1.7";
 
     // Patch telemetry IDs
     public static final int P_SHADER_EPIPOLAR = 0;
@@ -662,7 +662,6 @@ public final class ArcDiagnostics {
             w.println("Scope: session counters");
             w.println("active=" + state.alchemistActive() + ", forced=" + ArcConfig.FORCE_ALCHEMIST);
             w.println(state.indirect);
-            if (state.alchemistActive()) w.println("Dedicated BO: " + ArcSetting.BO_WARNING);
             w.println("Buffer ownership: " + state.ownership);
             w.println("alchemistVehicleShader " + state.vehicle);
             w.println("pingPong=" + pingPong + ", slotsMiB=" + mib(pool.first) + "/" + mib(pool.second)

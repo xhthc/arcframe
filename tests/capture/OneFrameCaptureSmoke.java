@@ -138,7 +138,7 @@ public class OneFrameCaptureSmoke {
                 wovenIssue == null ? "expectedOffset=4295016456" : "alchemistIndirect=" + ArcConfig.alchemistIndirectMode() + "(forced) active=true",
                 wovenIssue == null ? "glFenceSync=" : "glFenceSync=skipped (ping-pong fences on rotation)",
                 wovenIssue == null ? "indirectBuffer=1303" : "calls[mesh=0,slots=0,models=1,packs=0,shells=0] draws[mesh=0,slots=0,models=2,packs=0,shells=0] disabled=none",
-                wovenIssue != null && ArcConfig.alchemistDirectDrawActive() ? "indirectBuffer=0 direct" : "commandUploadFits=true",
+                wovenIssue != null ? "indirectBuffer=0 direct" : "commandUploadFits=true",
                 "VehiclePass.material.exit", "cmd0=[1320,1,100,-4,0]", "draws.count*272=24480", "offsetMatch=false", "expected=0 (no skinned bones)",
                 "frameBytes=1835008", "[Performance Snapshot \u2014 Before Capture]",
                 "mode=" + ArcConfig.indirect.label() + " n=2/256 mean=20.00 ms median=20.00 ms", "estimatedWorldFPS=50.00", "shadows:cascade_copy delta=1", "sky:cloud_trace delta=unavailable",
@@ -150,11 +150,9 @@ public class OneFrameCaptureSmoke {
         check(java.util.Collections.frequency(calls,"fence") == (wovenIssue == null ? 1 : 0));
         for (int i=8;i<=9;i++) for (int p=0x90D3; p<=0x90D5; p++)
             check(java.util.Collections.frequency(calls, (p==0x90D3 ? "i:" : "l:")+p+":"+i)==1);
-        // The two dedicated model runs each save binding 6 (buffer, offset, stride) for restoration.
-        boolean dedicated = wovenIssue != null && ArcConfig.alchemistDedicatedIndirectActive();
-        check(calls.stream().filter(s -> s.startsWith("i:") || s.startsWith("l:")).count()==(dedicated ? 18 : 12));
-        check(java.util.Collections.frequency(calls,"get:"+0x8F43)==(dedicated ? 2 : 1)
-                && java.util.Collections.frequency(calls,"i:"+0x8F4F+":6")== (dedicated ? 3 : 1));
+        check(calls.stream().filter(s -> s.startsWith("i:") || s.startsWith("l:")).count()==12);
+        check(java.util.Collections.frequency(calls,"get:"+0x8F43)==1
+                && java.util.Collections.frequency(calls,"i:"+0x8F4F+":6")==1);
     }
 
     static void stockWrapAndPartial() throws Exception {
@@ -806,16 +804,6 @@ public class OneFrameCaptureSmoke {
         cpu(new Batch(1,new int[]{1,5,0,0,2},c,v,null,null,0),"sampled=4 omitted=2", "checkedCommands=5", "[0,0,0,-1,0] empty",
                 "4294967295","instanceBounds=false","examined=3 invalid=1 maxRecord=255 maxSlot=2 firstInvalid=1");
 
-        reset();
-        id = begin();
-        Capture.event(12, frame, 0); Capture.event(13, null, 0); Capture.event(15, frame, 0);
-        Capture.active().vehicles.modelBuffers(101, 102, 120);
-        state.put(0x8F4F, 101); state.put(0x8F43, 102);
-        Capture.event(16, null, 0); Capture.event(-15, null, 0);
-        Capture.event(14, null, 2); Capture.event(-13, null, 2); Capture.event(-12, null, 0);
-        finish(id);
-        report("dedicated-offset", "indirectBuffer=102 expectedBuffer=102 bufferMatch=true expectedOffset=120 bytes", "commandUploadFits=true");
-
         // Pre-MDI exception must still execute finally GL error drain so errors cannot leak into issue.exit.
         reset();
         long exId = begin();
@@ -825,11 +813,11 @@ public class OneFrameCaptureSmoke {
         Capture.event(15, frame, 0);
         // A pre-draw failure after material() returns both uploads to stock FrameStream.
         var probe = Capture.active().vehicles;
-        probe.modelBuffers(101, 0, 0);
+        probe.modelBuffers(101);
         state.put(0x8F4F, 101);
         state.put(0x8F43, 0);
         Capture.event(16, null, 0);
-        probe.modelBuffers(0, 0, 0);
+        probe.modelBuffers(0);
         reset();
         Capture.upload(frame.instances, 4295016448L);
         Capture.upload(frame.commands, 4295016456L);

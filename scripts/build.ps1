@@ -113,15 +113,14 @@ Run java ($smoke + 'faults')
 Run java (@('-Darcframe.forceAlchemist=true','-Darcframe.alchemistSlotMiB=1','-Darcframe.alchemistIndirect=dedicated_bo') + $smoke + 'oom')
 Run java (@('-Darcframe.forceAlchemist=true','-Darcframe.alchemistPingPong=false','-Darcframe.alchemistGlassWater=false','-Darcframe.alchemistIndirect=stock') + $smoke + 'off')
 # The vehicle probe uses the recording world and the pinned ModelBatches implementation.
-foreach ($mode in 'direct','dedicated_bo') {
-    Run java @("-Duser.home=$work/capture-$mode",'-Darcframe.forceAlchemist=true',"-Darcframe.alchemistIndirect=$mode",
-        "-javaagent:$abiJar",'-cp',($capture + [IO.Path]::PathSeparator + $alchemistCp),'viewpoint_arc017.AlchemistFrameStreamSmoke','capture')
-}
+Run java @("-Duser.home=$work/capture-direct",'-Darcframe.forceAlchemist=true','-Darcframe.alchemistIndirect=direct',
+    "-javaagent:$abiJar",'-cp',($capture + [IO.Path]::PathSeparator + $alchemistCp),'viewpoint_arc017.AlchemistFrameStreamSmoke','capture')
 
 foreach ($path in @("$version/icon.png","$version/poster.png",'common/icon.png','common/poster.png',"$version/media/viewpoint/addons/intel-arc-fix/icon.png")) {
     $asset = if ($path.EndsWith('/poster.png')) { 'assets/poster.png' } else { 'assets/logo.png' }
     Copy-Item -LiteralPath (Join-Path $root $asset) -Destination (Join-Path $mod $path)
 }
-$zip = Join-Path $root 'build/ArcFrame-1.1.6-42.23.0.zip'
-Compress-Archive -LiteralPath $mod -DestinationPath $zip -Force
+$zip = Join-Path $root 'build/ArcFrame-1.1.7-42.23.0.zip'
+# Use fixed entry times for the outer ZIP as well as the two JARs.
+Run jar @('--create','--file',$zip,'--no-manifest','--date=2026-12-23T00:00:00Z','-C',(Split-Path $mod),'Viewpoint_ArcB580_017')
 Get-FileHash -LiteralPath $zip

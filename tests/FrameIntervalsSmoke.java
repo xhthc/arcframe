@@ -37,8 +37,10 @@ public final class FrameIntervalsSmoke {
         ArcDiagnostics.recordFrameEnd(now);
         for (int i=0;i<256;i++) ArcDiagnostics.recordFrameEnd(now += 500_000_000L);
         check(summary().contains("mode=Direct n=256/256") && summary().contains("p95=500.00"), summary());
-        for (String mode : new String[]{"dedicated_bo", "stock", "direct"}) {
-            String label = switch (mode) { case "dedicated_bo" -> "Dedicated BO"; case "stock" -> "Stock"; default -> "Direct"; };
+        ArcBridge.setAlchemistIndirectMode("dedicated_bo");
+        check(summary().contains("mode=Direct n=256/256"), "legacy poll reset Direct samples: " + summary());
+        for (String mode : new String[]{"stock", "direct"}) {
+            String label = mode.equals("stock") ? "Stock" : "Direct";
             ArcBridge.setAlchemistIndirectMode(mode);
             check(summary().contains("mode=" + label + " n=0/256"), summary());
             ArcDiagnostics.recordFrameEnd(now += 999_000_000L);
@@ -50,7 +52,7 @@ public final class FrameIntervalsSmoke {
         ArcBridge.setAlchemistIndirectMode("stock");
         ArcBridge.setAlchemistIndirectMode("direct");
         check(summary().contains("mode=Direct n=0/256"), summary());
-        System.out.println("PASS: live Direct / Dedicated BO / Stock windows; no cross-mode samples");
+        System.out.println("PASS: live Direct / Stock windows; legacy polls retain Direct samples");
         System.out.println("PASS: bounded interval window, p95/p99 and resumed pauses");
     }
 }

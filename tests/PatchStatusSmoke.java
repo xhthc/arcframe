@@ -76,11 +76,11 @@ public final class PatchStatusSmoke {
     }
 
     private static void testBuildSha() {
-        expect("1.1.6 \u00b7 5094c574ec90",
+        expect("1.1.7 \u00b7 5094c574ec90",
                 ArcBridge.buildSha(ArcDiagnostics.VERSION, "5094c574ec906308dfdad8fbba67c63ba7dbbb2364f1647093fa43772082c485"));
-        expect("1.1.6 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.UNKNOWN));
-        expect("1.1.6 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, null));
-        expect("1.1.6 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, "short"));
+        expect("1.1.7 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, ArcBuildInfo.UNKNOWN));
+        expect("1.1.7 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, null));
+        expect("1.1.7 \u00b7 unavailable", ArcBridge.buildSha(ArcDiagnostics.VERSION, "short"));
     }
 
     private static void testPollAddonSettingsCme() throws Exception {
@@ -168,13 +168,14 @@ public final class PatchStatusSmoke {
             }
 
             // 2. Subsequent poll succeeds via SettingsHub.visible -> HostSettings.luaValue and applies all settings atomically.
+            ArcBridge.setAlchemistIndirectMode("stock");
             fakePollMode = 0;
             nextPoll.setLong(null, 0L);
             ArcBridge.pollAddonSettings();
             if (lookupFailed.getBoolean(null) || !ArcBridge.addonSyncOk()
                     || !ArcConfig.enabled || ArcConfig.suppressWarning
                     || !ArcConfig.frameStreamSync || ArcConfig.ringSizeMiB != 320 || ArcConfig.frameStreamPutBarrier
-                    || !ArcConfig.alchemistIndirectMode().equals("dedicated_bo") || !ArcConfig.vehicleShader.mode().equals("early_z")) {
+                    || !ArcConfig.alchemistIndirectMode().equals("direct") || !ArcConfig.vehicleShader.mode().equals("early_z")) {
                 throw new AssertionError("Direct AddonSystem sync failed to recover after CME");
             }
 

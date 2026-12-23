@@ -245,7 +245,7 @@ public final class ArcBridge {
                 if (FrameFields.liveSetting("addon.intel_arc_fix." + key.name()) instanceof viewpoint.platform.LiveSettings.Setting setting) {
                     setting.describe(key.tooltip());
                     if (setting instanceof viewpoint.platform.LiveSettings.Choice choice) {
-                        if (key == ArcSetting.alchemistIndirectMode) choice.shownAs(new String[]{"Direct", "Dedicated BO (experimental)", "Stock"});
+                        if (key == ArcSetting.alchemistIndirectMode) choice.shownAs(new String[]{"Direct", "Stock"});
                         if (key == ArcSetting.alchemistVehicleShader) choice.shownAs(new String[]{"Full", "Early-Z", "Off"});
                     }
                 }
@@ -461,7 +461,6 @@ public final class ArcBridge {
     }
 
     public static String gpuValue(String key) {
-        if ("dedicated".equals(key)) return ArcSetting.BO_WARNING;
         if ("fg".equals(key)) return fgStatus(GpuTelemetry.snapshot(System.nanoTime()).total(), ArcConfig.arcSafe(),
                 Capture.abi() ? FrameFields.call(FrameFields.liveSetting("graphics.frameGeneration"), "get") : null);
         if ("detected".equals(key)) return ArcSetting.profile(ArcGpu.detected(), ArcConfig.glActiveSnapshot());

@@ -106,11 +106,9 @@ public final class PanelSmoke {
             throw new AssertionError("Unexpected rows: status=" + patchStatusRows.size()
                     + " other=" + otherPatchesRows.size() + " sha=" + buildShaRows.size() + " gpu=" + gpuRows.size());
         if (!ArcConfig.showStatusToast) throw new AssertionError("Toast not initialized");
-        for (String key : List.of("General/Detected GPU", "General/Arc Safe / FG", A + "/Profile", A + "/Dedicated BO", B + "/Profile", "Shaders/Selected pack", "Shaders/Model", "Shaders/glass_water.comp"))
+        for (String key : List.of("General/Detected GPU", "General/Arc Safe / FG", A + "/Profile", B + "/Profile", "Shaders/Selected pack", "Shaders/Model", "Shaders/glass_water.comp"))
             if (!extra.containsKey(key)) throw new AssertionError("Missing " + key);
-        String warning = extra.get(A + "/Dedicated BO").get().toString();
-        for (String text : List.of("Experimental", "A580", "32.0.101.9261", "6x", "1.1.6", "ring", "Direct", "flicker", "missing vehicles"))
-            if (!warning.contains(text)) throw new AssertionError(warning);
+        if (extra.containsKey(A + "/Dedicated BO")) throw new AssertionError("Obsolete indirect mode row");
         if (status.size() != 3 || !status.get("Clothing source").get().toString().contains("requested=false")
                 || !status.get("Vehicle source").get().toString().contains("observed=")) throw new AssertionError(status);
         options.put("skipInvisibleLayers", true);
@@ -124,7 +122,7 @@ public final class PanelSmoke {
             mode[0] = value;
             if (!listeners.containsKey("alchemistIndirectMode")) throw new AssertionError("No live mode listener");
             listeners.get("alchemistIndirectMode").run();
-            expect(value, ArcConfig::alchemistIndirectMode);
+            expect(value.equals("dedicated_bo") ? "direct" : value, ArcConfig::alchemistIndirectMode);
         }
 
         String prevSha = ArcBuildInfo.patchSha;
@@ -263,7 +261,7 @@ public final class PanelSmoke {
         var indirect = schema.find("alchemistIndirectMode");
         if (indirect == null || !indirect.label().contains("[Alchemist only]") || !indirect.lua()
                 || !indirect.apply().name().equals("LIVE") || !indirect.fallback().equals("direct")
-                || !indirect.choices().equals(List.of("direct", "dedicated_bo", "stock")))
+                || !indirect.choices().equals(List.of("direct", "stock")))
             throw new AssertionError(indirect);
         var type = Class.forName("viewpoint.addons.settings.HostPage");
         var ctor = type.getDeclaredConstructors()[0];
@@ -288,12 +286,13 @@ public final class PanelSmoke {
         runtimeCurrent.set(null, prevRuntime);
         var labels = choice.getClass().getDeclaredMethod("labels");
         labels.setAccessible(true);
-        if (!java.util.Arrays.equals((String[]) labels.invoke(choice), new String[]{"Direct", "Dedicated BO (experimental)", "Stock"}))
+        if (!java.util.Arrays.equals((String[]) labels.invoke(choice), new String[]{"Direct", "Stock"}))
             throw new AssertionError("Indirect mode labels");
         var tooltip = viewpoint.platform.LiveSettings.Setting.class.getDeclaredMethod("tooltip");
         tooltip.setAccessible(true);
-        if (!tooltip.invoke(choice).toString().contains(warning) || !ArcSetting.arcSafe.tooltip().contains("1.5-2.0 GiB"))
-            throw new AssertionError("Missing indirect or FG warning");
+        String hint = tooltip.invoke(choice).toString();
+        if (hint.contains("Dedicated BO") || !hint.contains("Stock") || !ArcSetting.arcSafe.tooltip().contains("1.5-2.0 GiB"))
+            throw new AssertionError("Indirect tooltip or FG warning: " + hint);
         if (!java.util.Arrays.equals((String[]) labels.invoke(shader), new String[]{"Full", "Early-Z", "Off"})
                 || !tooltip.invoke(shader).toString().toLowerCase().contains("restart")) throw new AssertionError("Vehicle shader UI");
         var statusPerTab = new java.util.LinkedHashMap<String, Integer>();
@@ -402,7 +401,7 @@ public final class PanelSmoke {
 
     private static void fingerprintPanel(java.lang.reflect.Field runtime, Path exports,
                                          ExecutorService io, int saved) throws Exception {
-        String line = "Viewpoint 0.1.7.2 | SHA-256 " + "a".repeat(64) + " | PZ 42.23.0 | ArcFrame 1.1.6";
+        String line = "Viewpoint 0.1.7.2 | SHA-256 " + "a".repeat(64) + " | PZ 42.23.0 | ArcFrame 1.1.7";
         ArcBuildInfo.fingerprint = line;
         for (boolean legacy : new boolean[]{false, true}) {
             var actions = new HashMap<String, Runnable>();

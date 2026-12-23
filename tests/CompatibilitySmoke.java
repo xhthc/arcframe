@@ -135,8 +135,12 @@ public final class CompatibilitySmoke {
                 verifySaved(config, "debugScope", "world");
                 verifySaved(config, "debugIntervalSec", 55);
                 verifySaved(config, "ringSizeMiB", 448);
-                if (!config.getMethod("alchemistIndirectMode").invoke(null).equals("dedicated_bo") || legacy.size() != 26)
+                if (!config.getMethod("alchemistIndirectMode").invoke(null).equals("direct") || legacy.size() != 26)
                     throw new AssertionError("legacy profile");
+                var migrated = new Properties();
+                try (var in = Files.newInputStream(fallback.resolve(file))) { migrated.load(in); }
+                legacy.setProperty(prefix + "alchemistIndirectMode", "direct");
+                if (!migrated.equals(legacy)) throw new AssertionError("saved indirect mode migration");
             }
         } finally {
             System.setProperty("user.home", home);

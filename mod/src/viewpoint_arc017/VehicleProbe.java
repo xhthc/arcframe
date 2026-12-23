@@ -179,10 +179,10 @@ final class VehicleProbe {
     }
 
     // A pre-draw failure hands both source buffers back to stock FrameStream.put.
-    void modelBuffers(int instanceBuffer, int commandBuffer, long commandOffset) {
+    void modelBuffers(int instanceBuffer) {
         privateVbo = instanceBuffer != 0;
         vertex = privateVbo ? new Upload(instanceBuffer, 0) : null;
-        indirect = commandBuffer == 0 ? null : new Upload(commandBuffer, commandOffset);
+        indirect = null;
         materialSeen = false;
         pre = binding = draw = glError = null;
         ranges[0] = ranges[1] = null;
@@ -257,7 +257,7 @@ final class VehicleProbe {
         int mdi = GL11.glGetInteger(0x8F43);
         if (ebo != 0) eboBytes = GL32.glGetBufferParameteri64(GL15.GL_ELEMENT_ARRAY_BUFFER,GL15.GL_BUFFER_SIZE);
         draw = "VAO=" + vao + " EBO=" + ebo + " EBO.bytes=" + (eboBytes<0 ? "unavailable" : eboBytes) + " indirectBuffer=" + mdi;
-        if (privateVbo && indirect == null) {
+        if (privateVbo) {
             draw += " direct expectedBuffer=0 bufferMatch=" + (mdi == 0) + " commandUploadFits=n/a";
         } else if (indirect != null && runValid && indirect.offset >= 0 && indirect.offset <= Long.MAX_VALUE-first*20L) {
             long offset = indirect.offset + first*20L;

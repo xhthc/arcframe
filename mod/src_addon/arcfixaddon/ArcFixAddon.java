@@ -37,7 +37,6 @@ public final class ArcFixAddon implements Addon {
             status(page.tab("Alchemist (A-Series)").section("A580 / A750 / A770"))
                 .value("Profile", () -> ArcBridge.gpuValue("alchemist"));
             settings(page, "Alchemist");
-            page.value("Dedicated BO", () -> ArcBridge.gpuValue("dedicated"));
 
             status(page.tab("Battlemage (B-Series)").section("B580 / B570"))
                 .value("Profile", () -> ArcBridge.gpuValue("battlemage"));

@@ -2,6 +2,12 @@ package viewpoint_arc017;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 import java.util.Properties;
 import zombie.ZomboidFileSystem;
@@ -24,7 +30,8 @@ public final class ArcConfig {
     public static volatile boolean enabled, intelOnly, suppressWarning, corpseNpeFix;
     public static volatile boolean frameStreamSync, frameStreamPutBarrier;
     static final boolean alchemistPingPong, alchemistGlassWaterGuard;
-    static volatile Indirect indirect = new Indirect(parseIndirectMode(INDIRECT_OVERRIDE), INDIRECT_OVERRIDE == null ? "default" : "jvm");
+    private static boolean indirectMigrationLogged;
+    static volatile Indirect indirect;
     record VehicleShader(String mode, String source) {}
     static volatile VehicleShader vehicleShader = new VehicleShader(ArcSetting.alchemistVehicleShader.fallback, "default");
     static final String vehicleAtBoot;
@@ -51,7 +58,8 @@ public final class ArcConfig {
         frameStreamSync = ArcSetting.frameStreamSync.toggle(p);
         frameStreamPutBarrier = ArcSetting.frameStreamPutBarrier.toggle(p);
         String savedMode = ArcSetting.alchemistIndirectMode.saved(p);
-        if (INDIRECT_OVERRIDE == null && savedMode != null) indirect = new Indirect(parseIndirectMode(savedMode), "ui");
+        indirect = INDIRECT_OVERRIDE != null ? new Indirect(parseIndirectMode(INDIRECT_OVERRIDE), "jvm")
+                : new Indirect(parseIndirectMode(savedMode), savedMode == null ? "default" : "ui");
         loadVehicleShader(ArcSetting.alchemistVehicleShader.saved(p), "ui");
         loadVehicleShader(System.getProperty("arcframe.alchemistVehicleShader"), "jvm");
         vehicleAtBoot = vehicleShader.mode;
@@ -139,12 +147,19 @@ public final class ArcConfig {
         if (beforePoll == null || beforePoll == vehicleShader) loadVehicleShader(mode, "ui");
     }
 
+    private static synchronized String migrateIndirectMode(String mode) {
+        if (mode == null || !"dedicated_bo".equalsIgnoreCase(mode.trim())) return mode;
+        if (!indirectMigrationLogged) {
+            indirectMigrationLogged = true;
+            System.out.println("[ArcFrame][INFO] Migrated alchemistIndirectMode: dedicated_bo -> direct");
+        }
+        return "direct";
+    }
+
     static String parseIndirectMode(String raw) {
-        return switch (raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT)) {
-            case "dedicated_bo" -> "dedicated_bo";
-            case "stock" -> "stock";
-            default -> ArcSetting.alchemistIndirectMode.fallback;
-        };
+        if (raw == null) return ArcSetting.alchemistIndirectMode.fallback;
+        String mode = migrateIndirectMode(raw.trim().toLowerCase(Locale.ROOT));
+        return mode.equals("direct") || mode.equals("stock") ? mode : ArcSetting.alchemistIndirectMode.fallback;
     }
 
     // A draw keeps one selection until it returns. Only the GL thread writes its failure mask.
@@ -159,16 +174,16 @@ public final class ArcConfig {
         }
 
         String label() {
-            if (!alchemistActive()) return "Stock";
-            return switch (mode) { case "direct" -> "Direct"; case "dedicated_bo" -> "Dedicated BO"; default -> "Stock"; };
+            return mode.equals("direct") && alchemistActive() ? "Direct" : "Stock";
         }
     }
 
     static synchronized void setIndirectMode(String mode, Indirect beforePoll) {
-        if (INDIRECT_OVERRIDE != null || indirect.mode.equals(mode)) return;
+        if (INDIRECT_OVERRIDE != null) return;
         // A listener can publish a newer selection while the render thread reads the other options.
         if (beforePoll != null && beforePoll != indirect) return;
-        if ("direct".equals(mode) || "dedicated_bo".equals(mode) || "stock".equals(mode))
+        mode = migrateIndirectMode(mode);
+        if (!indirect.mode.equals(mode) && ("direct".equals(mode) || "stock".equals(mode)))
             indirect = new Indirect(mode, "ui");
     }
 
@@ -176,10 +191,6 @@ public final class ArcConfig {
 
     public static boolean alchemistDirectDrawActive() {
         return indirect.mode.equals("direct") && alchemistActive();
-    }
-
-    public static boolean alchemistDedicatedIndirectActive() {
-        return indirect.mode.equals("dedicated_bo") && alchemistActive();
     }
 
     static void setPutBarrier(boolean enabled) {
@@ -243,10 +254,35 @@ public final class ArcConfig {
             try (FileInputStream in = new FileInputStream(f)) {
                 p.load(in);
             }
+            String saved = ArcSetting.alchemistIndirectMode.saved(p);
+            String mode = migrateIndirectMode(saved);
+            if (saved != null && !saved.equals(mode)) {
+                p.setProperty("addon.intel_arc_fix.alchemistIndirectMode", mode);
+                try { saveIndirectMigration(f.toPath(), p); }
+                catch (IOException | RuntimeException unavailable) {
+                    System.out.println("[ArcFrame] Could not persist the indirect mode migration; applied in memory only");
+                }
+            }
         } catch (Exception | LinkageError unavailable) {
             p.clear();
         }
         return p;
+    }
+
+    // Viewpoint reads this file independently. Preserve comments and unrelated options, including other add-ons.
+    private static void saveIndirectMigration(Path file, Properties expected) throws IOException {
+        if (Files.isSymbolicLink(file)) return;
+        String original = Files.readString(file, StandardCharsets.ISO_8859_1);
+        String updated = original.replaceAll("(?m)^(\\h*addon\\.intel_arc_fix\\.alchemistIndirectMode[\\h:=]+)(?i:dedicated_bo)\\h*$", "$1direct");
+        var check = new Properties();
+        check.load(new StringReader(updated));
+        if (!check.equals(expected)) return;
+        Path temp = Files.createTempFile(file.getParent(), "arcframe-", ".tmp");
+        try {
+            Files.writeString(temp, updated, StandardCharsets.ISO_8859_1);
+            if (original.equals(Files.readString(file, StandardCharsets.ISO_8859_1)))
+                Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temp); }
     }
 
     static boolean toggle(String raw, boolean fallback) {
