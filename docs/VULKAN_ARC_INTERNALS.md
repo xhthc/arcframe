@@ -3,7 +3,7 @@
 **English** · [Русский](VULKAN_ARC_INTERNALS.ru.md) · [Back to README](../README.md)
 
 > [!NOTE]
-> This technical research note covers preparations for Vulkan in the upcoming Viewpoint alpha 0.2. **ArcFrame 1.1.5 supports only the OpenGL renderer in Viewpoint 0.1.7.2.** All measurements came from a standalone test, without the game or alpha 0.2 code.
+> This technical research note covers preparations for Vulkan in the upcoming Viewpoint alpha 0.2. **ArcFrame 1.1.6 supports only the OpenGL renderer in Viewpoint 0.1.7.2.** All measurements came from a standalone test, without the game or alpha 0.2 code.
 
 [VERIFIED] Tests on December 22, 2026 confirmed that compute shaders, GPU timestamps, `VkPipelineCache` save and reload, Validation, SyncVal and RenderDoc capture worked on the B580 under Windows x64. Intel's compiler chose SIMD16 for the `pressure` shader and used 9,408 bytes of scratch memory for register spills.
 
@@ -288,7 +288,7 @@ Khronos references: [pipeline cache rules](https://github.com/KhronosGroup/Vulka
 > [!WARNING]
 > **Stop if video output disappears, the driver resets or the game freezes.** Do not repeat that scenario. Keep the evidence you already have. Check logs and `.rdc` files for personal data and third-party assets before sharing them.
 
-1. Record the PZ version, SHA-256 and source of the new JAR, driver, `vulkaninfo --summary`, GI, PBR, upscaling settings and window mode. Confirm that the game selected Vulkan. Run first without ArcFrame 1.1.5, diagnostic layers or overlays. Record the scene and load time. Leave the system cache intact.
+1. Record the PZ version, SHA-256 and source of the new JAR, driver, `vulkaninfo --summary`, GI, PBR, upscaling settings and window mode. Confirm that the game selected Vulkan. Run first without ArcFrame 1.1.6, diagnostic layers or overlays. Record the scene and load time. Leave the system cache intact.
 2. For Validation, open a separate PowerShell session in a writable directory. Replace `<WORK_DIR>` with the directory containing the tools and adjust version numbers in the paths if needed.
 
    ```powershell

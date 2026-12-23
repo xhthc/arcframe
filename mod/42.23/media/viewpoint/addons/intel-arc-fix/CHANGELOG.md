@@ -1,16 +1,28 @@
-## ArcFrame 1.1.6 (local build)
+## ArcFrame 1.1.6
+
+[v1.1.6-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.6-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский-116)
 
 Build SHA: `1.1.6 · cd5ad88b46c6`
 
-Direct remains the Alchemist default. Experimental Dedicated BO uploads commands to separate ranges in a ring. Compare both modes in the same scene. Return to Direct if performance drops, vehicles disappear or the image flickers.
+- `Direct` stays the Alchemist default. In [Issue #4](https://github.com/xhthc/arcframe/issues/4), switching to `Dedicated BO` on an A580 in 1.1.5 raised p95 frame time nearly sixfold, from 65.6 to 389–395 ms. To avoid overwriting commands still in use, `glBufferSubData` now writes to separate ranges instead of always starting at offset 0. Mesh, Slots, Models, Packs and Shells share a three-slot ring (initially 3 × 16,384 commands, 20-byte stride, 960 KiB). ArcFrame checks the next slot's fence with `timeout=0` and orphans the buffer if the slot is busy or the check fails. `Dedicated BO` remains experimental pending in-game A/B tests on A580 and A750.
+- `[Viewpoint Scene Counters]` separates the 10-second lamp and shell statistics from live profile fields and captured scene inputs. The TXT includes `lamp lists`, `lamp shadows`, `shell blocks`, `bandVertices`, `lightCount` and `lampShadowCount`.
+- Shader status now identifies the pack generation. `APPLIED` confirms a text replacement in the current generation. `LAST OBSERVED` shows when ArcFrame last read a source the pack reused. `NOT SEEN` means ArcFrame hasn't seen that source for this pack.
+- Switching indirect modes resets `FrameIntervals`. The TXT and debug log show the mode and sample count (`n/256`) so the previous mode can't skew p95.
+- Five Shaders rows share one cached `verification(false)` snapshot. TXT export still takes a fresh snapshot.
+- General and the TXT warn that Frame Generation can use an extra 1.5–2 GiB of VRAM on 8 GB cards. To save memory, disable FG or enable Arc Safe and restart.
 
-General and the TXT report warn about Frame Generation on 8 GB cards. The report shows lamp and shell counts, the last generation that read each shader and the frame interval window for the current mode.
+If the game is stable, compare both modes in the same scene. Return to `Direct` if performance drops, vehicles disappear or the image flickers.
 
 ### Русский (1.1.6)
 
-На Alchemist по умолчанию выбран Direct. В экспериментальном режиме Dedicated BO команды занимают отдельные участки кольцевого буфера. Сравните оба режима в одной сцене. Если частота кадров упала, пропали машины или мерцает изображение, вернитесь к Direct.
+- На Alchemist по умолчанию выбран `Direct`. В [отчёте по A580 № 4](https://github.com/xhthc/arcframe/issues/4) при переходе на `Dedicated BO` в 1.1.5 время кадра по p95 выросло почти в шесть раз: с 65,6 до 389–395 мс. В 1.1.5 `glBufferSubData` каждый раз писал со смещения 0 и мог затронуть команды, которые GPU ещё читал. Теперь Mesh, Slots, Models, Packs и Shells пишут в разные участки кольцевого буфера. Начальный размер 960 КиБ: 3 слота по 16 384 команды с шагом 20 байт. ArcFrame проверяет сигнал GPU для следующего слота с `timeout=0`. Если слот занят или проверка не удалась, драйвер получает запрос на новое хранилище (orphaning). Режим пока экспериментальный. Ждём сравнения с `Direct` в игре на A580 и A750.
+- В разделе `[Viewpoint Scene Counters]` сводка за 10 секунд отделена от показаний на момент экспорта и данных захваченного кадра. В TXT видны `lamp lists`, `lamp shadows`, `shell blocks`, `bandVertices`, `lightCount` и `lampShadowCount`.
+- Статус шейдера зависит от поколения пакета. `APPLIED` подтверждает замену текста в текущем поколении. Если пакет повторно использовал исходник, `LAST OBSERVED` показывает, когда ArcFrame в последний раз его читал. `NOT SEEN` означает, что для этого пакета ArcFrame ещё не видел исходник.
+- При смене режима `FrameIntervals` начинает отсчёт заново. В TXT и журнале отладки видны режим и число интервалов (`n/256`). Замеры из прошлого режима больше не влияют на p95.
+- Пять строк вкладки Shaders используют общий снимок `verification(false)` из кэша. При экспорте TXT ArcFrame каждый раз собирает свежие данные.
+- Вкладка General и отчёт TXT предупреждают, что на картах с 8 ГБ генерация кадров может занять ещё 1,5–2 ГиБ видеопамяти. Чтобы освободить память, отключите генерацию кадров или включите Arc Safe и перезапустите игру.
 
-На картах с 8 ГБ видеопамяти вкладка General и отчёт TXT предупреждают о расходе памяти при генерации кадров. В отчёте видны счётчики ламп и геометрии, поколение последнего чтения каждого шейдера и интервалы между кадрами в текущем режиме.
+Если игра стабильна, сравните оба режима в одной сцене. Если частота кадров упала, пропали машины или мерцает изображение, вернитесь к `Direct`.
 
 ## ArcFrame 1.1.5
 
