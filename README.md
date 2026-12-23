@@ -36,7 +36,11 @@ ArcFrame is an unofficial Intel Arc compatibility patch with frame diagnostics f
 
 On Windows, ArcFrame 1.1.6 defaults to `Direct` and `Full` on A580, A750 and A770.
 
-Joseph supplied Diagnostics TXT reports for 1.1.5.
+**A580 after a fresh Windows 11 install [TESTER-CLAIM].** [Joseph reported](https://github.com/xhthc/arcframe/issues/4#issuecomment-7981613373) a steady 50–60 FPS on Modern Medium, up from roughly 15–35 FPS on his previous Windows installation. With Sun Shadow and Lamp both set to `0`, he saw 70–75 FPS, with peaks near 90 and lows around 40. He hasn't attached a new Diagnostics TXT.
+
+**Keep `Direct`, the default.** Joseph also saw rendering glitches in the game world with experimental `Dedicated BO`. He hasn't confirmed whether he saw them in 1.1.5 or 1.1.6.
+
+**Earlier A580 tests.** Joseph supplied Diagnostics TXT reports for 1.1.5.
 
 In [Joseph's 1.1.5 tests on A580](https://github.com/xhthc/arcframe/issues/4), total VRAM use fell from 6,705 to 4,652 MiB with Frame Generation off, then to 3,872 MiB with XeSS Ultra Performance. In Modern / vivid with Arc Safe on and FG off, Joseph reported about 20 FPS indoors and 15 outdoors without XeSS, and 30–35 FPS with Ultra Performance at the cost of a softer image.
 

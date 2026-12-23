@@ -8,8 +8,14 @@
 ## In-game results by GPU
 
 - [LIVE-VERIFIED] **A750.** Visok sent Diagnostics TXT reports for 1.1.2 and 1.1.3. He also reported stable two-hour sessions and a gain of 5–10 FPS with the experimental `Skip invisible clothing` setting.
-- [TESTER-CLAIM] **A580.** Joseph reported that 1.1.4 worked in-game, including multiplayer. He saw about 30–40 FPS, no crashes or flickering, and no invisible cars. His Diagnostics TXT reports cover the later tests below.
+- [TESTER-CLAIM] **A580.** Joseph reported that 1.1.4 worked in-game, including multiplayer. He saw about 30–40 FPS, no crashes or flickering, and no invisible cars. His Diagnostics TXT reports cover 1.1.5.
 - **A770.** ArcFrame uses the same Alchemist profile as on A750 and A580. We're still waiting for in-game reports with these fixes.
+
+## A580 after a fresh Windows 11 install
+
+[TESTER-CLAIM] In [Issue #4](https://github.com/xhthc/arcframe/issues/4#issuecomment-7981613373), Joseph reported a steady 50–60 FPS on Modern Medium, compared with roughly 15–35 FPS on his previous Windows installation. With Sun Shadow and Lamp both set to `0`, he saw 70–75 FPS, with peaks near 90 and lows around 40. He hasn't attached a new Diagnostics TXT. These runs don't isolate the effect of an ArcFrame update.
+
+Joseph also reported glitches in the game world when he enabled `Dedicated BO`. He hasn't confirmed whether he was running 1.1.5 or 1.1.6. Keep `Direct`, the recommended default, while `Dedicated BO` remains experimental.
 
 ## ArcFrame 1.1.6: A580 frame times
 
