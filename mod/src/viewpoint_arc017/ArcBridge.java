@@ -265,18 +265,22 @@ public final class ArcBridge {
 
     public static String shaderWarning(String target) { return ShaderFix.verification(false).warning(target); }
 
-    public static String vehicleSource() { return vehicleSource(ShaderFix.verification(false)); }
+    public static String vehicleSource() { return vehicleSource(ShaderFix.verification(false), true); }
 
-    static String vehicleSource(ShaderFix.Verification checks) {
+    static String vehicleSource(ShaderFix.Verification checks) { return vehicleSource(checks, false); }
+
+    private static String vehicleSource(ShaderFix.Verification checks, boolean panel) {
         var shader = ArcConfig.vehicleShader;
-        return checks.vehicle("requested=" + shader.mode() + " source=" + shader.source())
+        return checks.vehicle("requested=" + shader.mode() + " source=" + shader.source(), panel)
                 + (shader.mode().equals(ArcConfig.vehicleAtBoot) ? "" : " (restart required)");
     }
 
     public static String clothingSource() { return clothingSource(ShaderFix.verification(false)); }
 
     static String clothingSource(ShaderFix.Verification checks) {
-        boolean requested = ArcConfig.skipLayersRequested;
+        // HostSettings.toggle() keeps the boot value for restart-only settings.
+        boolean requested = Capture.abi() && FrameFields.liveSetting("addon.intel_arc_fix.skipInvisibleLayers")
+                instanceof viewpoint.platform.LiveSettings.Toggle toggle ? toggle.get() : ArcConfig.skipLayersRequested;
         return checks.clothing(requested)
                 + (requested == ArcConfig.skipLayersAtBoot ? "" : " (restart required)");
     }

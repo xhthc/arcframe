@@ -3,13 +3,20 @@
 **English** · [Русский](ALCHEMIST_INVESTIGATION.ru.md) · [Back to README](../README.md)
 
 > [!WARNING]
-> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use the logs you already have. ArcFrame 1.1.6 enables the experimental fixes automatically on Windows for A580, A750 and A770.
+> **Do not repeat a scenario that froze the PC, forced a reboot or cut video output.** Use the logs you already have. ArcFrame 1.1.7 enables the experimental fixes automatically on Windows for A580, A750 and A770.
 
 ## In-game results by GPU
 
 - [LIVE-VERIFIED] **A750.** Visok sent Diagnostics TXT reports for 1.1.2 and 1.1.3. He also reported stable two-hour sessions and a gain of 5–10 FPS with the experimental `Skip invisible clothing` setting.
 - [TESTER-CLAIM] **A580.** Joseph reported that 1.1.4 worked in-game, including multiplayer. He saw about 30–40 FPS, no crashes or flickering, and no invisible cars. His Diagnostics TXT reports cover 1.1.5.
 - **A770.** ArcFrame uses the same Alchemist profile as on A750 and A580. We're still waiting for in-game reports with these fixes.
+
+## ArcFrame 1.1.7: indirect mode comparison closed
+
+[LIVE-VERIFIED] [Joseph's A580 test](https://github.com/xhthc/arcframe/issues/4) with `Direct` in 1.1.6 ran at 50–80 FPS at native 1080p (Modern / vivid) without geometry distortion. He saw distorted geometry with `Dedicated BO`. We removed that mode in 1.1.7. `Direct` remains the default and `Stock` uses Viewpoint's original draws.
+
+<details>
+<summary>Earlier A580 findings and test plans through 1.1.6</summary>
 
 ## A580 after a fresh Windows 11 install
 
@@ -22,6 +29,8 @@ Joseph also reported glitches in the game world when he enabled `Dedicated BO`. 
 In [Joseph's 1.1.5 tests on A580](https://github.com/xhthc/arcframe/issues/4), total VRAM use fell from 6,705 to 4,652 MiB with Frame Generation off, then to 3,872 MiB with XeSS Ultra Performance. In Modern / vivid with Arc Safe on and FG off, Joseph reported about 20 FPS indoors and 15 outdoors without XeSS, and 30–35 FPS with Ultra Performance at the cost of a softer image.
 
 `Direct` stays the Alchemist default. In [Issue #4](https://github.com/xhthc/arcframe/issues/4), switching to `Dedicated BO` on an A580 in 1.1.5 raised p95 frame time nearly sixfold, from 65.6 to 389–395 ms. To avoid overwriting commands still in use, `glBufferSubData` now writes to separate ranges instead of always starting at offset 0. Mesh, Slots, Models, Packs and Shells share a three-slot ring (initially 3 × 16,384 commands, 20-byte stride, 960 KiB). ArcFrame checks the next slot's fence with `timeout=0` and orphans the buffer if the slot is busy or the check fails. `Dedicated BO` remains experimental pending in-game A/B tests on A580 and A750.
+
+</details>
 
 ## ArcFrame 1.1.5: Viewpoint builds and draw counters
 
@@ -163,6 +172,6 @@ Each conclusion is limited to the condition shown. Shader line numbers refer to 
 
 **Earlier full-PC freeze.** The stable 1.1.2 sessions do not isolate the cause. Both early buffer reuse and invalid water compute accesses remain plausible. Do not remove individual guards to reproduce the hang.
 
-**Indirect reads.** An MDI flush hazard in `igxehpgicd64.dll` could explain the earlier missing draws. A controlled `direct` versus `dedicated_bo` comparison is still pending. If car bodies disappear again, check the capture for `selected > 0`, valid SSBO ranges and intact commands.
+**Indirect reads.** An MDI flush hazard in `igxehpgicd64.dll` could explain the earlier missing draws. The A580 results closed the `Direct` versus `Dedicated BO` test plan in 1.1.7. The driver hypothesis remains unproven. If car bodies disappear again, check the capture for `selected > 0`, valid SSBO ranges and intact commands.
 
 **Texture copies.** Modern walls and floors rendered on the A750 with compression enabled. Reserve `textureCompression=false` for a regression where surfaces disappear again. Check `Tiles2x` and `Tiles2x.floor` formats separately. `WallBaker` and `FloorBaker` generate mipmaps on RGBA8 scratch textures, then copy each level to `WallArray` or `FloorSlices` via `glCopyImageSubData` (`2D -> 2D_ARRAY`). Compare matching `4x4` regions with `glGetTextureSubImage` before and after the copy. `gfxGenMipMapUtility` is a driver string; its involvement is unproven.

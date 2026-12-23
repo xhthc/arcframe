@@ -48,7 +48,10 @@ public final class HookAbiSmoke {
             System.out.println("PASS: Viewpoint scanner accepted addon; 0 RED; reviewed bridge references=" + scan.findings().size());
         }
         try (var zip = new java.util.zip.ZipFile(jar.toFile())) {
+            int classes = 0;
             for (var entry : Collections.list(zip.entries())) if (entry.getName().endsWith(".class")) {
+                if (!entry.getName().equals("arcfixaddon/ArcFixAddon.class")) throw new AssertionError(entry.getName());
+                classes++;
                 var reader = new ClassReader(zip.getInputStream(entry));
                 for (int i = 1; i < reader.getItemCount(); i++) {
                     int at = reader.getItem(i);
@@ -59,6 +62,7 @@ public final class HookAbiSmoke {
                             + "|java/io/PrintStream|java/util/function/Supplier")) throw new AssertionError(type);
                 }
             }
+            if (classes != 1) throw new AssertionError("Expected one ArcFixAddon.class, found " + classes);
         }
     }
 

@@ -1,3 +1,25 @@
+# ArcFrame 1.1.7
+
+[v1.1.7-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.7-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский-117)
+
+Build SHA: `1.1.7 · cc17739256c1`
+
+- We removed experimental `Dedicated BO` after [Joseph's A580 tests](https://github.com/xhthc/arcframe/issues/4). He saw distorted geometry with that mode and none with `Direct`. Alchemist now offers `Direct` (default) and `Stock`.
+- ArcFrame automatically maps `dedicated_bo` to `direct` when loading saved settings, reading the JVM override or syncing settings during play.
+- **Clothing source** and the Diagnostics TXT now show the current `skipInvisibleLayers` selection as `requested`. If it differs from the startup value, both show `restart required`. The shader still uses the startup value.
+- **Vehicle source** fits Viewpoint's 200-character limit even when both body and glass show `LAST OBSERVED`. The restart notice stays visible. The TXT keeps the full details.
+
+1.1.7 is the final maintenance release for the OpenGL branch of Viewpoint 0.1.7.2. ArcFrame development is on hold until Viewpoint alpha 0.2 moves fully to Vulkan.
+
+## Русский (1.1.7)
+
+- Убрали экспериментальный режим `Dedicated BO`. [В тестах на A580](https://github.com/xhthc/arcframe/issues/4) Joseph заметил искажения геометрии в этом режиме. С `Direct` искажений не было. На Alchemist остались `Direct` (по умолчанию) и `Stock`.
+- ArcFrame автоматически заменяет `dedicated_bo` на `direct`, когда читает сохранённые настройки или параметр JVM, а также при синхронизации во время игры.
+- В строке **Clothing source** и в отчёте TXT поле `requested` теперь показывает текущее значение `skipInvisibleLayers`. Если оно отличается от значения при запуске, появляется `restart required`. Шейдер по-прежнему использует значение на момент запуска игры.
+- Строка **Vehicle source** укладывается в 200 символов, даже когда у кузова и стёкол стоит `LAST OBSERVED`. Предупреждение о перезапуске видно целиком. В TXT остались все подробности.
+
+1.1.7 — последнее обновление ArcFrame для ветки Viewpoint 0.1.7.2 на OpenGL. Приостанавливаем разработку до выхода Viewpoint alpha 0.2 с полным переходом на Vulkan.
+
 # ArcFrame 1.1.6
 
 [v1.1.6-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.6-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский-116)

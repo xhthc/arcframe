@@ -1,3 +1,25 @@
+## ArcFrame 1.1.7
+
+[v1.1.7-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.7-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский-117)
+
+Build SHA: `1.1.7 · cc17739256c1`
+
+- We removed experimental `Dedicated BO` after [Joseph's A580 tests](https://github.com/xhthc/arcframe/issues/4). He saw distorted geometry with that mode and none with `Direct`. Alchemist now offers `Direct` (default) and `Stock`.
+- ArcFrame automatically maps `dedicated_bo` to `direct` when loading saved settings, reading the JVM override or syncing settings during play.
+- **Clothing source** and the Diagnostics TXT now show the current `skipInvisibleLayers` selection as `requested`. If it differs from the startup value, both show `restart required`. The shader still uses the startup value.
+- **Vehicle source** fits Viewpoint's 200-character limit even when both body and glass show `LAST OBSERVED`. The restart notice stays visible. The TXT keeps the full details.
+
+1.1.7 is the final maintenance release for the OpenGL branch of Viewpoint 0.1.7.2. ArcFrame development is on hold until Viewpoint alpha 0.2 moves fully to Vulkan.
+
+### Русский (1.1.7)
+
+- Убрали экспериментальный режим `Dedicated BO`. [В тестах на A580](https://github.com/xhthc/arcframe/issues/4) Joseph заметил искажения геометрии в этом режиме. С `Direct` искажений не было. На Alchemist остались `Direct` (по умолчанию) и `Stock`.
+- ArcFrame автоматически заменяет `dedicated_bo` на `direct`, когда читает сохранённые настройки или параметр JVM, а также при синхронизации во время игры.
+- В строке **Clothing source** и в отчёте TXT поле `requested` теперь показывает текущее значение `skipInvisibleLayers`. Если оно отличается от значения при запуске, появляется `restart required`. Шейдер по-прежнему использует значение на момент запуска игры.
+- Строка **Vehicle source** укладывается в 200 символов, даже когда у кузова и стёкол стоит `LAST OBSERVED`. Предупреждение о перезапуске видно целиком. В TXT остались все подробности.
+
+1.1.7 — последнее обновление ArcFrame для ветки Viewpoint 0.1.7.2 на OpenGL. Приостанавливаем разработку до выхода Viewpoint alpha 0.2 с полным переходом на Vulkan.
+
 ## ArcFrame 1.1.6
 
 [v1.1.6-pz42.23.0-vp0.1.7.2](https://github.com/xhthc/arcframe/releases/tag/v1.1.6-pz42.23.0-vp0.1.7.2) · Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4 · [Русский](#русский-116)
@@ -61,7 +83,7 @@ The 19 fixes cover draw failures, GL state and races between threads. FrameStrea
 - Supports the December 15 and 20 builds of Viewpoint 0.1.7.2.
 - Alchemist: guards buffer rotation and allocation failures. TXT reports separate draw submissions, commands and upload bytes by mode.
 - Reports follow the game cache directory. Shader status shows requested settings and observed source changes.
-- Shaders → Experimental: skip invisible clothing layers. Off by default. Restart after changing this or the vehicle shader.
+- Shaders > Experimental: skip invisible clothing layers. Off by default. Restart after changing this or the vehicle shader.
 
 ### Русский
 
@@ -292,12 +314,12 @@ Project Zomboid 42.23.0 · Project Viewpoint 0.1.7.2 · ZombieBuddy 2.3.4
 
 1.1.0 adds GPU diagnostics and one-frame capture for testing on Intel Arc cards. It includes no rendering fixes for Alchemist (A750/A770) yet. Missing car bodies, walls, floors and ceilings remain open pending clean 1.1.0 reports without other rendering patches.
 
-- Diagnostics → Capture & export report saves one TXT and shows the filename or the reason it failed. In 3D it records one frame, including CPU timings and FrameStream waits. In 2D it saves a basic report. A capture can briefly stall the frame and consumes GL error flags.
+- Diagnostics > Capture & export report saves one TXT and shows the filename or the reason it failed. In 3D it records one frame, including CPU timings and FrameStream waits. In 2D it saves a basic report. A capture can briefly stall the frame and consumes GL error flags.
 - Surface checks sample the G-buffer, inspect three shadow cascade FBOs and record wall and floor bindings separately on texture unit 41. Vehicle checks record buffer bindings and validate up to 16 indirect commands across up to eight runs on the CPU.
 - Free slots in FloorSlices now count as free. They no longer trigger a false `partial` report. The header, pass counts and per-patch counters use the same snapshot, even if another frame starts before the file is written.
 - Each tab shows patch status. A four-second notification appears on entering 3D. Turn it off in General. The panel reads the Java patch directly, so it can work without the client Lua script.
 - The GPU tab identifies the Intel Arc model and series. Optional Windows PDH telemetry shows dedicated VRAM, busiest-engine load and peaks for the adapter and the game. It defaults to off. Export uses cached readings.
-- Diagnostics → Build SHA shows the version and the first 12 digits of the loaded patch JAR's SHA-256.
+- Diagnostics > Build SHA shows the version and the first 12 digits of the loaded patch JAR's SHA-256.
 - FrameStreamSync attempts the `glFinish` fallback only once per failed wait, even if it throws. AddonSync reads settings as a group. A `ConcurrentModificationException` leaves the previous settings intact until the next sync.
 - ArcFrame warns when it finds ArcPatch, StreamFix or ArsOpenGLFix on the classpath. The warning doesn't disable any patch.
 - Added a startup hook to retry the Viewpoint SHA-256 check when ZombieBuddy loads ArcFrame first. Version 1.1.1 corrected the hook's argument match for ZombieBuddy 2.3.4. Missing classes, unreadable hashes and mismatches have separate status messages.

@@ -349,9 +349,19 @@ public final class ShaderFix {
             };
         }
 
-        String vehicle(String requested) {
-            if (body.previous(generation) || glass.previous(generation))
+        private String vehiclePart(Source source) {
+            String result = source.reason == null ? source.result : "SKIPPED (see TXT)";
+            return source.previous(generation) ? "LAST OBSERVED (gen " + source.generation + ") " + result : result;
+        }
+
+        String vehicle(String requested, boolean panel) {
+            boolean oldBody = body.previous(generation), oldGlass = glass.previous(generation);
+            if (oldBody || oldGlass) {
+                // HostPage cuts values at 200 characters, including the restart notice.
+                if (panel && ((oldBody && oldGlass) || body.reason != null || glass.reason != null))
+                    return requested + " observed=body:" + vehiclePart(body) + ",glass:" + vehiclePart(glass) + "; current gen " + generation;
                 return requested + " observed=body:" + body.display(generation) + ",glass:" + glass.display(generation);
+            }
             String observed = body == UNSEEN && glass == UNSEEN ? NOT_SEEN : "body:" + body.result + ",glass:" + glass.result;
             String reason = body.reason == null ? "" : "body: " + body.reason;
             if (glass.reason != null) reason += (reason.isEmpty() ? "" : "; ") + "glass: " + glass.reason;

@@ -93,9 +93,7 @@ public final class ArcFixAddon implements Addon {
             settings.onChange("alchemistIndirectMode", syncMode);
             syncMode.run();
             settings.onChange("alchemistVehicleShader", () -> ArcBridge.setAlchemistVehicleShader(settings.choice("alchemistVehicleShader")));
-            Runnable syncSkip = () -> ArcBridge.requestLayerSkip(settings.toggle("skipInvisibleLayers"));
-            settings.onChange("skipInvisibleLayers", syncSkip);
-            syncSkip.run();
+            ArcBridge.requestLayerSkip(settings.toggle("skipInvisibleLayers"));
             Runnable sync = () -> ArcConfig.setDisplay(settings.toggle("showStatusToast"), settings.toggle("fullGpuTelemetry"));
             settings.onChange("showStatusToast", sync);
             settings.onChange("fullGpuTelemetry", sync);

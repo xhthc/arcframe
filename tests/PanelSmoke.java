@@ -67,6 +67,7 @@ public final class PanelSmoke {
             return self;
         });
         var options = new HashMap<String, Boolean>();
+        var schema = viewpoint.addons.settings.SettingsSchema.parse(Files.readString(Path.of(args[0])));
         String[] mode = {"stock"};
         options.put("showStatusToast", true);
         var listeners = new HashMap<String, Runnable>();
@@ -74,7 +75,11 @@ public final class PanelSmoke {
             case "page" -> page;
             case "choice" -> mode[0];
             case "toggle" -> options.getOrDefault(params[0], false);
-            case "onChange" -> { listeners.put((String) params[0], (Runnable) params[1]); yield null; }
+            case "onChange" -> {
+                String key = (String) params[0];
+                if (schema.find(key).apply().name().equals("LIVE")) listeners.put(key, (Runnable) params[1]);
+                yield null;
+            }
             default -> throw new AssertionError(method);
         });
         var addon = new ArcFixAddon();
@@ -111,12 +116,25 @@ public final class PanelSmoke {
         if (extra.containsKey(A + "/Dedicated BO")) throw new AssertionError("Obsolete indirect mode row");
         if (status.size() != 3 || !status.get("Clothing source").get().toString().contains("requested=false")
                 || !status.get("Vehicle source").get().toString().contains("observed=")) throw new AssertionError(status);
-        options.put("skipInvisibleLayers", true);
-        listeners.get("skipInvisibleLayers").run();
+        var runtimeCurrent = Class.forName("viewpoint_arc017.ArcCompatibility$Runtime").getDeclaredField("current");
+        runtimeCurrent.setAccessible(true);
+        Object prevRuntime = runtimeCurrent.get(null);
+        runtimeCurrent.set(null, ArcCompatibility.Status.CANDIDATE_42_23_0172);
+        var layers = viewpoint.platform.LiveSettings.toggle("addon.intel_arc_fix.skipInvisibleLayers", "Clothing", "Addons", false);
+        layers.set(true);
+        // Export before the next panel refresh: the TXT must read the selection independently.
+        buttons.getFirst().run();
+        check(io, exports, ++saved);
+        String text = Files.readString(Path.of(ArcBridge.reportResult().split(" file=", 2)[1]));
         String pending = status.get("Clothing source").get().toString();
-        if (!pending.contains("requested=true") || !pending.contains("restart required")) throw new AssertionError(pending);
-        options.put("skipInvisibleLayers", false);
-        listeners.get("skipInvisibleLayers").run();
+        if (ArcConfig.skipLayersAtBoot || !pending.contains("requested=true") || !pending.contains("restart required")
+                || !text.contains("skipInvisibleLayers " + pending)) throw new AssertionError(pending);
+        layers.set(false);
+        String restored = status.get("Clothing source").get().toString();
+        if (!restored.contains("requested=false") || restored.contains("restart required")) throw new AssertionError(restored);
+        System.out.println("PASS: restart-only clothing toggle in UI and exported TXT, boot value unchanged");
+        vehicleRow(status.get("Vehicle source"));
+        runtimeCurrent.set(null, prevRuntime);
         expect("stock", ArcConfig::alchemistIndirectMode);
         for (String value : List.of("dedicated_bo", "stock", "direct")) {
             mode[0] = value;
@@ -150,9 +168,6 @@ public final class PanelSmoke {
         for (Supplier<?> row : otherPatchesRows) expect("None detected", row);
         var conflictsField = GpuTelemetry.class.getDeclaredField("conflicts");
         conflictsField.setAccessible(true);
-        var runtimeClass = Class.forName("viewpoint_arc017.ArcCompatibility$Runtime");
-        var runtimeCurrent = runtimeClass.getDeclaredField("current");
-        runtimeCurrent.setAccessible(true);
         var adapterField = ArcGpu.class.getDeclaredField("adapter");
         adapterField.setAccessible(true);
         var probedField = ArcGpu.class.getDeclaredField("probed");
@@ -161,7 +176,6 @@ public final class PanelSmoke {
         bufferField.setAccessible(true);
         var hitsBeforeView = ArcBridge.class.getDeclaredField("hitsBeforeView");
         hitsBeforeView.setAccessible(true);
-        Object prevRuntime = runtimeCurrent.get(null);
         Object prevAdapter = adapterField.get(null);
         boolean prevProbed = probedField.getBoolean(null);
         Object prevBuffer = bufferField.get(null);
@@ -240,7 +254,6 @@ public final class PanelSmoke {
         GpuTelemetry.tick(true);
         expect("Off", gpuRows.get(6));
         // Validate the real schema -> HostPage publication, queued dispatch and value refresh.
-        var schema = viewpoint.addons.settings.SettingsSchema.parse(Files.readString(Path.of(args[0])));
         var names = schema.defs().stream().map(def -> def.name()).toList();
         if (!schema.find("suppressWarning").label().contains("[Battlemage only]")) throw new AssertionError("warning label");
         for (String key : List.of("alchemistPingPong", "alchemistGlassWaterGuard")) {
@@ -381,7 +394,11 @@ public final class PanelSmoke {
         AddonSettings oldSettings = stub(AddonSettings.class,(self,method,params) -> switch(method.getName()) {
             case "page" -> oldPage;
             case "choice" -> "direct";
-            case "onChange" -> { listeners.put((String)params[0],(Runnable)params[1]); yield null; }
+            case "onChange" -> {
+                String key = (String) params[0];
+                if (legacy.find(key).apply().name().equals("LIVE")) listeners.put(key, (Runnable) params[1]);
+                yield null;
+            }
             case "toggle" -> options.getOrDefault(params[0],false);
             default -> throw new AssertionError(method);
         });
@@ -397,6 +414,35 @@ public final class PanelSmoke {
         addon.disable();
         System.out.println("PASS: legacy schema, saved ON and rising edge without duplicate polling");
         System.out.println("PASS: five Patch status + Other patches rows, Diagnostics Build SHA and nine live GPU readings without client Lua");
+    }
+
+    private static void vehicleRow(Supplier<?> row) throws Exception {
+        var active = viewpoint.platform.ShaderPacks.active();
+        var generation = active.getClass().getDeclaredField("generation");
+        generation.setAccessible(true);
+        int original = active.generation;
+        var shader = ArcConfig.vehicleShader;
+        try {
+            ArcBridge.setAlchemistVehicleShader("early_z");
+            for (boolean skipped : new boolean[]{false, true}) {
+                generation.setInt(active, Integer.MAX_VALUE - 1);
+                for (String part : List.of("body", "glass"))
+                    ShaderFix.publish(active, part, skipped ? "skipped" : "full", skipped ? "fragment SHA mismatch" : null);
+                generation.setInt(active, Integer.MAX_VALUE);
+                String ui = row.get().toString();
+                String txt = ArcBridge.vehicleSource(ShaderFix.verification(true));
+                String last = "LAST OBSERVED (gen 2147483646; current gen 2147483647 \u2014 pack reused expanded source)"
+                        + (skipped ? ": SKIPPED: fragment SHA mismatch" : "");
+                if (!txt.contains("body:" + last + ",glass:" + last)) throw new AssertionError(txt);
+                if (ui.length() > 200 || !ui.contains("LAST OBSERVED") || !ui.contains("body") || !ui.contains("glass")
+                        || ui.contains("SKIPPED") != skipped || !ui.endsWith("(restart required)"))
+                    throw new AssertionError(ui.length() + ": " + ui);
+                System.out.println("PASS: Vehicle source " + ui.length() + "/200, both sources reused, verbose TXT");
+            }
+        } finally {
+            generation.setInt(active, original);
+            ArcConfig.vehicleShader = shader;
+        }
     }
 
     private static void fingerprintPanel(java.lang.reflect.Field runtime, Path exports,

@@ -91,8 +91,11 @@ public final class ReportSmoke {
             expect(text, "captured frame", "session counters", "latest profiler interval", "skipInvisibleLayers requested=false",
                     "direct[submissions=0,commands=0,uploads=0,bytes=0]",
                     "fenceAttempts=0", "finishEntered=0", "finishReturned=0");
-            for (String stale : new String[]{"Dedicated BO", "dedicated_bo", "ringBytes=", "offsetMax=", "orphans=", "fenceWaits="})
+            for (String stale : new String[]{"Dedicated BO", "dedicated_bo", "offsetMax=", "orphans=", "fenceWaits="})
                 if (text.contains(stale)) throw new AssertionError(name + ": obsolete indirect diagnostic " + stale);
+            int start = text.indexOf("[Alchemist Path]");
+            if (text.substring(start, text.indexOf("\n[", start)).contains("ringBytes="))
+                throw new AssertionError(name + ": obsolete ringBytes= in [Alchemist Path]");
             String header = "[Viewpoint GPU Parts]";
             if (name.equals("scene")) {
                 expect(text, header, "[Viewpoint Scene Counters]", "lamp lists: 14.0 lamps, 8.0 listed", "lamp shadows: 2 of 4",
